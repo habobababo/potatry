@@ -1,0 +1,555 @@
+extends Node2D
+## Maschinen: Logik (nur Host) und Zeichnen (alle).
+## Jede Maschine ist ein Dictionary – so lässt sie sich direkt speichern und übers Netz schicken.
+
+const CELL := 2
+const SIDES := ["links", "unten", "rechts"]
+
+var world: Node2D
+var game: Node2D
+var list := {}          # id -> Dictionary
+var next_id := 1
+var hover_id := 0
+var ghost := {}         # Bauvorschau {type, x, y, dir, angle, ok}
+var _font: Font
+
+
+func _ready() -> void:
+	z_index = 2
+	_font = ThemeDB.fallback_font
+
+
+# ---------------------------------------------------------------- Aufbau
+
+func default_cfg(beh: String) -> Dictionary:
+	match beh:
+		"trichter":
+			return {"filter": "", "interval": 2}
+		"verteiler":
+			# je Ausgang [Filter, Gewicht]; Filter "" = alles, "*rest" = was sonst nirgends hin darf
+			return {"mode": "reihum", "outs": [["", 1], ["", 1], ["", 1]]}
+		"werfer":
+			return {"angle": 45, "power": 8, "interval": 3, "spread": 1}
+	return {}
+
+
+func can_place(type: String, x: int, y: int) -> bool:
+	var d: Dictionary = Defs.machines.get(type, {})
+	if d.is_empty():
+		return false
+	var w := int(d.w)
+	var h := int(d.h)
+	if x < 2 or y < 1 or x + w >= world.W - 2 or y + h >= world.H - 2:
+		return false
+	for yy in range(y, y + h):
+		for xx in range(x, x + w):
+			if world.cells[yy * world.W + xx] != 0:
+				return false
+	return true
+
+
+func create(type: String, x: int, y: int, dir: int, angle: int) -> Dictionary:
+	var d: Dictionary = Defs.machines[type]
+	var m := {
+		"id": next_id, "type": type, "beh": str(d.behavior), "x": x, "y": y,
+		"w": int(d.w), "h": int(d.h), "dir": 1 if dir >= 0 else -1,
+		"cfg": default_cfg(str(d.behavior)), "buf": {}, "n": 0, "out": {}, "on": 0,
+		"prog": 0, "rec": -1, "fuel": 0, "timer": 0, "sent": [0, 0, 0], "rr": 0,
+	}
+	if m.beh == "werfer":
+		m.cfg.angle = posmod(angle, 360)
+	next_id += 1
+	add_existing(m)
+	return m
+
+
+func add_existing(m: Dictionary) -> void:
+	if list.has(m.id):
+		_clear_cells(list[m.id])
+	list[m.id] = m
+	next_id = maxi(next_id, int(m.id) + 1)
+	for yy in range(m.y, m.y + m.h):
+		for xx in range(m.x, m.x + m.w):
+			var i: int = yy * world.W + xx
+			world.cells[i] = Defs.MACH
+			world.owner_map[i] = m.id
+			world._touch(i)
+	queue_redraw()
+
+
+func remove(id: int) -> Dictionary:
+	if not list.has(id):
+		return {}
+	var m: Dictionary = list[id]
+	_clear_cells(m)
+	list.erase(id)
+	queue_redraw()
+	return m
+
+
+func _clear_cells(m: Dictionary) -> void:
+	for yy in range(m.y, m.y + m.h):
+		for xx in range(m.x, m.x + m.w):
+			var i: int = yy * world.W + xx
+			if world.owner_map[i] == m.id:
+				world.cells[i] = 0
+				world.owner_map[i] = 0
+				world._touch(i)
+
+
+func at_cell(x: int, y: int) -> Dictionary:
+	if not world.inside(x, y):
+		return {}
+	var o: int = world.owner_map[y * world.W + x]
+	return list.get(o, {})
+
+
+## Für den Client: Maschine von Host übernehmen (neu oder Update)
+func apply_remote(m: Dictionary) -> void:
+	if list.has(m.id):
+		var old: Dictionary = list[m.id]
+		if old.x == m.x and old.y == m.y and old.w == m.w and old.h == m.h:
+			list[m.id] = m
+			queue_redraw()
+			return
+	add_existing(m)
+
+
+func apply_states(states: Array) -> void:
+	for s in states:
+		if list.has(s[0]):
+			var m: Dictionary = list[s[0]]
+			m.buf = s[1]; m.n = s[2]; m.out = s[3]; m.on = s[4]; m.prog = s[5]; m.fuel = s[6]; m.rec = s[7]
+	queue_redraw()
+
+
+func get_states() -> Array:
+	var out: Array = []
+	for m in list.values():
+		if m.beh in ["band", "ziel"]:
+			continue
+		out.append([m.id, m.buf, m.n, m.out, m.on, m.prog, m.fuel, m.rec])
+	return out
+
+
+# ---------------------------------------------------------------- Logik
+
+func band_dir(id: int) -> int:
+	var m = list.get(id)
+	if m == null or m.beh != "band":
+		return 0
+	return m.dir
+
+
+func absorb_id(id: int, mat: int) -> bool:
+	var m = list.get(id)
+	if m == null:
+		return false
+	return absorb(m, mat)
+
+
+func absorb(m: Dictionary, mat: int) -> bool:
+	var d: Dictionary = Defs.machines[m.type]
+	match m.beh:
+		"trichter":
+			var f: String = m.cfg.get("filter", "")
+			if f != "" and Defs.mid(f) != mat:
+				return false
+			if m.n >= int(d.get("buffer", 200)):
+				return false
+		"verteiler", "werfer":
+			if m.n >= int(d.get("buffer", 100)):
+				return false
+		"prozessor":
+			if not Defs.accepts.get(m.type, {}).has(mat):
+				return false
+			if int(m.buf.get(mat, 0)) >= 40:
+				return false
+		"ziel":
+			game.deliver(mat)
+			return true
+		_:
+			return false
+	m.buf[mat] = int(m.buf.get(mat, 0)) + 1
+	m.n += 1
+	return true
+
+
+func _take(m: Dictionary, mat: int) -> void:
+	var c: int = int(m.buf.get(mat, 0)) - 1
+	if c <= 0:
+		m.buf.erase(mat)
+	else:
+		m.buf[mat] = c
+	m.n = maxi(0, m.n - 1)
+	# oben liegendes Material darf wieder nachrutschen
+	world.wake(m.x, m.y - 1)
+	world.wake(m.x + m.w - 1, m.y - 1)
+
+
+func _first(dict: Dictionary) -> int:
+	for k in dict:
+		if int(dict[k]) > 0:
+			return k
+	return -1
+
+
+func tick_all() -> void:
+	for m in list.values():
+		match m.beh:
+			"trichter":
+				_tick_trichter(m)
+			"verteiler":
+				_tick_verteiler(m)
+			"werfer":
+				_tick_werfer(m)
+			"prozessor":
+				_tick_prozessor(m)
+			"bohrer":
+				_tick_bohrer(m)
+
+
+func _tick_trichter(m: Dictionary) -> void:
+	m.timer += 1
+	if m.timer < int(m.cfg.get("interval", 2)):
+		return
+	m.timer = 0
+	if m.n <= 0:
+		return
+	var mat := _first(m.buf)
+	if mat >= 0 and world.try_output(m.x + m.w / 2, m.y + m.h, mat, m.id):
+		_take(m, mat)
+
+
+func out_cell(m: Dictionary, o: int) -> Vector2i:
+	match o:
+		0:
+			return Vector2i(m.x - 1, m.y + m.h - 1)
+		1:
+			return Vector2i(m.x + m.w / 2, m.y + m.h)
+		_:
+			return Vector2i(m.x + m.w, m.y + m.h - 1)
+
+
+func _tick_verteiler(m: Dictionary) -> void:
+	if m.n <= 0:
+		return
+	var outs: Array = m.cfg.get("outs", [["", 1], ["", 1], ["", 1]])
+	var explicit := {}
+	for o in outs:
+		var f: String = o[0]
+		if int(o[1]) > 0 and f != "" and f != "*rest":
+			explicit[Defs.mid(f)] = true
+	var keys: Array = m.buf.keys()
+	if keys.is_empty():
+		return
+	var start: int = m.rr % keys.size()
+	m.rr += 1
+	for k in keys.size():
+		var mat: int = keys[(start + k) % keys.size()]
+		var cand: Array = []
+		for o in 3:
+			var w := int(outs[o][1])
+			if w <= 0:
+				continue
+			var f: String = outs[o][0]
+			if f == "" or Defs.mid(f) == mat or (f == "*rest" and not explicit.has(mat)):
+				cand.append(o)
+		if cand.is_empty():
+			continue
+		if m.cfg.get("mode", "reihum") == "ueberlauf":
+			# Höchstes Gewicht zuerst, bei Stau weiter zum nächsten
+			cand.sort_custom(func(a, b): return int(outs[a][1]) > int(outs[b][1]) or (int(outs[a][1]) == int(outs[b][1]) and a < b))
+		else:
+			# Reihum nach Gewicht: wer im Verhältnis am wenigsten bekommen hat, ist dran
+			cand.sort_custom(func(a, b): return float(m.sent[a]) / float(outs[a][1]) < float(m.sent[b]) / float(outs[b][1]))
+		for o in cand:
+			var p := out_cell(m, o)
+			if world.try_output(p.x, p.y, mat, m.id):
+				m.sent[o] += 1
+				if m.sent[o] > 100000:
+					m.sent = [0, 0, 0]
+				_take(m, mat)
+				return
+
+
+func werfer_muzzle(m: Dictionary) -> Array:
+	var a := deg_to_rad(float(m.cfg.get("angle", 45)))
+	var dir := Vector2(cos(a), -sin(a))
+	var c := Vector2(m.x + m.w * 0.5, m.y + m.h * 0.5)
+	var pos := c + dir * (maxf(m.w, m.h) * 0.5 + 1.5)
+	var speed := float(m.cfg.get("power", 8)) * 0.35
+	return [pos, dir * speed]
+
+
+func _tick_werfer(m: Dictionary) -> void:
+	m.timer += 1
+	if m.timer < int(m.cfg.get("interval", 3)):
+		return
+	m.timer = 0
+	if m.n <= 0:
+		return
+	var mat := _first(m.buf)
+	if mat < 0:
+		return
+	var mv := werfer_muzzle(m)
+	var v: Vector2 = mv[1]
+	var spread := float(m.cfg.get("spread", 1)) * 0.012
+	v = v.rotated(randf_range(-spread, spread)) * randf_range(1.0 - spread, 1.0 + spread)
+	world.spawn_flying(mv[0].x, mv[0].y, v.x, v.y, mat)
+	_take(m, mat)
+
+
+func _tick_prozessor(m: Dictionary) -> void:
+	var d: Dictionary = Defs.machines[m.type]
+	# Ausgabe
+	m.timer += 1
+	if m.on > 0 and m.timer % 2 == 0:
+		var mat := _first(m.out)
+		if mat >= 0 and world.try_output(m.x + m.w / 2, m.y + m.h, mat, m.id):
+			var c: int = int(m.out[mat]) - 1
+			if c <= 0:
+				m.out.erase(mat)
+			else:
+				m.out[mat] = c
+			m.on -= 1
+	if m.prog > 0:
+		m.prog -= 1
+		if m.prog == 0 and m.rec >= 0 and m.rec < Defs.recipes.size():
+			var r: Dictionary = Defs.recipes[m.rec]
+			for k in r.out:
+				m.out[k] = int(m.out.get(k, 0)) + int(r.out[k])
+				m.on += int(r.out[k])
+			m.rec = -1
+		return
+	if m.on >= 40:
+		return
+	var fuel_id := Defs.mid(str(d.get("fuel", "")))
+	for ri in Defs.recipes.size():
+		var r: Dictionary = Defs.recipes[ri]
+		if r.machine != m.type:
+			continue
+		var ok := true
+		for k in r.in:
+			if int(m.buf.get(k, 0)) < int(r.in[k]):
+				ok = false
+				break
+		if not ok:
+			continue
+		if fuel_id >= 0:
+			if m.fuel <= 0:
+				if int(m.buf.get(fuel_id, 0)) <= 0:
+					return
+				_take(m, fuel_id)
+				m.fuel += int(d.get("fuel_ops", 6))
+			m.fuel -= 1
+		for k in r.in:
+			for n in int(r.in[k]):
+				_take(m, k)
+		m.rec = ri
+		m.prog = int(r.time)
+		return
+
+
+func _tick_bohrer(m: Dictionary) -> void:
+	var d: Dictionary = Defs.machines[m.type]
+	m.timer += 1
+	# Ausgabe zur Seite
+	if m.n > 0 and m.timer % 2 == 0:
+		var mat := _first(m.buf)
+		var ox: int = m.x + m.w if m.dir > 0 else m.x - 1
+		if mat >= 0 and world.try_output(ox, m.y + m.h - 1, mat, m.id):
+			_take(m, mat)
+	if m.timer % 5 != 0 or m.n >= int(d.get("buffer", 60)):
+		return
+	var depth := int(d.get("depth", 96))
+	var W: int = world.W
+	for dy in depth:
+		var y: int = m.y + m.h + dy
+		if y >= world.H - 1:
+			return
+		for dx in m.w:
+			var i: int = y * W + m.x + dx
+			var c: int = world.cells[i]
+			if c == 0:
+				continue
+			var mat := c & 127
+			if mat == Defs.MACH or Defs.hardness[mat] == 0:
+				continue
+			var got: int = world.take(m.x + dx, y)
+			if got >= 0:
+				m.buf[got] = int(m.buf.get(got, 0)) + 1
+				m.n += 1
+			return
+
+
+# ---------------------------------------------------------------- Zeichnen
+
+func _process(_dt: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for m in list.values():
+		_draw_machine(m, t)
+	if not ghost.is_empty():
+		_draw_ghost()
+	var hm: Dictionary = list.get(hover_id, {})
+	if not hm.is_empty():
+		draw_rect(Rect2(hm.x * CELL - 1, hm.y * CELL - 1, hm.w * CELL + 2, hm.h * CELL + 2), Color(1, 1, 1, 0.8), false, 1.0)
+		if hm.beh == "werfer":
+			draw_trajectory(hm)
+
+
+func _r(m: Dictionary) -> Rect2:
+	return Rect2(m.x * CELL, m.y * CELL, m.w * CELL, m.h * CELL)
+
+
+func _mat_color(key: String) -> Color:
+	if key == "":
+		return Color(0.85, 0.85, 0.85)
+	if key == "*rest":
+		return Color(0.95, 0.45, 0.9)
+	var id := Defs.mid(key)
+	return Defs.colors[id] if id >= 0 else Color.MAGENTA
+
+
+func _draw_machine(m: Dictionary, t: float) -> void:
+	var r := _r(m)
+	match m.beh:
+		"band":
+			draw_rect(r, Color("#2c2f38"))
+			var off := fmod(t * 24.0 * m.dir, 6.0)
+			var x := r.position.x + posmod(int(off), 6)
+			while x < r.end.x - 1:
+				draw_line(Vector2(x, r.position.y + 0.5), Vector2(x + m.dir * 2, r.position.y + 2), Color("#e0b440"), 1.0)
+				x += 6
+		"trichter":
+			var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y),
+				Vector2(r.end.x - r.size.x * 0.35, r.end.y), Vector2(r.position.x + r.size.x * 0.35, r.end.y)])
+			draw_colored_polygon(pts, Color("#59606e"))
+			draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#8a93a5"), 1.0)
+			var f: String = m.cfg.get("filter", "")
+			if f != "":
+				draw_rect(Rect2(r.get_center() - Vector2(2, 3), Vector2(4, 4)), _mat_color(f))
+			_fill_bar(m, r, int(Defs.machines[m.type].get("buffer", 200)))
+		"verteiler":
+			draw_rect(r, Color("#3d4a5c"))
+			draw_rect(r, Color("#7f93ad"), false, 1.0)
+			var outs: Array = m.cfg.get("outs", [])
+			for o in 3:
+				if o >= outs.size():
+					continue
+				var w := int(outs[o][1])
+				var col := _mat_color(outs[o][0])
+				if w <= 0:
+					col = Color(0.3, 0.3, 0.3)
+				var c := r.get_center()
+				var tip: Vector2 = [Vector2(r.position.x - 1, r.end.y - 1), Vector2(c.x, r.end.y + 1), Vector2(r.end.x + 1, r.end.y - 1)][o]
+				draw_line(c, tip, col, 2.0)
+				draw_circle(tip, 1.6, col)
+			draw_string(_font, r.position + Vector2(1, 6), "R" if m.cfg.get("mode", "reihum") == "reihum" else "Ü", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color.WHITE)
+		"werfer":
+			draw_rect(r, Color("#5a4a3a"))
+			var mv := werfer_muzzle(m)
+			var c := r.get_center()
+			draw_line(c, Vector2(mv[0]) * CELL, Color("#c9c9c9"), 3.0)
+			draw_circle(c, 3.0, Color("#8c7a5a"))
+			_fill_bar(m, r, int(Defs.machines[m.type].get("buffer", 100)))
+		"prozessor":
+			draw_rect(r, Color("#4a3b36") if m.type == "ofen" else Color("#3b4a3a"))
+			draw_rect(r, Color("#99806a"), false, 1.0)
+			if m.prog > 0:
+				var glow := 0.5 + 0.5 * sin(t * 10.0)
+				draw_rect(Rect2(r.position + Vector2(3, r.size.y - 6), Vector2(r.size.x - 6, 3)), Color(1.0, 0.45 + 0.2 * glow, 0.1))
+			var title: String = Defs.machines[m.type].get("name", "?")
+			draw_string(_font, r.position + Vector2(1, 7), title.substr(0, 4), HORIZONTAL_ALIGNMENT_LEFT, -1, 6, Color.WHITE)
+			if m.fuel > 0:
+				draw_circle(r.position + Vector2(r.size.x - 3, 3), 1.5, Color.ORANGE)
+		"bohrer":
+			draw_rect(r, Color("#4c4f2e"))
+			var c := Vector2(r.get_center().x, r.end.y)
+			var wob := sin(t * 30.0) * 0.6
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-4 + wob, -4), c + Vector2(4 + wob, -4), c + Vector2(wob, 0)]), Color("#d0d0d0"))
+			var ax: float = r.end.x + 1 if m.dir > 0 else r.position.x - 1
+			draw_line(Vector2(r.get_center().x, r.end.y - 2), Vector2(ax, r.end.y - 2), Color("#e0b440"), 1.0)
+			_fill_bar(m, r, int(Defs.machines[m.type].get("buffer", 60)))
+		"ziel":
+			_draw_mutterknolle(r, t)
+		_:
+			draw_rect(r, Color("#555"))
+
+
+func _fill_bar(m: Dictionary, r: Rect2, cap: int) -> void:
+	if cap <= 0:
+		return
+	var f := clampf(float(m.n) / cap, 0.0, 1.0)
+	draw_rect(Rect2(r.position.x, r.position.y - 2, r.size.x, 1), Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(r.position.x, r.position.y - 2, r.size.x * f, 1), Color("#7fd16b") if f < 0.95 else Color("#e05a4a"))
+
+
+func _draw_mutterknolle(r: Rect2, t: float) -> void:
+	var c := r.get_center() + Vector2(0, 4)
+	var pts := PackedVector2Array()
+	for k in 40:
+		var a := TAU * k / 40.0
+		var rr := 1.0 + 0.05 * sin(a * 3.0 + 1.0)
+		pts.append(c + Vector2(cos(a) * r.size.x * 0.5 * rr, sin(a) * r.size.y * 0.42 * rr))
+	draw_colored_polygon(pts, Color("#c8964f"))
+	draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#8a6230"), 1.5)
+	var blink := fmod(t, 4.0) < 0.12
+	for ex in [-8.0, 8.0]:
+		var e := c + Vector2(ex, -5)
+		if blink:
+			draw_line(e - Vector2(3, 0), e + Vector2(3, 0), Color.BLACK, 1.0)
+		else:
+			draw_circle(e, 3.5, Color.WHITE)
+			draw_circle(e + Vector2(0.8, 0.5), 1.8, Color.BLACK)
+	draw_arc(c + Vector2(0, 4), 5.0, 0.3, PI - 0.3, 10, Color("#5a3a1a"), 1.0)
+	# Triebe je Stufe
+	var tier: int = game.tier if game else 0
+	for k in tier + 1:
+		var bx := c.x - 10 + k * 7
+		var top := r.position.y - 4 - k * 3 + sin(t * 2.0 + k) * 1.0
+		draw_line(Vector2(bx, r.position.y + 4), Vector2(bx + 2, top), Color("#5fae4b"), 2.0)
+		draw_circle(Vector2(bx + 2, top), 2.0, Color("#7fd16b") if tier < 3 else Color("#f2d64b"))
+
+
+func _draw_ghost() -> void:
+	var d: Dictionary = Defs.machines.get(ghost.type, {})
+	if d.is_empty():
+		return
+	var r := Rect2(ghost.x * CELL, ghost.y * CELL, int(d.w) * CELL, int(d.h) * CELL)
+	var col := Color(0.4, 1.0, 0.4, 0.35) if ghost.ok else Color(1.0, 0.3, 0.3, 0.35)
+	draw_rect(r, col)
+	draw_rect(r, Color(col, 0.9), false, 1.0)
+	var beh: String = d.behavior
+	if beh == "band" or beh == "bohrer":
+		var c := r.get_center()
+		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
+		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
+		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, 2), Color.WHITE, 1.5)
+	elif beh == "werfer":
+		var fake := {"x": ghost.x, "y": ghost.y, "w": int(d.w), "h": int(d.h), "cfg": {"angle": ghost.angle, "power": 8}}
+		draw_trajectory(fake)
+
+
+## Flugbahn eines Werfers vorausberechnen (gleiche Physik wie world.step_flying)
+func draw_trajectory(m: Dictionary) -> void:
+	var mv := werfer_muzzle(m)
+	var p: Vector2 = mv[0]
+	var v: Vector2 = mv[1]
+	for s in 900:
+		v.y = clampf(v.y + world.GRAV, -12.0, 8.0)
+		p += v
+		v.x *= 0.995
+		var cx := int(floor(p.x))
+		var cy := int(floor(p.y))
+		if cx < 1 or cx >= world.W - 1 or cy >= world.H - 1:
+			break
+		if cy >= 0 and world.cells[cy * world.W + cx] != 0:
+			draw_circle(p * CELL, 2.5, Color(1, 0.9, 0.3, 0.9))
+			break
+		if s % 3 == 0:
+			draw_circle(p * CELL, 0.9, Color(1, 1, 1, 0.6))

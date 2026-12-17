@@ -1,0 +1,20 @@
+{
+	"_info": "Materialien. Reihenfolge = ID. kind: leer | pulver | fluessig | fest. hardness 0 = nicht abbaubar. Max. 127 Materialien.",
+	"materials": [
+		{"key": "leer",          "name": "Leer",           "kind": "leer",     "color": "#00000000", "density": 0,  "hardness": 0},
+		{"key": "erde",          "name": "Erde",           "kind": "pulver",   "color": "#7a5230",   "density": 40, "hardness": 1},
+		{"key": "sand",          "name": "Sand",           "kind": "pulver",   "color": "#d9c27a",   "density": 42, "hardness": 1},
+		{"key": "stein",         "name": "Stein",          "kind": "pulver",   "color": "#7c7f86",   "density": 50, "hardness": 2},
+		{"key": "grundgestein",  "name": "Grundgestein",   "kind": "fest",     "color": "#2b2a30",   "density": 99, "hardness": 0},
+		{"key": "wasser",        "name": "Wasser",         "kind": "fluessig", "color": "#3f7fd6",   "density": 10, "hardness": 1},
+		{"key": "lava",          "name": "Lava",           "kind": "fluessig", "color": "#ff6a1f",   "density": 30, "hardness": 0},
+		{"key": "knolle",        "name": "Wildknolle",     "kind": "pulver",   "color": "#c8964f",   "density": 35, "hardness": 1},
+		{"key": "kohle",         "name": "Kohle",          "kind": "pulver",   "color": "#26262b",   "density": 38, "hardness": 2},
+		{"key": "kupfererz",     "name": "Kupfererz",      "kind": "pulver",   "color": "#4f9e86",   "density": 55, "hardness": 3},
+		{"key": "glas",          "name": "Glas",           "kind": "pulver",   "color": "#bfe9f2",   "density": 45, "hardness": 1},
+		{"key": "kupfer",        "name": "Kupfer",         "kind": "pulver",   "color": "#d9783b",   "density": 60, "hardness": 1},
+		{"key": "ofenkartoffel", "name": "Ofenkartoffel",  "kind": "pulver",   "color": "#a8642c",   "density": 35, "hardness": 1},
+		{"key": "staerke",       "name": "Stärke",         "kind": "pulver",   "color": "#f4f1e6",   "density": 30, "hardness": 1},
+		{"key": "maschine",      "name": "Maschine",       "kind": "fest",     "color": "#3b415000",   "density": 99, "hardness": 0}
+	]
+}

@@ -1,0 +1,10 @@
+{
+	"_info": "Rezepte. time in Ticks (60 = 1 s). in/out in Material-Keys.",
+	"recipes": [
+		{"machine": "ofen",     "in": {"sand": 1},              "out": {"glas": 1},          "time": 20},
+		{"machine": "ofen",     "in": {"kupfererz": 1},         "out": {"kupfer": 1},        "time": 30},
+		{"machine": "ofen",     "in": {"knolle": 1},            "out": {"ofenkartoffel": 1}, "time": 25},
+		{"machine": "stampfer", "in": {"knolle": 2, "wasser": 1}, "out": {"staerke": 1},     "time": 30},
+		{"machine": "stampfer", "in": {"stein": 1},             "out": {"sand": 1},          "time": 15}
+	]
+}

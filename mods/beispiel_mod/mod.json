@@ -1,0 +1,17 @@
+{
+	"id": "beispiel_mod",
+	"name": "Beispiel-Mod: Goldknolle",
+	"version": "1",
+	"enabled": false,
+	"_info": "Zum Ausprobieren enabled auf true setzen. Zeigt, wie ein Mod Material, Rezept und Maschine ergänzt.",
+	"materials": [
+		{"key": "goldknolle", "name": "Goldknolle", "kind": "pulver", "color": "#f2d64b", "density": 70, "hardness": 1}
+	],
+	"recipes": [
+		{"machine": "ofen", "in": {"ofenkartoffel": 2, "kupfer": 1}, "out": {"goldknolle": 1}, "time": 60}
+	],
+	"machines": {
+		"grosstrichter": {"name": "Großtrichter", "behavior": "trichter", "w": 16, "h": 8, "cost": {"stein": 50}, "buffer": 800, "desc": "Wie der Trichter, nur breiter und mit großem Puffer."}
+	},
+	"extra_unlocks": ["grosstrichter"]
+}

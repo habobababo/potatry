@@ -1,0 +1,550 @@
+extends Node2D
+## Welt: Zellraster mit Fallsand-Simulation (läuft nur beim Host), Chunk-Rendering
+## und fliegende Teilchen (Werfer, Sprühen).
+##
+## Zelle = 1 Byte: Bits 0–6 Material-ID, Bit 7 (FIXED) = fest im Gelände.
+## Gelände bleibt stehen, bis man es abbaut; loses Material fällt.
+
+const W := 1024
+const H := 512
+const CS := 32            # Chunkgröße in Zellen
+const CW := W / CS
+const CH := H / CS
+const CELL := 2           # Pixel je Zelle
+const FIXED := 128
+const MAX_FLY := 6000
+const GRAV := 0.12        # Zellen / Tick²
+
+var cells := PackedByteArray()
+var stamp := PackedByteArray()
+var owner_map := PackedInt32Array()   # Maschinen-ID je Zelle (0 = keine)
+var shade := PackedByteArray()
+var active := PackedByteArray()
+var next_active := PackedByteArray()
+var dirty := PackedByteArray()
+var net_dirty := PackedByteArray()
+var tick := 0
+var machines: Node2D
+
+# fliegende Teilchen (Position/Geschwindigkeit in Zellen)
+var fx := PackedFloat32Array()
+var fy := PackedFloat32Array()
+var fvx := PackedFloat32Array()
+var fvy := PackedFloat32Array()
+var fm := PackedByteArray()
+
+var _kind := PackedByteArray()
+var _dens := PackedByteArray()
+var _MACH := 0
+var _WATER := -1
+var _LAVA := -1
+var _STONE := -1
+var _r := 1234567
+var _images: Array = []
+var _textures: Array = []
+var _buf := PackedByteArray()
+var _fly_node: Node2D
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+func init_empty() -> void:
+	cells.resize(W * H); cells.fill(0)
+	stamp.resize(W * H); stamp.fill(0)
+	owner_map.resize(W * H); owner_map.fill(0)
+	shade.resize(W * H)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for i in W * H:
+		shade[i] = rng.randi() & 3
+	active.resize(CW * CH); active.fill(1)
+	next_active.resize(CW * CH); next_active.fill(1)
+	dirty.resize(CW * CH); dirty.fill(1)
+	net_dirty.resize(CW * CH); net_dirty.fill(0)
+	_kind = Defs.kind
+	_dens = Defs.density
+	_MACH = Defs.MACH
+	_WATER = Defs.mid("wasser")
+	_LAVA = Defs.mid("lava")
+	_STONE = Defs.mid("stein")
+	_build_sprites()
+
+
+func _build_sprites() -> void:
+	for c in get_children():
+		c.queue_free()
+	_images.clear(); _textures.clear()
+	_buf.resize(CS * CS * 4)
+	for cy in CH:
+		for cx in CW:
+			var img := Image.create(CS, CS, false, Image.FORMAT_RGBA8)
+			var tex := ImageTexture.create_from_image(img)
+			var sp := Sprite2D.new()
+			sp.centered = false
+			sp.texture = tex
+			sp.scale = Vector2(CELL, CELL)
+			sp.position = Vector2(cx * CS * CELL, cy * CS * CELL)
+			add_child(sp)
+			_images.append(img)
+			_textures.append(tex)
+	_fly_node = Node2D.new()
+	_fly_node.z_index = 5
+	add_child(_fly_node)
+	_fly_node.draw.connect(_draw_fly)
+
+
+func mark_all_dirty() -> void:
+	dirty.fill(1)
+	active.fill(1)
+	next_active.fill(1)
+
+
+# ---------------------------------------------------------------- Zugriff
+
+func idx(x: int, y: int) -> int:
+	return y * W + x
+
+
+func inside(x: int, y: int) -> bool:
+	return x >= 0 and y >= 0 and x < W and y < H
+
+
+func get_mat(x: int, y: int) -> int:
+	if not inside(x, y):
+		return 0
+	return cells[y * W + x] & 127
+
+
+func is_solid(x: int, y: int) -> bool:
+	if x < 0 or x >= W or y >= H:
+		return true
+	if y < 0:
+		return false
+	var c := cells[y * W + x]
+	return c != 0 and _kind[c & 127] != Defs.LIQUID
+
+
+func is_liquid(x: int, y: int) -> bool:
+	if not inside(x, y):
+		return false
+	var c := cells[y * W + x]
+	return c != 0 and _kind[c & 127] == Defs.LIQUID
+
+
+func set_cell(x: int, y: int, c: int) -> void:
+	if not inside(x, y):
+		return
+	var i := y * W + x
+	cells[i] = c
+	_touch(i)
+
+
+## Baut eine Zelle ab (Sauger). Gibt Material-ID zurück oder -1.
+func take(x: int, y: int) -> int:
+	if x < 1 or y < 0 or x >= W - 1 or y >= H - 1:
+		return -1
+	var i := y * W + x
+	var c := cells[i]
+	if c == 0:
+		return -1
+	var m := c & 127
+	if m == _MACH:
+		return -1
+	var h := Defs.hardness[m]
+	if h == 0:
+		return -1
+	if h > 1 and _rand() % h != 0:
+		return -1
+	cells[i] = 0
+	_touch(i)
+	return m
+
+
+## Legt Material in eine Zelle oder gibt es an eine Maschine weiter.
+func try_output(x: int, y: int, mat: int, from_id: int) -> bool:
+	if x < 0 or y < 0 or x >= W or y >= H:
+		return false
+	var i := y * W + x
+	var c := cells[i]
+	if c == 0:
+		cells[i] = mat
+		_touch(i)
+		return true
+	if c == _MACH:
+		var o := owner_map[i]
+		if o != 0 and o != from_id:
+			return machines.absorb_id(o, mat)
+	return false
+
+
+func wake(x: int, y: int) -> void:
+	if not inside(x, y):
+		return
+	next_active[(y / CS) * CW + (x / CS)] = 1
+
+
+func _touch(i: int) -> void:
+	var x := i % W
+	var y := i / W
+	var cx := x / CS
+	var cy := y / CS
+	var ci := cy * CW + cx
+	next_active[ci] = 1
+	dirty[ci] = 1
+	net_dirty[ci] = 1
+	var lx := x - cx * CS
+	var ly := y - cy * CS
+	if lx == 0 and cx > 0:
+		next_active[ci - 1] = 1
+	elif lx == CS - 1 and cx < CW - 1:
+		next_active[ci + 1] = 1
+	if ly == 0 and cy > 0:
+		next_active[ci - CW] = 1
+	elif ly == CS - 1 and cy < CH - 1:
+		next_active[ci + CW] = 1
+
+
+func _rand() -> int:
+	_r = (_r * 1103515245 + 12345) & 0x7fffffff
+	return _r >> 8
+
+
+# ---------------------------------------------------------------- Simulation
+
+func step() -> void:
+	tick += 1
+	var t := tick & 255
+	if t == 0:
+		tick += 1
+		t = 1
+	# aktive Chunks dieses Ticks = im letzten Tick geweckte
+	for i in CW * CH:
+		active[i] = next_active[i]
+	next_active.fill(0)
+	var lr := (tick & 1) == 0
+	var c_cells := cells
+	var c_stamp := stamp
+	var kind := _kind
+	for cy in range(CH - 1, -1, -1):
+		for cxi in CW:
+			var cx := cxi if lr else CW - 1 - cxi
+			if active[cy * CW + cx] == 0:
+				continue
+			var x0 := cx * CS
+			var y0 := cy * CS
+			for y in range(y0 + CS - 1, y0 - 1, -1):
+				if y >= H - 1:
+					continue
+				var row := y * W
+				for xx in CS:
+					var x := x0 + (xx if lr else CS - 1 - xx)
+					var i := row + x
+					var c := c_cells[i]
+					if c == 0 or c >= FIXED:
+						continue
+					var k := kind[c]
+					if k == Defs.STATIC or c_stamp[i] == t:
+						continue
+					if k == Defs.POWDER:
+						_powder(i, x, c, t)
+					else:
+						_liquid(i, x, c, t)
+
+
+func _move(a: int, b: int, c: int, t: int) -> void:
+	cells[b] = c
+	cells[a] = 0
+	stamp[b] = t
+	_touch(a)
+	_touch(b)
+
+
+func _swap(a: int, b: int, t: int) -> void:
+	var ca := cells[a]
+	cells[a] = cells[b]
+	cells[b] = ca
+	stamp[a] = t
+	stamp[b] = t
+	_touch(a)
+	_touch(b)
+
+
+func _powder(i: int, x: int, c: int, t: int) -> void:
+	var b := i + W
+	var bc := cells[b]
+	if bc == 0:
+		_move(i, b, c, t)
+		return
+	if bc < FIXED and _kind[bc] == Defs.LIQUID and _dens[c] > _dens[bc]:
+		_swap(i, b, t)
+		return
+	if bc == _MACH:
+		var mid := owner_map[b]
+		if mid != 0:
+			if machines.absorb_id(mid, c):
+				cells[i] = 0
+				_touch(i)
+				return
+			var d: int = machines.band_dir(mid)
+			if d != 0:
+				var n := i + d
+				var nc := cells[n]
+				if nc == 0:
+					_move(i, n, c, t)
+				elif nc == _MACH and owner_map[n] != mid and owner_map[n] != 0:
+					if machines.absorb_id(owner_map[n], c):
+						cells[i] = 0
+						_touch(i)
+				else:
+					# stockt: Chunk wach halten, damit es weiterläuft, sobald Platz ist
+					next_active[(i / W / CS) * CW + x / CS] = 1
+				return
+	var dd := 1 if (_rand() & 1) == 0 else -1
+	if x + dd > 0 and x + dd < W - 1 and cells[b + dd] == 0 and cells[i + dd] == 0:
+		_move(i, b + dd, c, t)
+		return
+	if x - dd > 0 and x - dd < W - 1 and cells[b - dd] == 0 and cells[i - dd] == 0:
+		_move(i, b - dd, c, t)
+		return
+	# in Flüssigkeit schräg absinken
+	if x + dd > 0 and x + dd < W - 1:
+		var sc := cells[b + dd]
+		if sc != 0 and sc < FIXED and _kind[sc] == Defs.LIQUID and _dens[c] > _dens[sc]:
+			_swap(i, b + dd, t)
+
+
+func _liquid(i: int, x: int, c: int, t: int) -> void:
+	# Lava + Wasser -> Stein
+	if c == _LAVA or c == _WATER:
+		var other := _WATER if c == _LAVA else _LAVA
+		var n := -1
+		if cells[i - 1] == other:
+			n = i - 1
+		elif cells[i + 1] == other:
+			n = i + 1
+		elif cells[i + W] == other:
+			n = i + W
+		elif i >= W and cells[i - W] == other:
+			n = i - W
+		if n >= 0:
+			if c == _LAVA:
+				cells[i] = _STONE
+				cells[n] = 0
+			else:
+				cells[i] = 0
+				cells[n] = _STONE
+			_touch(i)
+			_touch(n)
+			return
+		if c == _LAVA and (_rand() & 3) != 0:
+			# Lava fließt zäh: nur wach bleiben, wenn sie sich bewegen könnte
+			if cells[i + W] == 0 or cells[i - 1] == 0 or cells[i + 1] == 0:
+				next_active[(i / W / CS) * CW + x / CS] = 1
+			return
+	var b := i + W
+	var bc := cells[b]
+	if bc == 0:
+		_move(i, b, c, t)
+		return
+	if bc == _MACH:
+		var mid := owner_map[b]
+		if mid != 0 and machines.absorb_id(mid, c):
+			cells[i] = 0
+			_touch(i)
+			return
+	var dd := 1 if (_rand() & 1) == 0 else -1
+	if x + dd > 0 and x + dd < W - 1 and cells[b + dd] == 0:
+		_move(i, b + dd, c, t)
+		return
+	if x - dd > 0 and x - dd < W - 1 and cells[b - dd] == 0:
+		_move(i, b - dd, c, t)
+		return
+	for s in [dd, -dd]:
+		var j := i
+		var steps := 0
+		var xx := x
+		while steps < 4 and xx + s > 0 and xx + s < W - 1 and cells[j + s] == 0:
+			j += s
+			xx += s
+			steps += 1
+		if steps > 0:
+			_move(i, j, c, t)
+			return
+
+
+# ---------------------------------------------------------------- fliegende Teilchen
+
+func spawn_flying(x: float, y: float, vx: float, vy: float, m: int) -> void:
+	if fm.size() >= MAX_FLY:
+		return
+	fx.append(x); fy.append(y); fvx.append(vx); fvy.append(vy); fm.append(m)
+
+
+func step_flying() -> void:
+	var i := 0
+	while i < fm.size():
+		var x := fx[i]
+		var y := fy[i]
+		var vx := fvx[i]
+		var vy := fvy[i] + GRAV
+		vy = clampf(vy, -12.0, 8.0)
+		var steps := int(ceil(maxf(absf(vx), absf(vy))))
+		steps = maxi(steps, 1)
+		var px := x
+		var py := y
+		var hit := false
+		var gone := false
+		for s in steps:
+			var qx := x + vx * float(s + 1) / steps
+			var qy := y + vy * float(s + 1) / steps
+			var cx := int(floor(qx))
+			var cy := int(floor(qy))
+			if cx < 1 or cx >= W - 1 or cy >= H - 1:
+				gone = true
+				break
+			if cy < 0:
+				px = qx; py = qy
+				continue
+			var ci := cy * W + cx
+			var c := cells[ci]
+			if c != 0:
+				if c == _MACH and owner_map[ci] != 0 and machines.absorb_id(owner_map[ci], fm[i]):
+					gone = true
+				else:
+					hit = true
+				break
+			px = qx; py = qy
+		if hit:
+			_land(int(floor(px)), int(floor(py)), fm[i])
+			gone = true
+		if gone:
+			var last := fm.size() - 1
+			fx[i] = fx[last]; fy[i] = fy[last]; fvx[i] = fvx[last]; fvy[i] = fvy[last]; fm[i] = fm[last]
+			fx.resize(last); fy.resize(last); fvx.resize(last); fvy.resize(last); fm.resize(last)
+			continue
+		fx[i] = px if hit else x + vx
+		fy[i] = py if hit else y + vy
+		fvx[i] = vx * 0.995
+		fvy[i] = vy
+		i += 1
+	if _fly_node:
+		_fly_node.queue_redraw()
+
+
+func _land(x: int, y: int, m: int) -> void:
+	for k in 5:
+		var yy := y - k
+		if not inside(x, yy) or yy < 0:
+			return
+		if cells[yy * W + x] == 0:
+			set_cell(x, yy, m)
+			return
+
+
+func _draw_fly() -> void:
+	var cols: Array = Defs.colors
+	for i in fm.size():
+		_fly_node.draw_rect(Rect2(floor(fx[i]) * CELL, floor(fy[i]) * CELL, CELL, CELL), cols[fm[i]])
+
+
+# ---------------------------------------------------------------- Rendering
+
+func render_dirty() -> void:
+	var pal := Defs.pal
+	var n := 0
+	for ci in CW * CH:
+		if dirty[ci] == 0:
+			continue
+		dirty[ci] = 0
+		n += 1
+		var cx := ci % CW
+		var cy := ci / CW
+		var x0 := cx * CS
+		var y0 := cy * CS
+		var p := 0
+		for ly in CS:
+			var row := (y0 + ly) * W + x0
+			for lx in CS:
+				var i := row + lx
+				var c := cells[i]
+				if c == 0:
+					_buf[p] = 0; _buf[p + 1] = 0; _buf[p + 2] = 0; _buf[p + 3] = 0
+				else:
+					var o := (c & 127) * 16 + shade[i] * 4
+					var dark := 0 if c < FIXED else 14
+					_buf[p] = maxi(pal[o] - dark, 0)
+					_buf[p + 1] = maxi(pal[o + 1] - dark, 0)
+					_buf[p + 2] = maxi(pal[o + 2] - dark, 0)
+					_buf[p + 3] = pal[o + 3]
+				p += 4
+		var img: Image = _images[ci]
+		img.set_data(CS, CS, false, Image.FORMAT_RGBA8, _buf)
+		_textures[ci].update(img)
+
+
+# ---------------------------------------------------------------- Netzwerk
+
+## Geänderte Chunks: je Chunk 2 Byte Index + CS*CS Byte Zellen
+func encode_dirty() -> PackedByteArray:
+	var out := PackedByteArray()
+	for ci in CW * CH:
+		if net_dirty[ci] == 0:
+			continue
+		net_dirty[ci] = 0
+		out.append(ci & 255)
+		out.append(ci >> 8)
+		var x0 := (ci % CW) * CS
+		var y0 := (ci / CW) * CS
+		for ly in CS:
+			var row := (y0 + ly) * W + x0
+			out.append_array(cells.slice(row, row + CS))
+	return out
+
+
+func apply_chunks(data: PackedByteArray) -> void:
+	var p := 0
+	var block := 2 + CS * CS
+	while p + block <= data.size():
+		var ci := data[p] | (data[p + 1] << 8)
+		p += 2
+		if ci >= CW * CH:
+			return
+		var x0 := (ci % CW) * CS
+		var y0 := (ci / CW) * CS
+		for ly in CS:
+			var row := (y0 + ly) * W + x0
+			for lx in CS:
+				cells[row + lx] = data[p]
+				p += 1
+		dirty[ci] = 1
+
+
+## Fliegende Teilchen kompakt: x u16, y i16, mat u8 (in Zellen)
+func encode_flying(limit: int = 2500) -> PackedByteArray:
+	var n := mini(fm.size(), limit)
+	var out := PackedByteArray()
+	out.resize(n * 5)
+	for i in n:
+		var x := clampi(int(fx[i]), 0, 65535)
+		var y := clampi(int(fy[i]), -32768, 32767) & 0xffff
+		out[i * 5] = x & 255
+		out[i * 5 + 1] = x >> 8
+		out[i * 5 + 2] = y & 255
+		out[i * 5 + 3] = y >> 8
+		out[i * 5 + 4] = fm[i]
+	return out
+
+
+func apply_flying(data: PackedByteArray) -> void:
+	var n := data.size() / 5
+	fx.resize(n); fy.resize(n); fvx.resize(n); fvy.resize(n); fm.resize(n)
+	for i in n:
+		var y := data[i * 5 + 2] | (data[i * 5 + 3] << 8)
+		if y >= 32768:
+			y -= 65536
+		fx[i] = data[i * 5] | (data[i * 5 + 1] << 8)
+		fy[i] = y
+		fm[i] = data[i * 5 + 4]
+	_fly_node.queue_redraw()
