@@ -10,6 +10,7 @@ const MachinesScript := preload("res://scripts/machines.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WorldGen := preload("res://scripts/worldgen.gd")
+const MobsScript := preload("res://scripts/mobs.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -20,9 +21,13 @@ const DIG_R := 4
 const DIG_MAX := 14
 const INV_CAP := 4000
 const AUTOSAVE_SEC := 120.0
+const MAX_HP := 100.0
+const HOUSE_LIMIT := 7000       # größter Innenraum (Zellen), der noch als Haus zählt
 
 var world: Node2D
 var machines: Node2D
+var mobs: Node2D
+var daylight: CanvasModulate
 var hud: CanvasLayer
 var cam: Camera2D
 var players_node: Node2D
@@ -41,6 +46,11 @@ var ready_peers := {}      # peer_id -> true (hat Welt geladen)
 var _inv_dirty := {}
 var _progress_dirty := false
 var _machine_dirty := {}   # id -> true (Konfiguration/Neu)
+var hp := {}               # Spielername -> Lebenspunkte
+var weapons_owned := {}    # Spielername -> [Waffen-Keys]
+var beds := {}             # Spielername -> Vector2i (Startpunkt am Bett)
+var _hurt_at := {}         # Spielername -> Zeitpunkt des letzten Treffers (s)
+var _attack_at := {}       # peer_id -> ms
 
 # alle
 var my_inv := {}
@@ -52,6 +62,13 @@ var build_dir := 1
 var build_angle := 45
 var spray_mat := -1
 var zoom := 2.0
+var day_t := 0.04          # Tageszeit 0..1 (0 = 6 Uhr morgens)
+var nights := 0            # wie viele Nächte schon begonnen haben
+var my_weapons: Array = []
+var weapon := ""           # gewählte Waffe
+var _line_start := Vector2i(-1, -1)
+var _lmb_release := false
+var _attack_cd := 0.0
 
 var _frame := 0
 var _autosave := 0.0
@@ -72,6 +89,13 @@ func _ready() -> void:
 	machines.game = self
 	world.machines = machines
 	add_child(machines)
+	mobs = MobsScript.new()
+	mobs.name = "Mobs"
+	mobs.world = world
+	mobs.game = self
+	add_child(mobs)
+	daylight = CanvasModulate.new()
+	add_child(daylight)
 	players_node = Node2D.new()
 	players_node.name = "Players"
 	add_child(players_node)
@@ -112,8 +136,15 @@ func _ready() -> void:
 		peer_names[1] = my_name
 		_ensure_inv(my_name)
 		my_inv = inventories[my_name]
+		my_weapons = weapons_owned[my_name]
 		_recompute_unlocks()
+		if "--night" in OS.get_cmdline_user_args():
+			day_t = float(Defs.day.night_from) - 0.0002
 		_spawn_local(1, my_name)
+		local.set_hp(float(hp[my_name]))
+		if beds.has(my_name):
+			local.position = Vector2(beds[my_name]) * CELL
+			cam.position = local.position
 		initialized = true
 		hud.toast("Welt „%s“ · Seed %d" % [save_name, seed_value])
 	else:
@@ -135,6 +166,8 @@ func _new_world(s: int) -> void:
 	machines.create("mutterknolle", z.x, z.y, 1, 0)
 	delivered = {}
 	tier = 0
+	day_t = float(Defs.day.start)
+	nights = 0
 
 
 func _build_background() -> void:
@@ -176,6 +209,7 @@ func _add_player(pid: int, pname: String) -> Node2D:
 	p.peer_id = pid
 	p.pname = pname
 	p.world = world
+	p.game = self
 	p.name = "P%d" % pid
 	p.position = Vector2(spawn.x * CELL, spawn.y * CELL - 1)
 	p.target = p.position
@@ -208,24 +242,38 @@ func _physics_process(_dt: float) -> void:
 		world.step()
 		var t1 := Time.get_ticks_usec()
 		machines.tick_all()
+		mobs.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
+		_tick_day()
+		_tick_health()
+		_check_sleep()
 		if _smoke:
 			if _frame % 100 == 0:
 				print("SMOKE step=%d machines=%d fly=%d" % [t1 - t0, t2 - t1, Time.get_ticks_usec() - t2])
 			_smoke_step(Time.get_ticks_usec() - t0)
+		if _ft:
+			_feature_step()
 		if _frame % NET_EVERY == 0:
 			_net_sync()
-	elif _frame % NET_EVERY == 0 and local:
-		rpc_id(1, "rx_pstate", local.position, local.flags, local.aim)
+	else:
+		machines.tick_bands_visual()
+		day_t = fmod(day_t + 1.0 / (60.0 * float(Defs.day.length_sec)), 1.0)
+		if _frame % NET_EVERY == 0 and local:
+			rpc_id(1, "rx_pstate", local.position, local.flags, local.aim, local.weapon)
+	_attack_cd = maxf(0.0, _attack_cd - 1.0 / 60.0)
 	if _quit_after > 0 and "--test-actions" in OS.get_cmdline_user_args():
 		if _frame == 60:
-			_send("req_build", ["band", spawn.x + 10, spawn.y - 2, 1, 0])
+			_send("req_build_line", ["band", spawn.x + 10, spawn.y - 3, spawn.x + 40, spawn.y - 3, 1])
+		if _frame == 90:
+			_send("req_attack", ["spaten", local.position + Vector2(20, 0)])
+			_send("req_eat", [])
 		if _frame > 70 and _frame < 120 and _frame % 2 == 0:
 			_send("req_dig", [spawn.x + 4, spawn.y + 3])
 	_handle_tools()
 	_lmb_edge = false
 	_rmb_edge = false
+	_lmb_release = false
 
 
 ## Rauchtest: baut eine kleine Anlage, lässt sie laufen und meldet Zeiten.
@@ -281,6 +329,123 @@ func _smoke_step(us: int) -> void:
 		get_tree().quit()
 
 
+## Funktionstest (-- --featuretest): Bandkette, Haus, Nacht mit Tomaten, Waffen, Schlafen, Speichern
+var _ft := "--featuretest" in OS.get_cmdline_user_args()
+var _ft_bed := 0
+var _ft_ok := true
+
+
+func _check(name: String, ok: bool, info = "") -> void:
+	print("TEST %s %s %s" % ["OK  " if ok else "FAIL", name, str(info)])
+	if not ok:
+		_ft_ok = false
+
+
+func _feature_step() -> void:
+	var S := Defs.mid("stein")
+	var SA := Defs.mid("sand")
+	match _frame:
+		2:
+			my_inv[S] = 3000
+			my_inv[Defs.mid("erde")] = 500
+			my_inv[Defs.mid("knolle")] = 50
+			# Band 1 endet direkt an der Mutterknolle (rechte Kante x=447), Band 2 speist Band 1
+			req_build_line("band", 520, 100, 448, 100, -1)
+			# Einrasten: vom rechten Ende von Band 1 aus nach rechts ziehen (Maus 2 Zellen daneben, 3 Zellen tiefer)
+			var sn: Dictionary = machines.band_snap(Vector2i(523, 103), Vector2i(560, 103), true)
+			_check("Anfang rastet am Bandende ein, übernimmt Laufrichtung", sn.start == Vector2i(521, 100) and sn.dir == -1 and sn.end.y == 100, sn)
+			# Gegenprobe: von rechts kommend zum Bandende ziehen
+			var sn2: Dictionary = machines.band_snap(Vector2i(560, 95), Vector2i(524, 102), true)
+			_check("Ende rastet am Bandende ein", sn2.end == Vector2i(521, 100) and sn2.start.y == 100 and sn2.dir == -1, sn2)
+			req_build_line("band", sn.start.x, sn.start.y, sn.end.x, sn.end.y, sn.dir)
+			var bands: Array = machines.list.values().filter(func(m): return m.beh == "band")
+			_check("zwei Bänder als Linie gebaut", bands.size() == 2, bands.map(func(m): return [m.x, m.w, m.dir]))
+			_check("Bandkosten nach Länge (73+40 Zellen = 57 Stein)", int(my_inv[S]) == 3000 - 57, my_inv[S])
+			req_build("trichter", 536, 94, 1, 0)
+			_check("Trichter sitzt direkt auf dem Band", machines.list.size() == 4)
+			# Haus: Wände, Dach, Bett
+			req_build_line("wand", 465, 119, 465, 104, 1)
+			req_build_line("wand", 504, 119, 504, 104, 1)
+			req_build_line("wand", 465, 104, 505, 104, 1)
+			req_build("bett", 480, 117, 1, 0)
+			for m in machines.list.values():
+				if m.beh == "bett":
+					_ft_bed = m.id
+			_check("Bett gebaut", _ft_bed != 0)
+			var hc := house_check(machines.list[_ft_bed])
+			_check("geschlossenes Haus erkannt", hc.ok, hc)
+			world.set_cell(470, 104, 0)
+			world.set_cell(470, 105, 0)
+			world.set_cell(471, 104, 0)
+			world.set_cell(471, 105, 0)
+			hc = house_check(machines.list[_ft_bed])
+			_check("Loch im Dach erkannt + markiert", not hc.ok and hc.leak.distance_to(Vector2i(470, 105)) < 4, hc)
+			world.set_cell(470, 104, Defs.mid("mauer")); world.set_cell(470, 105, Defs.mid("mauer"))
+			world.set_cell(471, 104, Defs.mid("mauer")); world.set_cell(471, 105, Defs.mid("mauer"))
+			_check("Haus wieder dicht", house_check(machines.list[_ft_bed]).ok)
+		_ when _frame > 5 and _frame < 200:
+			world.spawn_flying(540.0 + randf() * 3.0, 80.0, 0.0, 0.0, SA)
+			if _frame % 8 == 0:
+				world.set_cell(530, 96, SA)
+		600:
+			_check("Sand kommt über Trichter → Band 2 → Band 1 in der Mutterknolle an", int(delivered.get(SA, 0)) > 100, delivered)
+			var stuck := 0
+			for y in range(90, 100):
+				for x in range(448, 561):
+					if world.get_mat(x, y) == SA:
+						stuck += 1
+			_check("kein Sand bleibt auf den Bändern liegen", stuck < 5, stuck)
+			# Nacht
+			day_t = float(Defs.day.night_from) - 0.0005
+		700:
+			_check("Nacht begonnen", is_night() and nights == 1, [day_t, nights])
+		1200:
+			_check("Tomaten erscheinen nachts", mobs.list.size() > 0, mobs.list.size())
+			# eine Tomate direkt neben den Spieler setzen
+			var m: Dictionary = {"id": 9999, "type": "tomate", "x": local.position.x / CELL + 6, "y": local.position.y / CELL, "vx": 0.0, "vy": 0.0, "hp": 16.0, "cd": 0, "jt": 5, "ground": false, "face": -1}
+			mobs.list.append(m)
+		1260:
+			_check("Tomate trifft den Spieler", local.hp < MAX_HP, local.hp)
+			local.position = Vector2(482, 116) * CELL
+		1265:
+			# Steinschleuder bauen und auf eine Tomate schießen
+			req_craft("schleuder")
+			_check("Steinschleuder hergestellt", my_weapons.has("schleuder"), my_weapons)
+			var t: Dictionary = {"id": 9998, "type": "kirschtomate", "x": 474.0, "y": 119.0, "vx": 0.0, "vy": 0.0, "hp": 5.0, "cd": 999, "jt": 999, "ground": true, "face": 1}
+			mobs.list.append(t)
+			_attack_at.clear()
+			req_attack("schleuder", Vector2(474.0, 117.0) * CELL)
+		1290:
+			var alive: int = mobs.list.filter(func(m): return m.id == 9998).size()
+			_check("Kirschtomate von der Schleuder zerplatzt", alive == 0)
+			_attack_at.clear()
+			var t2: Dictionary = {"id": 9997, "type": "tomate", "x": 482.0 + 6.0, "y": 119.0, "vx": 0.0, "vy": 0.0, "hp": 16.0, "cd": 999, "jt": 999, "ground": true, "face": -1}
+			mobs.list.append(t2)
+			req_attack("spaten", Vector2(482.0 + 6.0, 114.0) * CELL)
+			_check("Spaten trifft", t2.hp < 16.0, t2.hp)
+			mobs.list.erase(t2)
+			for mm in mobs.list.duplicate():
+				if mm.id == 9999:
+					mobs.list.erase(mm)
+		1300:
+			req_sleep(_ft_bed)
+			_check("im Bett eingeschlafen", local.sleeping_bed == _ft_bed)
+		1303:
+			_check("Nacht übersprungen, Tomaten weg, Leben voll", not is_night() and mobs.list.is_empty() and local.hp >= MAX_HP, [day_t, mobs.list.size(), local.hp])
+			_check("aufgewacht", local.sleeping_bed == 0)
+			var h0 := float(hp[peer_names[1]])
+			damage_player(1, 500.0, 0.0)
+			_check("Tod: Neustart am Bett", local.position.distance_to(Vector2(beds[peer_names[1]]) * CELL) < 4.0 and float(hp[peer_names[1]]) == MAX_HP, [local.position / CELL, h0])
+		1310:
+			save_game(true)
+			var bands_before: Array = machines.list.values().filter(func(m): return m.beh == "band").map(func(m): return m.w)
+			var ok := load_game(save_name)
+			var bands_after: Array = machines.list.values().filter(func(m): return m.beh == "band").map(func(m): return m.w)
+			_check("Speichern/Laden: Bänder, Waffen, Bett, Tageszeit", ok and bands_before == bands_after and weapons_owned[peer_names[1]].has("schleuder") and beds.has(peer_names[1]), [bands_after, weapons_owned, beds])
+			print("TEST ERGEBNIS: ", "ALLES OK" if _ft_ok else "FEHLER")
+			get_tree().quit()
+
+
 func _process(dt: float) -> void:
 	if not initialized:
 		return
@@ -289,10 +454,11 @@ func _process(dt: float) -> void:
 		print("SHOT ", _shot_path)
 		_shot_path = ""
 	if _quit_after > 0 and _frame >= _quit_after:
-		print("NETTEST host=%s players=%d machines=%d inv=%s chunks_ok=%s" % [is_host, players.size(), machines.list.size(), my_inv, world.cells.count(0) < world.cells.size()])
+		print("NETTEST host=%s players=%d machines=%d inv=%s chunks_ok=%s night=%s mobs=%d hp=%d" % [is_host, players.size(), machines.list.size(), my_inv, world.cells.count(0) < world.cells.size(), is_night(), mobs.list.size(), int(local.hp)])
 		get_tree().quit()
 		_quit_after = 0
 	world.render_dirty()
+	_update_daylight()
 	if local:
 		cam.position = local.position + Vector2(0, -10)
 	if is_host:
@@ -308,6 +474,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if _lmb and not mb.pressed:
+				_lmb_release = true
 			_lmb = mb.pressed
 			if mb.pressed:
 				_lmb_edge = true
@@ -328,12 +496,18 @@ func _unhandled_input(ev: InputEvent) -> void:
 		var k := ev as InputEventKey
 		if k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
 			var list := build_list()
-			var n := k.physical_keycode - KEY_1
+			var n := k.physical_keycode - KEY_1 + (9 if k.shift_pressed else 0)
 			if n < list.size():
 				set_tool(list[n])
 		elif k.physical_keycode == KEY_0 or k.physical_keycode == KEY_ESCAPE and tool != "":
 			set_tool("")
 			get_viewport().set_input_as_handled()
+		elif ev.is_action("waffe"):
+			_cycle_weapon()
+		elif ev.is_action("werkbank"):
+			hud.toggle_craft()
+		elif ev.is_action("essen"):
+			_send("req_eat", [])
 		elif ev.is_action("drehen"):
 			if tool != "" and Defs.machines[tool].behavior == "werfer":
 				build_angle = posmod(build_angle + (-45 if k.shift_pressed else 45), 360)
@@ -343,7 +517,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 			cycle_spray(1)
 		elif ev.is_action("benutzen"):
 			var m: Dictionary = machines.at_cell(_mouse_cell().x, _mouse_cell().y)
-			if not m.is_empty():
+			if not m.is_empty() and m.beh == "bett":
+				_send("req_sleep", [m.id])
+			elif not m.is_empty() and m.beh not in ["tuer"]:
 				hud.open_config(m.id)
 		elif ev.is_action("abreissen"):
 			var m: Dictionary = machines.at_cell(_mouse_cell().x, _mouse_cell().y)
@@ -354,11 +530,27 @@ func _unhandled_input(ev: InputEvent) -> void:
 
 
 func set_tool(t: String) -> void:
-	if t != "" and not unlocked.has(t):
+	if t != "" and t != "*waffe" and not unlocked.has(t):
 		hud.toast("%s ist noch nicht freigeschaltet." % Defs.machines[t].name)
 		return
 	tool = t
+	_line_start = Vector2i(-1, -1)
 	machines.ghost = {}
+
+
+## F: Waffe ziehen, nochmal F: nächste Waffe
+func _cycle_weapon() -> void:
+	if my_weapons.is_empty():
+		hud.toast("Du hast keine Waffe. C öffnet die Werkbank.")
+		return
+	if tool != "*waffe":
+		if weapon == "" or not my_weapons.has(weapon):
+			weapon = my_weapons[0]
+		set_tool("*waffe")
+	else:
+		var i := my_weapons.find(weapon)
+		weapon = my_weapons[(i + 1) % my_weapons.size()]
+	hud.toast(Defs.weapons[weapon].name, 1.2)
 
 
 func build_list() -> Array:
@@ -392,7 +584,7 @@ func _handle_tools() -> void:
 	var mp := get_global_mouse_position()
 	var mc := _mouse_cell()
 	local.aim = mp
-	local.flags &= ~3
+	local.flags &= ~(3 | 32)
 	var hover: Dictionary = machines.at_cell(mc.x, mc.y)
 	machines.hover_id = hover.get("id", 0)
 	var in_range := local.position.distance_to(mp) <= DIG_RANGE * CELL
@@ -415,8 +607,19 @@ func _handle_tools() -> void:
 			if _frame % 2 == 0:
 				_send("req_spray", [local.hand_pos(), mp, spray_mat])
 		return
+	if tool == "*waffe":
+		machines.ghost = {}
+		local.flags |= 32
+		local.weapon = weapon
+		if _lmb and _attack_cd <= 0.0 and Defs.weapons.has(weapon):
+			_attack_cd = float(Defs.weapons[weapon].get("cooldown", 0.4))
+			_send("req_attack", [weapon, mp])
+		return
 	# Baumodus
 	var d: Dictionary = Defs.machines[tool]
+	if str(d.get("line", "")) != "":
+		_handle_line(d, mc, hover)
+		return
 	var gx := mc.x - int(d.w) / 2
 	var gy := mc.y - int(d.h) / 2
 	var ok: bool = in_range and machines.can_place(tool, gx, gy) and _can_afford(my_inv, tool)
@@ -427,12 +630,64 @@ func _handle_tools() -> void:
 		_send("req_remove", [hover.id])
 
 
+## Linien bauen: Taste drücken = Anfang, ziehen, loslassen = bauen
+func _handle_line(d: Dictionary, mc: Vector2i, hover: Dictionary) -> void:
+	var band := str(d.behavior) == "band"
+	if _lmb_edge:
+		_line_start = mc
+	var dragging := _line_start.x >= 0 and (_lmb or _lmb_release)
+	var start: Vector2i = _line_start if dragging else mc
+	var end: Vector2i = mc if dragging else start
+	var dir := build_dir
+	var joints: Array = []
+	if band:
+		var sn: Dictionary = machines.band_snap(start, end, dragging)
+		start = sn.start
+		end = sn.end
+		joints = sn.joints
+		if sn.dir != 0:
+			dir = sn.dir
+		elif end.x != start.x:
+			# frei gezogen: läuft in Zugrichtung, R kehrt um
+			dir = (1 if end.x > start.x else -1) * build_dir
+	var plan: Dictionary = machines.line_plan(tool, start.x, start.y, end.x, end.y, dir)
+	var cost := Defs.cost_ids(tool, plan.len)
+	var near := local.position.distance_to(Vector2(start) * CELL) <= (DIG_RANGE + 30) * CELL
+	var ok: bool = plan.ok and near and _has(my_inv, cost)
+	var why: String = plan.why
+	if not near:
+		why = "zu weit weg"
+	elif plan.ok and not _has(my_inv, cost):
+		why = "zu wenig Material"
+	elif plan.ok and not joints.is_empty():
+		why = ""
+	machines.ghost = {"type": tool, "plan": plan, "ok": ok, "want_end": end, "cost": cost, "why": why, "joints": joints}
+	if _lmb_release and _line_start.x >= 0:
+		if ok:
+			_send("req_build_line", [tool, start.x, start.y, end.x, end.y, dir])
+		elif why != "":
+			hud.toast("%s: %s" % [d.name, why], 2.0)
+		_line_start = Vector2i(-1, -1)
+	elif _rmb_edge and not hover.is_empty():
+		_send("req_remove", [hover.id])
+
+
 func _can_afford(inv: Dictionary, type: String) -> bool:
-	var c := Defs.cost_ids(type)
+	return _has(inv, Defs.cost_ids(type))
+
+
+func _has(inv: Dictionary, c: Dictionary) -> bool:
 	for id in c:
 		if int(inv.get(id, 0)) < c[id]:
 			return false
 	return true
+
+
+func _pay(inv: Dictionary, c: Dictionary) -> void:
+	for id in c:
+		inv[id] = int(inv.get(id, 0)) - c[id]
+		if inv[id] <= 0:
+			inv.erase(id)
 
 
 ## Anfrage an den Host – im Host-Fall direkt ausführen
@@ -453,6 +708,10 @@ func _sid() -> int:
 func _ensure_inv(pname: String) -> void:
 	if not inventories.has(pname):
 		inventories[pname] = Defs.start_inventory.duplicate()
+	if not weapons_owned.has(pname):
+		weapons_owned[pname] = Defs.start_weapons.duplicate()
+	if not hp.has(pname):
+		hp[pname] = MAX_HP
 
 
 func _inv_for(pid: int):
@@ -478,7 +737,7 @@ func req_hello(pname: String, sig: String) -> void:
 		return
 	var pid := _sid()
 	if sig != Defs.mod_signature:
-		rpc_id(pid, "rx_kick", "Andere Spielversion oder Mods.\nHost: %s\nDu: %s" % [Defs.mod_signature, sig])
+		rpc_id(pid, "rx_kick", "Andere Spielversion oder Mods.\nHost: %s\nDu: %s\nIm Hauptmenü unter Optionen → „Jetzt nach Updates suchen“ aktualisieren." % [Defs.mod_signature, sig])
 		return
 	pname = pname.strip_edges().substr(0, 20)
 	if pname == "":
@@ -495,7 +754,8 @@ func req_hello(pname: String, sig: String) -> void:
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD), "size": world.cells.size(),
 		"machines": machines.list.values(), "delivered": delivered, "tier": tier,
 		"inv": inventories[pname], "you": pname,
-		"names": peer_names,
+		"names": peer_names, "day_t": day_t, "nights": nights,
+		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -580,9 +840,16 @@ func req_remove(id: int) -> void:
 	var m: Dictionary = machines.list.get(id, {})
 	if inv == null or m.is_empty() or m.beh == "ziel":
 		return
-	var c := Defs.cost_ids(m.type)
+	var c := Defs.cost_ids(m.type, m.w if str(Defs.machines[m.type].get("line", "")) != "" else 0)
 	for k in c:
 		inv[k] = int(inv.get(k, 0)) + c[k]
+	if m.beh == "band":
+		for k in m.im:
+			inv[k] = int(inv.get(k, 0)) + 1
+	if m.beh == "bett":
+		for ppid in players:
+			if players[ppid].sleeping_bed == id:
+				_set_sleep(ppid, 0)
 	for k in m.buf:
 		inv[k] = int(inv.get(k, 0)) + int(m.buf[k])
 	for k in m.out:
@@ -593,6 +860,393 @@ func req_remove(id: int) -> void:
 		rpc_id(peer, "rx_machine_del", id)
 	if hud.config_id == id:
 		hud.close_config()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null or not Defs.machines.has(type) or not unlocked.has(type):
+		return
+	var d: Dictionary = Defs.machines[type]
+	if str(d.get("line", "")) == "":
+		return
+	var p: Node2D = players.get(pid)
+	if p and p.position.distance_to(Vector2(x0, y0) * CELL) > (DIG_RANGE + 50) * CELL:
+		return
+	if str(d.behavior) == "band":
+		y1 = y0
+	var plan: Dictionary = machines.line_plan(type, x0, y0, x1, y1, dir)
+	if not plan.ok:
+		return
+	var cost := Defs.cost_ids(type, plan.len)
+	if not _has(inv, cost):
+		return
+	if str(d.behavior) == "band":
+		if not machines.can_place(type, plan.x, plan.y, plan.w):
+			return
+		var m: Dictionary = machines.create(type, plan.x, plan.y, plan.dir, 0, plan.w)
+		_machine_dirty[m.id] = true
+	else:
+		var mat := Defs.mid(str(d.get("material", "stein")))
+		for c in plan.cells:
+			world.set_cell(c.x, c.y, mat)
+	_pay(inv, cost)
+	_mark_inv(pid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_attack(key: String, aim: Vector2) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	if inv == null or p == null or not Defs.weapons.has(key) or p.sleeping_bed != 0:
+		return
+	if not weapons_owned.get(peer_names[pid], []).has(key):
+		return
+	var w: Dictionary = Defs.weapons[key]
+	var now := Time.get_ticks_msec()
+	if now - int(_attack_at.get(pid, 0)) < int(float(w.get("cooldown", 0.4)) * 900.0):
+		return
+	_attack_at[pid] = now
+	var origin: Vector2 = p.hand_pos() / CELL
+	if str(w.get("kind", "schuss")) == "nah":
+		mobs.melee(origin, aim / CELL, w)
+		return
+	var ammo := Defs.mid(str(w.get("ammo", "")))
+	if ammo >= 0:
+		if int(inv.get(ammo, 0)) <= 0:
+			_toast_to(pid, "Keine Munition: %s" % Defs.mat_name(ammo))
+			return
+		_pay(inv, {ammo: 1})
+		_mark_inv(pid)
+	mobs.shoot(origin, aim / CELL, w, ammo)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_craft(key: String) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null or not Defs.weapons.has(key):
+		return
+	var pname: String = peer_names[pid]
+	var w: Dictionary = Defs.weapons[key]
+	if weapons_owned[pname].has(key) or tier < int(w.get("tier", 0)):
+		return
+	var cost := Defs.weapon_cost_ids(key)
+	if not _has(inv, cost):
+		_toast_to(pid, "Zu wenig Material für %s." % w.name)
+		return
+	_pay(inv, cost)
+	weapons_owned[pname].append(key)
+	_mark_inv(pid)
+	_send_weapons(pid)
+	_toast_to(pid, "%s hergestellt! F zum Ziehen." % w.name)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_eat() -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null:
+		return
+	var pname: String = peer_names[pid]
+	if float(hp[pname]) >= MAX_HP - 0.5:
+		_toast_to(pid, "Du bist satt.")
+		return
+	var best := -1
+	for id in Defs.food:
+		if int(inv.get(id, 0)) > 0 and (best < 0 or Defs.food[id] > Defs.food[best]):
+			best = id
+	if best < 0:
+		_toast_to(pid, "Nichts zu essen dabei (Ofenkartoffel, Tomate).")
+		return
+	_pay(inv, {best: 1})
+	_mark_inv(pid)
+	_set_hp(pid, minf(MAX_HP, float(hp[pname]) + Defs.food[best]))
+	_toast_to(pid, "Mmh, %s (+%d)" % [Defs.mat_name(best), Defs.food[best]])
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_sleep(bed_id: int) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var p: Node2D = players.get(pid)
+	var m: Dictionary = machines.list.get(bed_id, {})
+	if p == null or m.is_empty() or m.beh != "bett":
+		return
+	var bc := Vector2(m.x + m.w * 0.5, m.y)
+	if p.position.distance_to(bc * CELL) > 40 * CELL:
+		_toast_to(pid, "Geh näher ans Bett.")
+		return
+	var house := house_check(m)
+	if not house.ok:
+		_toast_to(pid, "Das Bett steht nicht in einem Haus: %s" % house.why)
+		_send_marker(pid, house.leak, "hier ist es offen" if house.has("hole") else "zu groß")
+		return
+	var pname: String = peer_names[pid]
+	beds[pname] = Vector2i(int(bc.x), m.y)
+	if not can_sleep():
+		_toast_to(pid, "Startpunkt gesetzt. Schlafen geht erst abends.")
+		return
+	_set_sleep(pid, bed_id)
+	var n := 0
+	for q in players.values():
+		if q.sleeping_bed != 0:
+			n += 1
+	_broadcast_toast("%s schläft (%d/%d)" % [pname, n, players.size()])
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_wake() -> void:
+	if is_host:
+		_set_sleep(_sid(), 0)
+
+
+## Vom eigenen Spieler (Bewegungstaste beim Schlafen)
+func wake_up() -> void:
+	_send("req_wake", [])
+
+
+func _set_sleep(pid: int, bed_id: int) -> void:
+	var p: Node2D = players.get(pid)
+	if p == null:
+		return
+	p.sleeping_bed = bed_id
+	var pos: Vector2 = p.position
+	var m: Dictionary = machines.list.get(bed_id, {})
+	if not m.is_empty():
+		pos = Vector2(m.x + m.w * 0.5, m.y) * CELL
+		p.position = pos
+		p.target = pos
+	if pid == 1:
+		rx_sleep(bed_id, pos)
+	elif ready_peers.has(pid):
+		rpc_id(pid, "rx_sleep", bed_id, pos)
+
+
+func _send_weapons(pid: int) -> void:
+	var list: Array = weapons_owned.get(peer_names.get(pid, ""), [])
+	if pid == 1:
+		my_weapons = list
+	elif ready_peers.has(pid):
+		rpc_id(pid, "rx_weapons", list)
+
+
+func _toast_to(pid: int, msg: String) -> void:
+	if pid == 1:
+		hud.toast(msg)
+	elif ready_peers.has(pid):
+		rpc_id(pid, "rx_toast", msg)
+
+
+func _send_marker(pid: int, pos: Vector2i, text: String) -> void:
+	if pid == 1:
+		rx_marker(pos, text)
+	elif ready_peers.has(pid):
+		rpc_id(pid, "rx_marker", pos, text)
+
+
+# ---------------------------------------------------------------- Haus, Tag und Nacht, Leben
+
+## Steht das Bett in einem geschlossenen Raum? Füllt den Innenraum ab der Stelle über dem Bett.
+## Wände = alles Feste (Gelände, Mauer, Sand, Maschinen, Türen). Ergebnis {ok, why, leak}
+func house_check(bed: Dictionary) -> Dictionary:
+	var W: int = world.W
+	var start := Vector2i(bed.x + bed.w / 2, bed.y - 1)
+	if world.is_solid(start.x, start.y):
+		return {"ok": false, "why": "über dem Bett ist kein Platz.", "leak": start}
+	var dist := {}            # Zelle -> Abstand zum Bett
+	var parent := {}
+	var layers := PackedInt32Array([1])
+	var queue: Array = [start]
+	var si: int = start.y * W + start.x
+	dist[si] = 0
+	var head := 0
+	while head < queue.size():
+		var c: Vector2i = queue[head]
+		head += 1
+		if c.x <= 2 or c.x >= W - 3 or c.y <= 1 or c.y >= world.H - 2:
+			return _leak(c, parent, layers, "der Raum ist nicht geschlossen.")
+		if queue.size() > HOUSE_LIMIT:
+			return _leak(c, parent, layers, "der Raum ist zu groß oder hat ein Loch.")
+		var cd: int = dist[c.y * W + c.x]
+		for dlt in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + dlt
+			var ni: int = n.y * W + n.x
+			if dist.has(ni) or world.is_solid(n.x, n.y):
+				continue
+			dist[ni] = cd + 1
+			parent[ni] = c.y * W + c.x
+			if layers.size() <= cd + 1:
+				layers.append(0)
+			layers[cd + 1] += 1
+			queue.append(n)
+	if queue.size() < 40:
+		return {"ok": false, "why": "der Raum ist zu eng.", "leak": start}
+	return {"ok": true, "why": "", "leak": start, "size": queue.size()}
+
+
+## Wo ist das Loch? Die Füllung wird Schicht für Schicht breiter; wo sie auf dem Weg nach draußen
+## am schmalsten wird, ist der Durchschlupf.
+func _leak(c: Vector2i, parent: Dictionary, layers: PackedInt32Array, why: String) -> Dictionary:
+	var W: int = world.W
+	var path: Array = []
+	var i: int = c.y * W + c.x
+	path.append(c)
+	while parent.has(i):
+		i = parent[i]
+		path.append(Vector2i(i % W, i / W))
+	path.reverse()           # path[d] = Zelle im Abstand d
+	var best := mini(path.size() - 1, 4)
+	var last := mini(path.size() - 1, layers.size() - 2)
+	for d in range(4, last + 1):
+		if layers[d] < layers[best]:
+			best = d
+	return {"ok": false, "why": why, "leak": path[best], "hole": true}
+
+
+func is_night() -> bool:
+	return day_t >= float(Defs.day.night_from) and day_t < float(Defs.day.night_to)
+
+
+func can_sleep() -> bool:
+	return day_t >= float(Defs.day.night_from) - 0.06 and day_t < float(Defs.day.night_to)
+
+
+## Uhrzeit als Text (0 = 6:00 Uhr)
+func clock_text() -> String:
+	var h := fmod(6.0 + day_t * 24.0, 24.0)
+	return "%02d:%02d" % [int(h), int(fmod(h, 1.0) * 60.0)]
+
+
+func _tick_day() -> void:
+	var was_night := is_night()
+	day_t += 1.0 / (60.0 * float(Defs.day.length_sec))
+	if day_t >= 1.0:
+		day_t -= 1.0
+	if is_night() and not was_night:
+		nights += 1
+		_broadcast_toast("Nacht %d bricht herein – die Tomaten kommen! Bett im Haus = Nacht überspringen." % nights)
+	elif was_night and not is_night():
+		_broadcast_toast("Die Sonne geht auf. Die Tomaten faulen weg.")
+	if _frame % 30 == 0:
+		for peer in ready_peers:
+			rpc_id(peer, "rx_time", day_t, nights)
+
+
+func _check_sleep() -> void:
+	if players.is_empty() or not can_sleep():
+		return
+	for p in players.values():
+		if p.sleeping_bed == 0:
+			return
+	day_t = float(Defs.day.start)
+	mobs.clear_all()
+	for pid in players.keys():
+		_set_sleep(pid, 0)
+		_set_hp(pid, MAX_HP)
+	for peer in ready_peers:
+		rpc_id(peer, "rx_time", day_t, nights)
+	_broadcast_toast("Guten Morgen! Ihr habt die Nacht verschlafen.")
+	save_game(true)
+
+
+func _tick_health() -> void:
+	if _frame % 30 != 0:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	for pid in players:
+		var pname: String = peer_names.get(pid, "")
+		if pname == "" or float(hp.get(pname, MAX_HP)) >= MAX_HP:
+			continue
+		if now - float(_hurt_at.get(pname, -100.0)) > 6.0:
+			_set_hp(pid, minf(MAX_HP, float(hp[pname]) + 1.0))
+
+
+func _set_hp(pid: int, v: float) -> void:
+	var pname: String = peer_names.get(pid, "")
+	if pname == "":
+		return
+	hp[pname] = v
+	if players.has(pid):
+		players[pid].set_hp(v)
+
+
+## Treffer durch eine Tomate (Host)
+func damage_player(pid: int, dmg: float, _from_x: float) -> void:
+	var pname: String = peer_names.get(pid, "")
+	if pname == "":
+		return
+	_hurt_at[pname] = Time.get_ticks_msec() / 1000.0
+	var v := float(hp.get(pname, MAX_HP)) - dmg
+	if v > 0.0:
+		_set_hp(pid, v)
+		return
+	_die(pid)
+
+
+## Tod: ein Viertel des Inventars fällt an Ort und Stelle heraus, Neustart am Bett
+func _die(pid: int) -> void:
+	var pname: String = peer_names[pid]
+	var p: Node2D = players[pid]
+	var inv = _inv_for(pid)
+	var at: Vector2 = p.position / CELL
+	var spawned := 0
+	if inv != null:
+		for id in inv.keys():
+			var n := int(int(inv[id]) * 0.25)
+			if n <= 0:
+				continue
+			_pay(inv, {id: n})
+			for k in mini(n, 400 - spawned):
+				world.spawn_flying(at.x + randf_range(-3, 3), at.y - 6, randf_range(-1.2, 1.2), randf_range(-2.2, -0.6), id)
+			spawned = mini(400, spawned + n)
+		_mark_inv(pid)
+	var pos := Vector2(spawn) * CELL
+	if beds.has(pname):
+		var b: Vector2i = beds[pname]
+		var m: Dictionary = machines.at_cell(b.x, b.y)
+		if not m.is_empty() and m.beh == "bett":
+			pos = Vector2(b) * CELL
+		else:
+			beds.erase(pname)
+	_set_hp(pid, MAX_HP)
+	if pid == 1:
+		rx_respawn(pos)
+	else:
+		p.position = pos
+		p.target = pos
+		rpc_id(pid, "rx_respawn", pos)
+	_broadcast_toast("%s wurde von Tomaten zermatscht! (¼ des Inventars liegt dort)" % pname)
+
+
+func _update_daylight() -> void:
+	var nf := float(Defs.day.night_from)
+	var nt := float(Defs.day.night_to)
+	var dark := 0.0
+	if day_t >= nf - 0.06 and day_t < nf + 0.02:
+		dark = (day_t - (nf - 0.06)) / 0.08
+	elif day_t >= nf + 0.02 and day_t < nt - 0.03:
+		dark = 1.0
+	elif day_t >= nt - 0.03:
+		dark = 1.0 - (day_t - (nt - 0.03)) / (1.0 - (nt - 0.03))
+	dark = clampf(dark, 0.0, 1.0)
+	var dusk := Color(1.0, 0.72, 0.58)
+	var night := Color(0.2, 0.23, 0.4)
+	daylight.color = Color.WHITE.lerp(dusk, dark * 2.0) if dark < 0.5 else dusk.lerp(night, (dark - 0.5) * 2.0)
+	for p in players.values():
+		p.light.energy = clampf(dark * 1.3 - 0.2, 0.0, 1.0)
+		p.light.enabled = p.light.energy > 0.01
 
 
 const CFG_KEYS := {
@@ -610,7 +1264,18 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 	if m.is_empty():
 		return
 	if dir != 0:
-		m.dir = 1 if dir > 0 else -1
+		var nd := 1 if dir > 0 else -1
+		if m.beh == "band" and nd != m.dir:
+			# Inhalt spiegeln: Positionen zählen ab dem Bandanfang in Laufrichtung
+			var ip := PackedFloat32Array()
+			var im := PackedByteArray()
+			for i in range(m.ip.size() - 1, -1, -1):
+				ip.append(m.w - m.ip[i])
+				im.append(m.im[i])
+			m.ip = ip
+			m.im = im
+			m.bd = true
+		m.dir = nd
 	for k in CFG_KEYS.get(m.beh, []):
 		if cfg.has(k):
 			m.cfg[k] = cfg[k]
@@ -664,6 +1329,7 @@ func _broadcast_toast(msg: String) -> void:
 func _net_sync() -> void:
 	if ready_peers.is_empty():
 		world.net_dirty.fill(0)
+		mobs._events.clear()
 		_inv_dirty.clear()
 		_machine_dirty.clear()
 		_progress_dirty = false
@@ -675,13 +1341,18 @@ func _net_sync() -> void:
 	var ps := {}
 	for pid in players:
 		var p: Node2D = players[pid]
-		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color]
+		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon]
 	var mset: Array = []
 	for id in _machine_dirty:
 		if machines.list.has(id):
 			mset.append(machines.list[id])
 	var states: Array = machines.get_states() if _frame % 15 == 0 else []
+	var bands: Array = machines.get_band_states()
+	var mob_data: Array = mobs.encode()
 	for peer in ready_peers:
+		rpc_id(peer, "rx_mobs", mob_data)
+		if not bands.is_empty():
+			rpc_id(peer, "rx_bands", bands)
 		if chunks.size() > 0:
 			rpc_id(peer, "rx_chunks", chunks_z, chunks.size())
 		rpc_id(peer, "rx_fly", fly_z, fly.size())
@@ -737,12 +1408,19 @@ func rx_init(data: Dictionary) -> void:
 	delivered = data.delivered
 	tier = data.tier
 	my_inv = data.inv
+	day_t = float(data.get("day_t", 0.1))
+	nights = int(data.get("nights", 0))
+	my_weapons = data.get("weapons", [])
 	_recompute_unlocks()
 	var names: Dictionary = data.names
 	for pid in names:
 		if pid != multiplayer.get_unique_id():
 			_add_player(pid, names[pid])
 	_spawn_local(multiplayer.get_unique_id(), data.you)
+	local.set_hp(float(data.get("hp", MAX_HP)))
+	if data.get("bed") != null:
+		local.position = Vector2(data.bed) * CELL
+		cam.position = local.position
 	initialized = true
 	hud.toast("Willkommen in „%s“!" % save_name)
 
@@ -766,28 +1444,82 @@ func rx_players(ps: Dictionary) -> void:
 		return
 	var me := multiplayer.get_unique_id()
 	for pid in ps:
-		if pid == me:
-			continue
 		var s: Array = ps[pid]
+		if pid == me:
+			if local:
+				local.set_hp(float(s[5]))
+			continue
 		var p := _add_player(pid, s[3])
 		p.target = s[0]
 		p.flags = s[1]
 		p.aim = s[2]
 		p.spray_color = s[4]
+		p.set_hp(float(s[5]))
+		p.weapon = s[6]
 	for pid in players.keys():
 		if pid != me and not ps.has(pid):
 			_remove_player(pid)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func rx_pstate(pos: Vector2, flags: int, aim: Vector2) -> void:
+func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String) -> void:
 	if not is_host:
 		return
 	var p: Node2D = players.get(_sid())
 	if p:
-		p.target = pos
+		if p.sleeping_bed == 0:
+			p.target = pos
 		p.flags = flags
 		p.aim = aim
+		p.weapon = wpn
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_mobs(data: Array) -> void:
+	mobs.apply(data)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_bands(states: Array) -> void:
+	machines.apply_band_states(states)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_time(t: float, n: int) -> void:
+	day_t = t
+	nights = n
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_weapons(list: Array) -> void:
+	my_weapons = list
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_respawn(pos: Vector2) -> void:
+	if local:
+		local.position = pos
+		local.vel = Vector2.ZERO
+		local.sleeping_bed = 0
+		cam.position = pos
+		cam.reset_smoothing()
+	hud.toast("Du bist wieder aufgewacht.", 3.0)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_sleep(bed_id: int, pos: Vector2) -> void:
+	if local == null:
+		return
+	local.sleeping_bed = bed_id
+	if bed_id != 0:
+		local.position = pos
+		local.vel = Vector2.ZERO
+		hud.toast("Du schläfst. A/D/W = aufstehen.", 3.0)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_marker(pos: Vector2i, text: String) -> void:
+	mobs.mark(pos.x + 0.5, pos.y + 0.5, text)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -877,6 +1609,7 @@ func save_game(quiet: bool = false) -> void:
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD),
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
+		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
 		"saved": Time.get_datetime_string_from_system(),
 	}
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -938,6 +1671,14 @@ func load_game(n: String) -> bool:
 		inventories[k] = _keys_to_ids(data.inventories[k])
 	delivered = _keys_to_ids(data.delivered)
 	tier = int(data.tier)
+	day_t = float(data.get("day_t", Defs.day.start))
+	nights = int(data.get("nights", 0))
+	weapons_owned = {}
+	var wo: Dictionary = data.get("weapons", {})
+	for k in wo:
+		weapons_owned[k] = Array(wo[k]).filter(func(w): return Defs.weapons.has(w))
+	hp = data.get("hp", {}).duplicate()
+	beds = data.get("beds", {}).duplicate()
 	world.mark_all_dirty()
 	return true
 

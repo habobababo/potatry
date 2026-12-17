@@ -26,6 +26,8 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
   "materials": [ ... ],
   "machines": { ... },
   "recipes": [ ... ],
+  "weapons": { ... },
+  "mobs": { ... },
   "extra_unlocks": ["meine_maschine"]
 }
 ```
@@ -37,6 +39,17 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **machines** – neuer Key = neue Maschine, vorhandener Key = Werte überschreiben.
   `behavior` muss eines der eingebauten Verhalten sein: `band`, `trichter`, `verteiler`, `werfer`,
   `prozessor`, `bohrer`, `ziel`. Dazu `w`/`h` (Zellen), `cost`, optional `buffer`, `fuel`, `fuel_ops`, `depth`, `desc`.
+* **materials** zusätzlich: `food` (heilt so viel beim Essen), `icon` (eigenes Bild, Pfad im Mod-Ordner).
+* **machines** zusätzlich: `line` (`"h"` = als waagrechte Linie ziehen, `"hv"` = auch senkrecht), dann gelten
+  `cost` je `cost_cells` Zellen und `max_len`; Bänder haben `speed` (Zellen/Tick), Mauern `material`.
+  Verhalten außerdem: `wand`, `tuer`, `bett`.
+* **weapons** – `name`, `kind` (`nah` oder `schuss`), `damage`, `cooldown` (s), `tier` (ab welcher Stufe
+  herstellbar), `cost`, `color`, `icon`, `desc`. Nahkampf: `range`. Schuss: `ammo` (Material), `speed`, `pellets`,
+  `spread` (Grad), `gravity`, `blast` (Explosionsradius).
+* **mobs** – Gegner für die Nacht: `name`, `hp`, `size`, `speed`, `jump`, `damage`, `color`, `drop`
+  (Material → Anzahl), `weight` (Häufigkeit), `from_night`.
+* **day** – `{"length_sec": 600, "night_from": 0.62, "night_to": 0.96, "start": 0.04}` (0 = 6 Uhr morgens).
+* **start_weapons** – Waffen, die jeder Spieler am Anfang hat.
 * **recipes** – `machine`, `in`, `out`, `time` (Ticks, 60 = 1 s). Prozessor-Maschinen nehmen
   automatisch alles an, was in einem ihrer Rezepte (oder als Brennstoff) vorkommt.
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.

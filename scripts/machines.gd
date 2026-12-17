@@ -4,6 +4,7 @@ extends Node2D
 
 const CELL := 2
 const SIDES := ["links", "unten", "rechts"]
+const BAND_GAP := 0.5     # Mindestabstand der Teile auf dem Band (Zellen) → 2 Teile je Zelle
 
 var world: Node2D
 var game: Node2D
@@ -33,11 +34,12 @@ func default_cfg(beh: String) -> Dictionary:
 	return {}
 
 
-func can_place(type: String, x: int, y: int) -> bool:
+func can_place(type: String, x: int, y: int, w: int = 0) -> bool:
 	var d: Dictionary = Defs.machines.get(type, {})
 	if d.is_empty():
 		return false
-	var w := int(d.w)
+	if w <= 0:
+		w = int(d.w)
 	var h := int(d.h)
 	if x < 2 or y < 1 or x + w >= world.W - 2 or y + h >= world.H - 2:
 		return false
@@ -48,11 +50,11 @@ func can_place(type: String, x: int, y: int) -> bool:
 	return true
 
 
-func create(type: String, x: int, y: int, dir: int, angle: int) -> Dictionary:
+func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0) -> Dictionary:
 	var d: Dictionary = Defs.machines[type]
 	var m := {
 		"id": next_id, "type": type, "beh": str(d.behavior), "x": x, "y": y,
-		"w": int(d.w), "h": int(d.h), "dir": 1 if dir >= 0 else -1,
+		"w": w if w > 0 else int(d.w), "h": int(d.h), "dir": 1 if dir >= 0 else -1,
 		"cfg": default_cfg(str(d.behavior)), "buf": {}, "n": 0, "out": {}, "on": 0,
 		"prog": 0, "rec": -1, "fuel": 0, "timer": 0, "sent": [0, 0, 0], "rr": 0,
 	}
@@ -66,6 +68,13 @@ func create(type: String, x: int, y: int, dir: int, angle: int) -> Dictionary:
 func add_existing(m: Dictionary) -> void:
 	if list.has(m.id):
 		_clear_cells(list[m.id])
+	if m.beh == "band":
+		# Inhalt des Bands: Position (Zellen ab Bandanfang in Laufrichtung) + Material, vorderstes zuerst
+		if not m.has("ip"):
+			m.ip = PackedFloat32Array()
+			m.im = PackedByteArray()
+		m.ip = PackedFloat32Array(m.ip)
+		m.im = PackedByteArray(m.im)
 	list[m.id] = m
 	next_id = maxi(next_id, int(m.id) + 1)
 	for yy in range(m.y, m.y + m.h):
@@ -126,10 +135,28 @@ func apply_states(states: Array) -> void:
 func get_states() -> Array:
 	var out: Array = []
 	for m in list.values():
-		if m.beh in ["band", "ziel"]:
+		if m.beh in ["band", "ziel", "tuer", "bett"]:
 			continue
 		out.append([m.id, m.buf, m.n, m.out, m.on, m.prog, m.fuel, m.rec])
 	return out
+
+
+## Bandinhalte, die sich seit dem letzten Mal geändert haben (Host → Clients)
+func get_band_states() -> Array:
+	var out: Array = []
+	for m in list.values():
+		if m.beh == "band" and m.get("bd", false):
+			m.bd = false
+			out.append([m.id, m.ip, m.im])
+	return out
+
+
+func apply_band_states(states: Array) -> void:
+	for s in states:
+		var m: Dictionary = list.get(s[0], {})
+		if not m.is_empty() and m.beh == "band":
+			m.ip = PackedFloat32Array(s[1])
+			m.im = PackedByteArray(s[2])
 
 
 # ---------------------------------------------------------------- Logik
@@ -141,16 +168,28 @@ func band_dir(id: int) -> int:
 	return m.dir
 
 
-func absorb_id(id: int, mat: int) -> bool:
+func band_speed(m: Dictionary) -> float:
+	return float(Defs.machines[m.type].get("speed", 0.5))
+
+
+func is_door(id: int) -> bool:
+	var m = list.get(id)
+	return m != null and m.beh == "tuer"
+
+
+## Material an Maschine id geben; x = Zelle, an der es ankommt (für Bänder), -1 = egal
+func absorb_id(id: int, mat: int, x: int = -1) -> bool:
 	var m = list.get(id)
 	if m == null:
 		return false
-	return absorb(m, mat)
+	return absorb(m, mat, x)
 
 
-func absorb(m: Dictionary, mat: int) -> bool:
+func absorb(m: Dictionary, mat: int, x: int = -1) -> bool:
 	var d: Dictionary = Defs.machines[m.type]
 	match m.beh:
+		"band":
+			return _band_put(m, mat, x)
 		"trichter":
 			var f: String = m.cfg.get("filter", "")
 			if f != "" and Defs.mid(f) != mat:
@@ -197,6 +236,8 @@ func _first(dict: Dictionary) -> int:
 func tick_all() -> void:
 	for m in list.values():
 		match m.beh:
+			"band":
+				_tick_band(m)
 			"trichter":
 				_tick_trichter(m)
 			"verteiler":
@@ -207,6 +248,242 @@ func tick_all() -> void:
 				_tick_prozessor(m)
 			"bohrer":
 				_tick_bohrer(m)
+
+
+# ---------------------------------------------------------------- Förderband
+
+## Position auf dem Band für Zelle x (Mitte der Zelle, in Laufrichtung gezählt)
+func _band_pos(m: Dictionary, x: int) -> float:
+	if x < 0:
+		return 0.5
+	var p: float = (x - m.x + 0.5) if m.dir > 0 else (m.x + m.w - 1 - x + 0.5)
+	return clampf(p, 0.5, m.w - 0.5)
+
+
+## Zelle (x) eines Bandteilchens
+func band_item_x(m: Dictionary, p: float) -> float:
+	return m.x + p if m.dir > 0 else m.x + m.w - p
+
+
+func _band_put(m: Dictionary, mat: int, x: int) -> bool:
+	var p := _band_pos(m, x)
+	var ip: PackedFloat32Array = m.ip
+	var im: PackedByteArray = m.im
+	# Reihenfolge: vorderstes (größte Position) zuerst; Abstand mindestens BAND_GAP
+	var at := ip.size()
+	for i in ip.size():
+		if absf(ip[i] - p) < BAND_GAP - 0.01:
+			return false
+		if ip[i] < p:
+			at = i
+			break
+	ip.insert(at, p)
+	im.insert(at, mat)
+	m.ip = ip
+	m.im = im
+	m.bd = true
+	return true
+
+
+func _tick_band(m: Dictionary) -> void:
+	var ip: PackedFloat32Array = m.ip
+	if ip.is_empty():
+		return
+	var im: PackedByteArray = m.im
+	var L := float(m.w) - 0.5
+	var sp := band_speed(m)
+	var limit := L
+	var i := 0
+	var moved := false
+	while i < ip.size():
+		var np := minf(ip[i] + sp, limit)
+		if i == 0 and np >= L - 0.001 and _band_hand_off(m, im[0]):
+			ip.remove_at(0)
+			im.remove_at(0)
+			moved = true
+			continue
+		if np > ip[i]:
+			ip[i] = np
+			moved = true
+		limit = ip[i] - BAND_GAP
+		i += 1
+	m.ip = ip
+	m.im = im
+	if moved:
+		m.bd = true
+
+
+## Vorderstes Teilchen am Bandende abgeben: an Maschine daneben, sonst fällt es herunter
+func _band_hand_off(m: Dictionary, mat: int) -> bool:
+	var ex: int = m.x + m.w if m.dir > 0 else m.x - 1
+	for yy in [m.y - 1, m.y, m.y + 1]:
+		if not world.inside(ex, yy):
+			continue
+		var o: int = world.owner_map[yy * world.W + ex]
+		if o != 0 and o != m.id and world.cells[yy * world.W + ex] == Defs.MACH:
+			return absorb_id(o, mat, ex)
+	return world.try_output(ex, m.y - 1, mat, m.id) or world.try_output(ex, m.y, mat, m.id)
+
+
+## Clients bewegen Bandinhalte selbst weiter (nur Anzeige, der Host bleibt maßgeblich)
+func tick_bands_visual() -> void:
+	for m in list.values():
+		if m.beh != "band" or m.ip.is_empty():
+			continue
+		var ip: PackedFloat32Array = m.ip
+		var limit := float(m.w) - 0.5
+		var sp := band_speed(m)
+		for i in ip.size():
+			ip[i] = maxf(ip[i], minf(ip[i] + sp, limit))
+			limit = ip[i] - BAND_GAP
+		m.ip = ip
+
+
+# ---------------------------------------------------------------- Linien bauen (Band, Mauer)
+
+## Plant eine gerade Linie von (x0,y0) nach (x1,y1).
+## Band: waagrecht, bricht am ersten Hindernis ab. Mauer: waagrecht oder senkrecht,
+## füllt nur freie Zellen. Ergebnis: {x, y, w, h, dir, len, cells, ok, why}
+func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Dictionary:
+	var d: Dictionary = Defs.machines.get(type, {})
+	var beh := str(d.get("behavior", ""))
+	var maxlen := int(d.get("max_len", 200))
+	var th := int(d.get("h", 2))
+	var plan := {"x": x0, "y": y0, "w": 0, "h": th, "dir": dir, "len": 0, "cells": [], "ok": false, "why": ""}
+	if beh == "band":
+		var dx := x1 - x0
+		# step = in welche Richtung die Linie gezogen wird, dir = Laufrichtung des Bands
+		var step := (1 if dx > 0 else -1) if dx != 0 else (1 if dir >= 0 else -1)
+		var want := absi(dx) + 1
+		if want < 3:
+			want = int(d.get("w", 12))
+		want = mini(want, maxlen)
+		var n := 0
+		for k in want:
+			var x := x0 + k * step
+			if not _free_col(x, y0, th):
+				break
+			n += 1
+		plan.dir = 1 if dir >= 0 else -1
+		plan.len = n
+		plan.w = n
+		plan.x = x0 if step > 0 else x0 - n + 1
+		if n < 2:
+			plan.why = "Kein Platz"
+			return plan
+		plan.ok = n >= 2
+		if n < want:
+			plan.why = "gekürzt (Hindernis)"
+		return plan
+	# Mauer
+	var vertical := absi(y1 - y0) > absi(x1 - x0)
+	var length := mini((absi(y1 - y0) if vertical else absi(x1 - x0)) + 1, maxlen)
+	var cells: Array = []
+	for k in length:
+		for t in th:
+			var x: int
+			var y: int
+			if vertical:
+				x = x0 + t
+				y = y0 + k * (1 if y1 >= y0 else -1)
+			else:
+				x = x0 + k * (1 if x1 >= x0 else -1)
+				y = y0 + t
+			if x < 2 or y < 1 or x >= world.W - 2 or y >= world.H - 2:
+				continue
+			if world.cells[y * world.W + x] == 0 or world.is_liquid(x, y):
+				cells.append(Vector2i(x, y))
+	plan.cells = cells
+	plan.len = cells.size()
+	plan.vertical = vertical
+	plan.x = mini(x0, x1) if not vertical else x0
+	plan.y = mini(y0, y1) if vertical else y0
+	plan.w = length if not vertical else th
+	plan.h = th if not vertical else length
+	plan.ok = cells.size() > 0
+	if not plan.ok:
+		plan.why = "Alles schon belegt"
+	return plan
+
+
+func _free_col(x: int, y: int, h: int) -> bool:
+	if x < 2 or y < 1 or x >= world.W - 2 or y + h >= world.H - 2:
+		return false
+	for yy in range(y, y + h):
+		if world.cells[yy * world.W + x] != 0:
+			return false
+	return true
+
+
+const SNAP_R := 12.0      # Fangradius in Zellen
+
+
+## Einrasten beim Bandbau. a = wo die Maustaste gedrückt wurde, b = wo die Maus jetzt ist.
+## Anfang und Ende rasten an freien Bandenden ein (an dem Ende, das zur Zugrichtung passt);
+## das neue Band übernimmt dann die Laufrichtung des alten, so entsteht eine durchgehende Strecke.
+## Ohne Band in der Nähe: Klick in den Boden setzt das Band auf den Boden.
+## Ergebnis {start, end, dir (0 = frei), joints: [Vector2i]}
+func band_snap(a: Vector2i, b: Vector2i, dragging: bool) -> Dictionary:
+	var drag := 0
+	if dragging and absi(b.x - a.x) >= 2:
+		drag = 1 if b.x > a.x else -1
+	var ends: Array = []          # [Zelle, Seite nach außen, Band]
+	for m in list.values():
+		if m.beh != "band":
+			continue
+		ends.append([Vector2i(m.x + m.w, m.y), 1, m])
+		ends.append([Vector2i(m.x - 1, m.y), -1, m])
+	var res := {"start": a, "end": b if dragging else a, "dir": 0, "joints": []}
+	# Anfang
+	var sc := _nearest_end(ends, a, drag, -1)
+	if not sc.is_empty():
+		res.start = sc[0]
+		res.dir = sc[2].dir
+		res.joints.append(sc[0])
+	else:
+		res.start = _ground(a)
+	if not dragging:
+		res.end = res.start
+		return res
+	# Ende: ein Bandende, das der gezogenen Linie entgegenschaut
+	var ec := _nearest_end(ends, b, -drag if drag != 0 else 0, res.start.y if not sc.is_empty() else -1)
+	if not ec.is_empty() and ec[0] != res.start:
+		res.end = ec[0]
+		res.joints.append(ec[0])
+		if sc.is_empty():
+			res.start.y = ec[0].y
+			res.dir = ec[2].dir
+	else:
+		res.end = Vector2i(b.x, res.start.y)
+	res.end.y = res.start.y
+	return res
+
+
+## Nächstes freies Bandende bei p. side != 0: nur Enden mit dieser Außenseite. row >= 0: nur in dieser Zeile.
+func _nearest_end(ends: Array, p: Vector2i, side: int, row: int) -> Array:
+	var best: Array = []
+	var bd := SNAP_R
+	for e in ends:
+		var c: Vector2i = e[0]
+		if side != 0 and e[1] != side:
+			continue
+		if row >= 0 and c.y != row:
+			continue
+		# Höhe zählt doppelt: lieber an das Band in der Zeile, auf die man zeigt
+		var d := Vector2(c.x - p.x, (c.y - p.y) * 1.5).length()
+		if d < bd and _free_col(c.x, c.y, int(e[2].h)):
+			bd = d
+			best = e
+	return best
+
+
+func _ground(p: Vector2i) -> Vector2i:
+	var yy := p.y
+	for k in 14:
+		if _free_col(p.x, yy, 2):
+			return Vector2i(p.x, yy)
+		yy -= 1
+	return p
 
 
 func _tick_trichter(m: Dictionary) -> void:
@@ -420,11 +697,37 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 	match m.beh:
 		"band":
 			draw_rect(r, Color("#2c2f38"))
-			var off := fmod(t * 24.0 * m.dir, 6.0)
-			var x := r.position.x + posmod(int(off), 6)
-			while x < r.end.x - 1:
-				draw_line(Vector2(x, r.position.y + 0.5), Vector2(x + m.dir * 2, r.position.y + 2), Color("#e0b440"), 1.0)
-				x += 6
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 1)), Color("#4a4f5c"))
+			var sp := band_speed(m) * 60.0 * CELL
+			var off := fmod(t * sp * m.dir, 8.0)
+			var x := r.position.x + posmod(int(off), 8)
+			while x < r.end.x - 2:
+				draw_line(Vector2(x, r.position.y + 1.5), Vector2(x + m.dir * 2, r.position.y + 2.5), Color("#e0b440"), 1.0)
+				draw_line(Vector2(x + m.dir * 2, r.position.y + 2.5), Vector2(x, r.position.y + 3.5), Color("#e0b440"), 1.0)
+				x += 8
+			draw_circle(Vector2(r.position.x + 2, r.get_center().y), 1.5, Color("#6a7080"))
+			draw_circle(Vector2(r.end.x - 2, r.get_center().y), 1.5, Color("#6a7080"))
+			var ip: PackedFloat32Array = m.ip
+			var im: PackedByteArray = m.im
+			for i in ip.size():
+				var ix := band_item_x(m, ip[i])
+				draw_rect(Rect2((ix - 0.5) * CELL, (m.y - 1) * CELL, CELL, CELL), Defs.colors[im[i]])
+		"tuer":
+			var open := _door_open(m)
+			if open:
+				draw_rect(Rect2(r.position, Vector2(1, r.size.y)), Color("#6e4522"))
+				draw_rect(Rect2(r.end.x - 1, r.position.y, 1, r.size.y), Color("#6e4522"))
+				draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 1), Color("#6e4522"))
+			else:
+				draw_rect(r, Color("#8a5a2e"))
+				draw_rect(r, Color("#5a3a1e"), false, 1.0)
+				draw_rect(Rect2(r.end.x - 2, r.get_center().y, 1, 2), Color("#e0b440"))
+		"bett":
+			draw_rect(Rect2(r.position.x, r.position.y + 2, r.size.x, r.size.y - 2), Color("#8a5a2e"))
+			draw_rect(Rect2(r.position.x, r.position.y - 2, 2, r.size.y + 2), Color("#6e4522"))
+			draw_rect(Rect2(r.end.x - 2, r.position.y, 2, r.size.y), Color("#6e4522"))
+			draw_rect(Rect2(r.position.x + 2, r.position.y, 5, 2), Color("#f0ece0"))
+			draw_rect(Rect2(r.position.x + 6, r.position.y, r.size.x - 8, 3), Color("#4f7ec9"))
 		"trichter":
 			var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y),
 				Vector2(r.end.x - r.size.x * 0.35, r.end.y), Vector2(r.position.x + r.size.x * 0.35, r.end.y)])
@@ -516,9 +819,22 @@ func _draw_mutterknolle(r: Rect2, t: float) -> void:
 		draw_circle(Vector2(bx + 2, top), 2.0, Color("#7fd16b") if tier < 3 else Color("#f2d64b"))
 
 
+func _door_open(m: Dictionary) -> bool:
+	if game == null:
+		return false
+	var r := Rect2((m.x - 3) * CELL, (m.y) * CELL, (m.w + 6) * CELL, m.h * CELL)
+	for p in game.players.values():
+		if r.has_point(p.position - Vector2(0, 4)):
+			return true
+	return false
+
+
 func _draw_ghost() -> void:
 	var d: Dictionary = Defs.machines.get(ghost.type, {})
 	if d.is_empty():
+		return
+	if ghost.has("plan"):
+		_draw_line_ghost(d)
 		return
 	var r := Rect2(ghost.x * CELL, ghost.y * CELL, int(d.w) * CELL, int(d.h) * CELL)
 	var col := Color(0.4, 1.0, 0.4, 0.35) if ghost.ok else Color(1.0, 0.3, 0.3, 0.35)
@@ -533,6 +849,35 @@ func _draw_ghost() -> void:
 	elif beh == "werfer":
 		var fake := {"x": ghost.x, "y": ghost.y, "w": int(d.w), "h": int(d.h), "cfg": {"angle": ghost.angle, "power": 8}}
 		draw_trajectory(fake)
+
+
+func _draw_line_ghost(d: Dictionary) -> void:
+	var plan: Dictionary = ghost.plan
+	var good := Color(0.4, 1.0, 0.4, 0.45) if ghost.ok else Color(1.0, 0.3, 0.3, 0.45)
+	if str(d.behavior) == "band":
+		var r := Rect2(plan.x * CELL, plan.y * CELL, maxi(1, int(plan.w)) * CELL, int(plan.h) * CELL)
+		draw_rect(r, good)
+		draw_rect(r, Color(good, 0.95), false, 1.0)
+		var tip := Vector2(r.end.x if plan.dir > 0 else r.position.x, r.get_center().y)
+		draw_line(tip - Vector2(plan.dir * 6, 0), tip + Vector2(plan.dir * 3, 0), Color.WHITE, 1.5)
+		draw_line(tip + Vector2(plan.dir * 3, 0), tip + Vector2(-plan.dir, -3), Color.WHITE, 1.5)
+		draw_line(tip + Vector2(plan.dir * 3, 0), tip + Vector2(-plan.dir, 3), Color.WHITE, 1.5)
+		for j in ghost.get("joints", []):
+			var jr := Rect2((j.x - 1.5) * CELL, (j.y - 1.5) * CELL, 4 * CELL, (plan.h + 3) * CELL)
+			draw_rect(jr, Color(0.45, 1.0, 0.45, 0.9), false, 1.5)
+		if ghost.has("want_end"):
+			var we: Vector2i = ghost.want_end
+			if plan.w > 0 and (we.x > plan.x + plan.w - 1 or we.x < plan.x):
+				# abgeschnittener Teil rot
+				var a := float(plan.x + plan.w) if plan.dir > 0 else float(we.x)
+				var b := float(we.x + 1) if plan.dir > 0 else float(plan.x)
+				draw_rect(Rect2(a * CELL, plan.y * CELL, (b - a) * CELL, plan.h * CELL), Color(1, 0.3, 0.3, 0.25))
+	else:
+		var r := Rect2(plan.x * CELL, plan.y * CELL, int(plan.w) * CELL, int(plan.h) * CELL)
+		draw_rect(r, Color(1, 1, 1, 0.08))
+		draw_rect(r, Color(good, 0.8), false, 1.0)
+		for c in plan.cells:
+			draw_rect(Rect2(c.x * CELL, c.y * CELL, CELL, CELL), good)
 
 
 ## Flugbahn eines Werfers vorausberechnen (gleiche Physik wie world.step_flying)

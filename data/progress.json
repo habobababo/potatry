@@ -1,7 +1,9 @@
 {
 	"_info": "Fortschritt: Lieferungen an die Mutterknolle (Summe seit Spielbeginn) schalten Maschinen frei.",
 	"start_inventory": {"stein": 150, "kohle": 20, "erde": 20},
-	"start_unlocked": ["band", "trichter", "verteiler", "werfer"],
+	"start_unlocked": ["band", "wand", "tuer", "bett", "trichter", "verteiler", "werfer"],
+	"start_weapons": ["spaten"],
+	"day": {"length_sec": 600, "night_from": 0.62, "night_to": 0.96, "start": 0.04},
 	"tiers": [
 		{"name": "Keimling",    "goal": {"erde": 300, "knolle": 150},                    "unlock": ["ofen", "bohrer"], "text": "Die Mutterknolle keimt! Schmelzofen und Bohrer freigeschaltet."},
 		{"name": "Sprössling",  "goal": {"glas": 200, "kupfer": 120, "ofenkartoffel": 150}, "unlock": ["stampfer"],      "text": "Die Mutterknolle treibt aus! Knollenstampfer freigeschaltet."},

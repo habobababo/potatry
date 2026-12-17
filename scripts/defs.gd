@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -27,6 +27,12 @@ var accepts := {}              # machine key -> {id: true}
 var start_inventory := {}
 var start_unlocked: Array = []
 var tiers: Array = []
+var weapons := {}              # key -> def
+var weapon_order: Array = []
+var mobs := {}                 # key -> def
+var start_weapons: Array = []
+var day := {}                  # Tag/Nacht: length_sec, night_from, night_to, start
+var food := {}                 # mat_id -> Heilung
 var mods: Array = []           # geladene Mods {id, name, version, path}
 var mod_signature := ""
 
@@ -39,12 +45,15 @@ func _ready() -> void:
 func reload() -> void:
 	materials.clear(); mat_id.clear(); machines.clear(); machine_order.clear()
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
+	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
 	var raw_recipes: Array = []
 	var prog := {}
 	_merge(_read_json("res://data/materials.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/machines.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/recipes.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/progress.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/weapons.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/mobs.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -54,6 +63,14 @@ func reload() -> void:
 			start_inventory[mat_id[k]] = int(prog["start_inventory"][k])
 	start_unlocked = Array(prog.get("start_unlocked", [])) + Array(prog.get("extra_unlocks", []))
 	tiers = prog.get("tiers", [])
+	start_weapons = Array(prog.get("start_weapons", []))
+	day = {"length_sec": 600.0, "night_from": 0.62, "night_to": 0.96, "start": 0.04}
+	var dd: Dictionary = prog.get("day", {})
+	for k in dd:
+		day[k] = float(dd[k])
+	for id in materials.size():
+		if float(materials[id].get("food", 0)) > 0:
+			food[id] = int(materials[id]["food"])
 	var sig: Array = []
 	for m in mods:
 		sig.append("%s@%s" % [m.id, m.version])
@@ -92,9 +109,22 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 		else:
 			machines[key] = ms[key].duplicate()
 			machine_order.append(key)
+	for key in d.get("weapons", {}):
+		if weapons.has(key):
+			for k in d.weapons[key]:
+				weapons[key][k] = d.weapons[key][k]
+		else:
+			weapons[key] = d.weapons[key].duplicate()
+			weapon_order.append(key)
+	for key in d.get("mobs", {}):
+		if mobs.has(key):
+			for k in d.mobs[key]:
+				mobs[key][k] = d.mobs[key][k]
+		else:
+			mobs[key] = d.mobs[key].duplicate()
 	for r in d.get("recipes", []):
 		raw_recipes.append(r)
-	for k in ["start_inventory", "start_unlocked", "tiers"]:
+	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "day"]:
 		if d.has(k):
 			prog[k] = d[k]
 	if d.has("extra_unlocks"):
@@ -205,21 +235,41 @@ func item_ids() -> Array:
 	return out
 
 
-func cost_ids(type: String) -> Dictionary:
+## Baukosten; bei Linien-Maschinen (Band, Mauer) für die Länge len in Zellen
+func cost_ids(type: String, length: int = 0) -> Dictionary:
+	var d: Dictionary = machines.get(type, {})
+	return _ids(d.get("cost", {}), line_units(type, length))
+
+
+## Wie oft die Grundkosten bei einer Linie der Länge length anfallen
+func line_units(type: String, length: int) -> int:
+	var d: Dictionary = machines.get(type, {})
+	if str(d.get("line", "")) == "" or length <= 0:
+		return 1
+	return int(ceil(float(length) / maxf(1.0, float(d.get("cost_cells", 1)))))
+
+
+func weapon_cost_ids(key: String) -> Dictionary:
+	return _ids(weapons.get(key, {}).get("cost", {}), 1)
+
+
+func _ids(c: Dictionary, mult: int) -> Dictionary:
 	var out := {}
-	var c: Dictionary = machines.get(type, {}).get("cost", {})
 	for k in c:
 		if mat_id.has(k):
-			out[mat_id[k]] = int(c[k])
+			out[mat_id[k]] = int(c[k]) * mult
 	return out
 
 
-func cost_text(type: String) -> String:
+func cost_text(type: String, length: int = 0) -> String:
+	return ids_text(cost_ids(type, length))
+
+
+func ids_text(c: Dictionary) -> String:
 	var parts: Array = []
-	var c := cost_ids(type)
 	for id in c:
 		parts.append("%d %s" % [c[id], mat_name(id)])
-	return ", ".join(parts)
+	return ", ".join(parts) if not parts.is_empty() else "kostenlos"
 
 
 func _setup_input() -> void:
@@ -234,6 +284,9 @@ func _setup_input() -> void:
 	_key("speichern", [KEY_F5])
 	_key("hilfe", [KEY_F1])
 	_key("spielerliste", [KEY_TAB])
+	_key("waffe", [KEY_F])
+	_key("werkbank", [KEY_C])
+	_key("essen", [KEY_H])
 
 
 func _key(action: String, keys: Array) -> void:

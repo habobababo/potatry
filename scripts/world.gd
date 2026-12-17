@@ -126,6 +126,16 @@ func is_solid(x: int, y: int) -> bool:
 	return c != 0 and _kind[c & 127] != Defs.LIQUID
 
 
+## Für Spieler: Türen sind offen
+func is_solid_player(x: int, y: int) -> bool:
+	if not is_solid(x, y):
+		return false
+	if x < 0 or x >= W or y >= H:
+		return true
+	var i := y * W + x
+	return not (cells[i] == _MACH and owner_map[i] != 0 and machines.is_door(owner_map[i]))
+
+
 func is_liquid(x: int, y: int) -> bool:
 	if not inside(x, y):
 		return false
@@ -175,7 +185,7 @@ func try_output(x: int, y: int, mat: int, from_id: int) -> bool:
 	if c == _MACH:
 		var o := owner_map[i]
 		if o != 0 and o != from_id:
-			return machines.absorb_id(o, mat)
+			return machines.absorb_id(o, mat, x)
 	return false
 
 
@@ -283,23 +293,13 @@ func _powder(i: int, x: int, c: int, t: int) -> void:
 	if bc == _MACH:
 		var mid := owner_map[b]
 		if mid != 0:
-			if machines.absorb_id(mid, c):
+			if machines.absorb_id(mid, c, x):
 				cells[i] = 0
 				_touch(i)
 				return
-			var d: int = machines.band_dir(mid)
-			if d != 0:
-				var n := i + d
-				var nc := cells[n]
-				if nc == 0:
-					_move(i, n, c, t)
-				elif nc == _MACH and owner_map[n] != mid and owner_map[n] != 0:
-					if machines.absorb_id(owner_map[n], c):
-						cells[i] = 0
-						_touch(i)
-				else:
-					# stockt: Chunk wach halten, damit es weiterläuft, sobald Platz ist
-					next_active[(i / W / CS) * CW + x / CS] = 1
+			if machines.band_dir(mid) != 0:
+				# Band ist an dieser Stelle voll: liegen bleiben und gleich wieder versuchen
+				next_active[(i / W / CS) * CW + x / CS] = 1
 				return
 	var dd := 1 if (_rand() & 1) == 0 else -1
 	if x + dd > 0 and x + dd < W - 1 and cells[b + dd] == 0 and cells[i + dd] == 0:
@@ -350,10 +350,12 @@ func _liquid(i: int, x: int, c: int, t: int) -> void:
 		return
 	if bc == _MACH:
 		var mid := owner_map[b]
-		if mid != 0 and machines.absorb_id(mid, c):
+		if mid != 0 and machines.absorb_id(mid, c, x):
 			cells[i] = 0
 			_touch(i)
 			return
+		if mid != 0 and machines.band_dir(mid) != 0:
+			next_active[(i / W / CS) * CW + x / CS] = 1
 	var dd := 1 if (_rand() & 1) == 0 else -1
 	if x + dd > 0 and x + dd < W - 1 and cells[b + dd] == 0:
 		_move(i, b + dd, c, t)
@@ -410,7 +412,7 @@ func step_flying() -> void:
 			var ci := cy * W + cx
 			var c := cells[ci]
 			if c != 0:
-				if c == _MACH and owner_map[ci] != 0 and machines.absorb_id(owner_map[ci], fm[i]):
+				if c == _MACH and owner_map[ci] != 0 and machines.absorb_id(owner_map[ci], fm[i], cx):
 					gone = true
 				else:
 					hit = true

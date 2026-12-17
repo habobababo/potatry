@@ -1,0 +1,8 @@
+{
+	"_info": "Gegner. Kommen nachts an der Oberfläche. size in Zellen, speed/jump in Zellen/Tick, damage je Treffer, drop = Material + Anzahl beim Platzen, weight = Häufigkeit, from_night = ab der wievielten Nacht.",
+	"mobs": {
+		"kirschtomate": {"name": "Kirschtomate", "hp": 5,  "size": 4,  "speed": 0.75, "jump": 1.7, "damage": 5,  "color": "#e8402f", "drop": {"tomate": 2},  "weight": 4, "from_night": 1},
+		"tomate":       {"name": "Tomate",       "hp": 16, "size": 7,  "speed": 0.55, "jump": 1.8, "damage": 10, "color": "#d8322a", "drop": {"tomate": 5},  "weight": 5, "from_night": 1},
+		"fleischtomate":{"name": "Fleischtomate","hp": 60, "size": 12, "speed": 0.35, "jump": 1.5, "damage": 22, "color": "#b8231f", "drop": {"tomate": 14, "ketchup": 6}, "weight": 2, "from_night": 2}
+	}
+}

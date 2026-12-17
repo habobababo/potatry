@@ -1,5 +1,5 @@
 {
-	"_info": "Materialien. Reihenfolge = ID. kind: leer | pulver | fluessig | fest. hardness 0 = nicht abbaubar. Max. 127 Materialien.",
+	"_info": "Materialien. Reihenfolge = ID. kind: leer | pulver | fluessig | fest. hardness 0 = nicht abbaubar. food = heilt so viele Lebenspunkte beim Essen (H). icon = eigenes Bild (res:// oder Mod-Pfad), sonst wird eins erzeugt. Max. 127 Materialien.",
 	"materials": [
 		{"key": "leer",          "name": "Leer",           "kind": "leer",     "color": "#00000000", "density": 0,  "hardness": 0},
 		{"key": "erde",          "name": "Erde",           "kind": "pulver",   "color": "#7a5230",   "density": 40, "hardness": 1},
@@ -13,8 +13,11 @@
 		{"key": "kupfererz",     "name": "Kupfererz",      "kind": "pulver",   "color": "#4f9e86",   "density": 55, "hardness": 3},
 		{"key": "glas",          "name": "Glas",           "kind": "pulver",   "color": "#bfe9f2",   "density": 45, "hardness": 1},
 		{"key": "kupfer",        "name": "Kupfer",         "kind": "pulver",   "color": "#d9783b",   "density": 60, "hardness": 1},
-		{"key": "ofenkartoffel", "name": "Ofenkartoffel",  "kind": "pulver",   "color": "#a8642c",   "density": 35, "hardness": 1},
+		{"key": "ofenkartoffel", "name": "Ofenkartoffel",  "kind": "pulver",   "color": "#a8642c",   "density": 35, "hardness": 1, "food": 25},
 		{"key": "staerke",       "name": "Stärke",         "kind": "pulver",   "color": "#f4f1e6",   "density": 30, "hardness": 1},
+		{"key": "mauer",         "name": "Mauer",          "kind": "fest",     "color": "#9a5b3f",   "density": 99, "hardness": 2},
+		{"key": "tomate",        "name": "Tomate",         "kind": "pulver",   "color": "#d8322a",   "density": 30, "hardness": 1, "food": 10},
+		{"key": "ketchup",       "name": "Ketchup",        "kind": "fluessig", "color": "#a3141c",   "density": 14, "hardness": 1},
 		{"key": "maschine",      "name": "Maschine",       "kind": "fest",     "color": "#3b415000",   "density": 99, "hardness": 0}
 	]
 }

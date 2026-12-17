@@ -1,0 +1,521 @@
+extends Node2D
+## Gegner (Tomaten), Geschosse und kleine Effekte.
+## Der Host simuliert, Clients bekommen 20× pro Sekunde den Zustand und zeichnen nur.
+## Einheiten: Zellen und Ticks (60 Ticks = 1 s), Position = Mitte unten (Füße).
+
+const CELL := 2
+const GRAV := 0.12
+const MAX_MOBS := 36
+const HIT_COOLDOWN := 45
+const SIGHT := 320.0          # Zellen: so weit sehen Tomaten Spieler
+const DESPAWN := 420.0
+
+var world: Node2D
+var game: Node2D
+var list: Array = []          # {id, type, x, y, vx, vy, hp, cd, jt, ground, face}
+var shots: Array = []         # {x, y, vx, vy, g, dmg, mat, blast, life}
+var fx: Array = []            # {k, x, y, t, c, ...} – nur Anzeige
+var markers: Array = []       # {x, y, t, text}
+var next_id := 1
+var _spawn_t := 120
+var _events: Array = []       # Effekte für die Clients seit dem letzten Senden
+var _font: Font
+
+
+func _ready() -> void:
+	z_index = 4
+	_font = ThemeDB.fallback_font
+
+
+func def(m: Dictionary) -> Dictionary:
+	return Defs.mobs.get(m.type, {})
+
+
+# ---------------------------------------------------------------- Host: Ablauf
+
+func tick() -> void:
+	if game.is_night():
+		_spawn_t -= 1
+		if _spawn_t <= 0:
+			var n: int = maxi(1, game.players.size())
+			_spawn_t = randi_range(110, 220) / n + 40
+			if list.size() < mini(MAX_MOBS, 6 + 3 * n + 2 * game.nights):
+				_try_spawn()
+	var i := 0
+	while i < list.size():
+		var m: Dictionary = list[i]
+		_step_mob(m)
+		if m.hp <= 0:
+			_kill(m, true)
+			list.remove_at(i)
+			continue
+		if m.get("gone", false):
+			list.remove_at(i)
+			continue
+		i += 1
+	_step_shots()
+
+
+func _try_spawn() -> void:
+	var ps: Array = game.players.values()
+	if ps.is_empty():
+		return
+	var p: Node2D = ps[randi() % ps.size()]
+	var pc := Vector2(p.position.x / CELL, p.position.y / CELL)
+	for attempt in 6:
+		var x := int(pc.x + (1 if randf() < 0.5 else -1) * randf_range(120, 210))
+		if x < 12 or x > world.W - 12:
+			continue
+		# Oberfläche suchen: erste belegte Zelle von oben; in Seen wird nichts gespawnt
+		var y := 1
+		while y < world.H - 2 and world.cells[y * world.W + x] == 0:
+			y += 1
+		if world.is_liquid(x, y) or y >= world.H - 10:
+			continue
+		var type := _pick_type()
+		if type == "":
+			return
+		var s := float(Defs.mobs[type].get("size", 6))
+		var m := {"id": next_id, "type": type, "x": float(x), "y": float(y) - 1.0, "vx": 0.0, "vy": 0.0,
+			"hp": float(Defs.mobs[type].get("hp", 10)), "cd": 0, "jt": randi_range(10, 40), "ground": false, "face": 1}
+		if _box_blocked(m.x, m.y, s):
+			continue
+		next_id += 1
+		list.append(m)
+		return
+
+
+func _pick_type() -> String:
+	var total := 0.0
+	var opts: Array = []
+	for k in Defs.mobs:
+		var d: Dictionary = Defs.mobs[k]
+		if int(d.get("from_night", 1)) <= game.nights:
+			total += float(d.get("weight", 1))
+			opts.append(k)
+	var r := randf() * total
+	for k in opts:
+		r -= float(Defs.mobs[k].get("weight", 1))
+		if r <= 0.0:
+			return k
+	return opts[0] if not opts.is_empty() else ""
+
+
+func _box_blocked(x: float, y: float, s: float) -> bool:
+	var x0 := int(floor(x - s * 0.5))
+	var x1 := int(floor(x + s * 0.5 - 0.01))
+	var y0 := int(floor(y - s))
+	var y1 := int(floor(y - 0.01))
+	for yy in range(y0, y1 + 1):
+		for xx in range(x0, x1 + 1):
+			if world.is_solid(xx, yy):
+				return true
+	return false
+
+
+func _nearest_player(m: Dictionary) -> Node2D:
+	var best: Node2D = null
+	var bd := SIGHT
+	for p in game.players.values():
+		var d := Vector2(m.x, m.y).distance_to(p.position / CELL)
+		if d < bd:
+			bd = d
+			best = p
+	return best
+
+
+func _step_mob(m: Dictionary) -> void:
+	var d := def(m)
+	var s := float(d.get("size", 6))
+	var target := _nearest_player(m)
+	if target == null:
+		# niemand in der Nähe: tagsüber verschwinden, nachts herumhüpfen
+		var far := true
+		for p in game.players.values():
+			if Vector2(m.x, m.y).distance_to(p.position / CELL) < DESPAWN:
+				far = false
+		if far and not game.is_night():
+			m.gone = true
+			return
+	var in_liq: bool = world.is_liquid(int(m.x), int(m.y - s * 0.5))
+	m.vy = clampf(m.vy + GRAV * (0.3 if in_liq else 1.0), -6.0, 5.0)
+	if in_liq:
+		m.vy -= 0.08
+	if m.ground:
+		m.vx *= 0.7
+		m.jt -= 1
+		if m.jt <= 0:
+			var dir := float(m.face)
+			if target:
+				dir = signf(target.position.x / CELL - m.x)
+				if dir == 0.0:
+					dir = 1.0
+			elif randf() < 0.3:
+				dir = -dir
+			m.face = int(dir)
+			m.vx = dir * float(d.get("speed", 0.5)) * randf_range(1.6, 2.4)
+			m.vy = -float(d.get("jump", 1.8)) * randf_range(0.85, 1.05)
+			m.jt = randi_range(18, 42)
+			m.ground = false
+	# waagrecht
+	var dx: float = m.vx
+	var steps := int(ceil(absf(dx) / 0.5))
+	for k in steps:
+		var nx: float = m.x + dx / steps
+		if _box_blocked(nx, m.y, s):
+			# kleine Stufen hochrutschen
+			if m.ground and not _box_blocked(nx, m.y - 1.5, s):
+				m.x = nx
+				m.y -= 1.5
+				continue
+			m.vx = -m.vx * 0.3
+			break
+		m.x = nx
+	# senkrecht
+	var dy: float = m.vy
+	steps = int(ceil(absf(dy) / 0.5))
+	m.ground = false
+	for k in steps:
+		var ny: float = m.y + dy / steps
+		if _box_blocked(m.x, ny, s):
+			if m.vy > 0:
+				m.ground = true
+			m.vy = 0.0
+			break
+		m.y = ny
+	if not m.ground and m.vy >= 0 and _box_blocked(m.x, m.y + 0.5, s):
+		m.ground = true
+	# verschüttet: nach oben schieben
+	if _box_blocked(m.x, m.y, s):
+		for k in 20:
+			m.y -= 1.0
+			if not _box_blocked(m.x, m.y, s):
+				break
+	m.x = clampf(m.x, 4.0, world.W - 4.0)
+	if m.y > world.H:
+		m.gone = true
+	# Lava
+	if world.get_mat(int(m.x), int(m.y)) == Defs.mid("lava"):
+		m.hp -= 2.0
+	# Sonne: tagsüber faulen Tomaten weg
+	if not game.is_night():
+		m.hp -= 0.25
+		if randi() % 20 == 0:
+			_event(["rauch", m.x, m.y - s])
+	# Kontakt mit Spielern
+	if m.cd > 0:
+		m.cd -= 1
+		return
+	for pid in game.players:
+		var p: Node2D = game.players[pid]
+		if p.sleeping_bed != 0:
+			continue
+		var pc: Vector2 = p.position / CELL
+		if absf(pc.x - m.x) < s * 0.5 + 2.0 and pc.y > m.y - s - 1.0 and pc.y - 7.5 < m.y:
+			game.damage_player(pid, float(d.get("damage", 8)), m.x)
+			m.cd = HIT_COOLDOWN
+			m.vx = -signf(pc.x - m.x) * 1.2
+			m.vy = -0.8
+			break
+
+
+func hurt(m: Dictionary, dmg: float, kx: float) -> void:
+	m.hp -= dmg
+	m.vx += kx
+	m.vy = minf(m.vy, -0.6)
+	_event(["treffer", m.x, m.y - float(def(m).get("size", 6)) * 0.5])
+
+
+func _kill(m: Dictionary, drop: bool) -> void:
+	var d := def(m)
+	var s := float(d.get("size", 6))
+	_event(["platsch", m.x, m.y - s * 0.5, s])
+	if not drop:
+		return
+	var dr: Dictionary = d.get("drop", {})
+	for k in dr:
+		var id := Defs.mid(k)
+		if id < 0:
+			continue
+		for n in int(dr[k]):
+			world.spawn_flying(m.x + randf_range(-s, s) * 0.4, m.y - s * 0.6, randf_range(-0.8, 0.8), randf_range(-1.6, -0.4), id)
+
+
+## Morgens: alle Tomaten zerplatzen (ohne Beute)
+func clear_all() -> void:
+	for m in list:
+		_kill(m, false)
+	list.clear()
+	shots.clear()
+
+
+# ---------------------------------------------------------------- Waffen
+
+## Nahkampf: trifft alle Tomaten im Kegel vor dem Spieler
+func melee(origin: Vector2, aim: Vector2, w: Dictionary) -> int:
+	var dir := (aim - origin).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2.RIGHT
+	var rng := float(w.get("range", 14))
+	var hits := 0
+	for m in list:
+		var s := float(def(m).get("size", 6))
+		var c := Vector2(m.x, m.y - s * 0.5)
+		var v := c - origin
+		if v.length() > rng + s * 0.5:
+			continue
+		if v.length() > 3.0 and dir.dot(v.normalized()) < 0.35:
+			continue
+		hurt(m, float(w.get("damage", 4)), dir.x * 1.6)
+		hits += 1
+	_event(["hieb", origin.x, origin.y, dir.angle(), rng])
+	return hits
+
+
+func shoot(origin: Vector2, aim: Vector2, w: Dictionary, mat: int) -> void:
+	var dir := (aim - origin).normalized()
+	if dir == Vector2.ZERO:
+		dir = Vector2.RIGHT
+	var spd := float(w.get("speed", 4))
+	var spread := deg_to_rad(float(w.get("spread", 2)))
+	for k in int(w.get("pellets", 1)):
+		var v := dir.rotated(randf_range(-spread, spread) * 0.5) * spd * randf_range(0.92, 1.05)
+		shots.append({"x": origin.x + dir.x * 3.0, "y": origin.y + dir.y * 3.0, "vx": v.x, "vy": v.y,
+			"g": float(w.get("gravity", 0.06)), "dmg": float(w.get("damage", 3)), "mat": mat,
+			"blast": float(w.get("blast", 0)), "life": 240})
+
+
+func _step_shots() -> void:
+	var i := 0
+	while i < shots.size():
+		var s: Dictionary = shots[i]
+		s.vy += s.g
+		s.life -= 1
+		var steps := int(ceil(maxf(absf(s.vx), absf(s.vy)) / 0.7))
+		var done := false
+		for k in steps:
+			var nx: float = s.x + s.vx / steps
+			var ny: float = s.y + s.vy / steps
+			var hit := _mob_at(nx, ny)
+			if not hit.is_empty():
+				if s.blast > 0:
+					_explode(s, nx, ny)
+				else:
+					hurt(hit, s.dmg, signf(s.vx) * 0.6)
+				done = true
+				break
+			if world.is_solid(int(floor(nx)), int(floor(ny))):
+				if s.blast > 0:
+					_explode(s, s.x, s.y)
+				elif s.mat >= 0 and randf() < 0.5:
+					# Munition bleibt liegen und kann wieder aufgesaugt werden
+					world._land(int(floor(s.x)), int(floor(s.y)), s.mat)
+				done = true
+				break
+			s.x = nx
+			s.y = ny
+		if done or s.life <= 0 or s.y > world.H or s.x < 0 or s.x > world.W:
+			shots.remove_at(i)
+			continue
+		i += 1
+
+
+func _mob_at(x: float, y: float) -> Dictionary:
+	for m in list:
+		var s := float(def(m).get("size", 6))
+		if absf(x - m.x) <= s * 0.5 + 0.5 and y <= m.y + 0.5 and y >= m.y - s - 0.5:
+			return m
+	return {}
+
+
+func _explode(s: Dictionary, x: float, y: float) -> void:
+	var r: float = s.blast
+	for m in list:
+		var sz := float(def(m).get("size", 6))
+		var d := Vector2(m.x, m.y - sz * 0.5).distance_to(Vector2(x, y))
+		if d < r + sz * 0.5:
+			hurt(m, s.dmg * clampf(1.2 - d / (r + sz * 0.5), 0.3, 1.0), signf(m.x - x) * 1.5)
+	# Gelände lockern: festes Material im halben Radius fällt herunter
+	var rr := int(r * 0.5)
+	for dy in range(-rr, rr + 1):
+		for dx in range(-rr, rr + 1):
+			if dx * dx + dy * dy > rr * rr:
+				continue
+			var cx := int(x) + dx
+			var cy := int(y) + dy
+			if not world.inside(cx, cy):
+				continue
+			var c: int = world.cells[cy * world.W + cx]
+			if c >= world.FIXED and Defs.hardness[c & 127] > 0 and Defs.kind[c & 127] == Defs.POWDER:
+				world.set_cell(cx, cy, c & 127)
+	_event(["knall", x, y, r])
+
+
+# ---------------------------------------------------------------- Markierung (z. B. Loch im Haus)
+
+func mark(x: float, y: float, text: String) -> void:
+	markers.append({"x": x, "y": y, "t": 7.0, "text": text})
+
+
+# ---------------------------------------------------------------- Netz
+
+func _event(e: Array) -> void:
+	_events.append(e)
+	_play(e)
+
+
+func encode() -> Array:
+	var ms := PackedFloat32Array()
+	var types: Array = []
+	for m in list:
+		var d := def(m)
+		ms.append_array([m.x, m.y, clampf(m.hp / float(d.get("hp", 10)), 0.0, 1.0), m.vy, m.face, m.id])
+		types.append(m.type)
+	var ss := PackedFloat32Array()
+	for s in shots:
+		ss.append_array([s.x, s.y, s.mat])
+	var ev := _events
+	_events = []
+	return [ms, types, ss, ev]
+
+
+func apply(data: Array) -> void:
+	var ms: PackedFloat32Array = data[0]
+	var types: Array = data[1]
+	var old := {}
+	for m in list:
+		old[m.id] = m
+	list = []
+	for i in types.size():
+		var o := i * 6
+		var id := int(ms[o + 5])
+		var m: Dictionary = old.get(id, {"x": ms[o], "y": ms[o + 1]})
+		m.id = id
+		m.type = types[i]
+		m.tx = ms[o]
+		m.ty = ms[o + 1]
+		m.hpf = ms[o + 2]
+		m.vy = ms[o + 3]
+		m.face = int(ms[o + 4])
+		list.append(m)
+	shots = []
+	var ss: PackedFloat32Array = data[2]
+	for i in range(0, ss.size(), 3):
+		shots.append({"x": ss[i], "y": ss[i + 1], "mat": int(ss[i + 2])})
+	for e in data[3]:
+		_play(e)
+
+
+# ---------------------------------------------------------------- Anzeige
+
+func _play(e: Array) -> void:
+	match e[0]:
+		"platsch":
+			for k in 14:
+				fx.append({"k": "tropfen", "x": e[1], "y": e[2], "vx": randf_range(-1.2, 1.2), "vy": randf_range(-1.8, 0.2), "t": 0.6, "c": Color("#d8322a")})
+		"treffer":
+			for k in 4:
+				fx.append({"k": "tropfen", "x": e[1], "y": e[2], "vx": randf_range(-0.8, 0.8), "vy": randf_range(-1.2, 0.0), "t": 0.3, "c": Color("#ff6a5a")})
+		"rauch":
+			fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": 0.0, "vy": -0.3, "t": 0.8, "c": Color(0.6, 0.6, 0.6, 0.6)})
+		"hieb":
+			fx.append({"k": "hieb", "x": e[1], "y": e[2], "a": e[3], "r": e[4], "t": 0.15})
+		"knall":
+			fx.append({"k": "knall", "x": e[1], "y": e[2], "r": e[3], "t": 0.35})
+
+
+func _process(dt: float) -> void:
+	if not game or not game.is_host:
+		var f := clampf(dt * 14.0, 0.0, 1.0)
+		for m in list:
+			if m.has("tx"):
+				m.x = lerpf(m.x, m.tx, f)
+				m.y = lerpf(m.y, m.ty, f)
+	var i := 0
+	while i < fx.size():
+		var e: Dictionary = fx[i]
+		e.t -= dt
+		if e.t <= 0.0:
+			fx.remove_at(i)
+			continue
+		if e.has("vx"):
+			e.x += e.vx * dt * 30.0
+			e.y += e.vy * dt * 30.0
+			if e.k == "tropfen":
+				e.vy += 4.0 * dt
+		i += 1
+	i = 0
+	while i < markers.size():
+		markers[i].t -= dt
+		if markers[i].t <= 0.0:
+			markers.remove_at(i)
+			continue
+		i += 1
+	queue_redraw()
+
+
+func _draw() -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for m in list:
+		_draw_tomato(m, t)
+	for s in shots:
+		var c: Color = Defs.colors[int(s.mat)] if int(s.mat) >= 0 else Color.WHITE
+		draw_rect(Rect2((s.x - 0.75) * CELL, (s.y - 0.75) * CELL, 1.5 * CELL, 1.5 * CELL), c)
+	for e in fx:
+		match e.k:
+			"tropfen", "rauch":
+				draw_rect(Rect2(e.x * CELL, e.y * CELL, CELL, CELL), Color(e.c, clampf(e.t * 2.0, 0.0, 1.0) * e.c.a))
+			"hieb":
+				var a: float = e.a
+				draw_arc(Vector2(e.x, e.y) * CELL, e.r * CELL * 0.8, a - 0.9, a + 0.9, 10, Color(1, 1, 1, e.t * 5.0), 2.0)
+			"knall":
+				var k: float = 1.0 - e.t / 0.35
+				draw_circle(Vector2(e.x, e.y) * CELL, e.r * CELL * k, Color(1.0, 0.6, 0.2, 0.5 * (1.0 - k)))
+	for mk in markers:
+		var p := Vector2(mk.x, mk.y) * CELL
+		var pulse := 6.0 + 3.0 * sin(t * 8.0)
+		draw_arc(p, pulse, 0, TAU, 16, Color(1, 0.25, 0.2, 0.9), 2.0)
+		draw_line(p + Vector2(-pulse, -pulse), p + Vector2(pulse, pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
+		draw_line(p + Vector2(-pulse, pulse), p + Vector2(pulse, -pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
+		draw_string(_font, p + Vector2(-60, -pulse - 4), mk.text, HORIZONTAL_ALIGNMENT_CENTER, 120, 7, Color(1, 0.9, 0.85))
+
+
+func _draw_tomato(m: Dictionary, t: float) -> void:
+	var d := def(m)
+	var s := float(d.get("size", 6)) * CELL
+	var col := Color.from_string(str(d.get("color", "#d8322a")), Color.RED)
+	var squash := clampf(1.0 + float(m.get("vy", 0.0)) * 0.12, 0.8, 1.25)
+	var rx := s * 0.5 / sqrt(squash)
+	var ry := s * 0.5 * squash
+	var c := Vector2(m.x * CELL, m.y * CELL - ry)
+	var pts := PackedVector2Array()
+	for k in 20:
+		var a := TAU * k / 20.0
+		var wob := 1.0 + 0.06 * sin(a * 5.0 + t * 3.0)
+		pts.append(c + Vector2(cos(a) * rx * wob, sin(a) * ry * wob))
+	draw_colored_polygon(pts, col)
+	draw_polyline(pts + PackedVector2Array([pts[0]]), col.darkened(0.45), 1.0)
+	draw_circle(c + Vector2(-rx * 0.4, -ry * 0.4), maxf(1.0, s * 0.09), col.lightened(0.45))
+	# Strunk
+	var top := c + Vector2(0, -ry)
+	var g := Color("#3f8f3a")
+	for a in [-2.4, -1.57, -0.7]:
+		draw_line(top, top + Vector2(cos(a), sin(a) * 0.4 + 0.5) * s * 0.28, g, maxf(1.0, s * 0.08))
+	draw_line(top, top + Vector2(0, -s * 0.12), g, maxf(1.0, s * 0.07))
+	# böse Augen
+	var f := float(m.get("face", 1))
+	var ey := c.y - ry * 0.1
+	var er := maxf(0.8, s * 0.09)
+	for ex in [-0.28, 0.28]:
+		var e := Vector2(c.x + (ex + 0.12 * f) * rx * 2.0 * 0.5, ey)
+		draw_circle(e, er, Color.WHITE)
+		draw_circle(e + Vector2(f * er * 0.4, 0), er * 0.55, Color.BLACK)
+		draw_line(e + Vector2(-er * 1.3 * signf(ex), -er * 1.6), e + Vector2(er * 1.1 * signf(ex), -er * 0.9), Color.BLACK, 1.0)
+	# Lebensbalken
+	var hpf := float(m.get("hpf", 1.0))
+	if game and game.is_host:
+		hpf = clampf(float(m.hp) / float(d.get("hp", 10)), 0.0, 1.0)
+	if hpf < 0.999:
+		var w := maxf(8.0, s)
+		draw_rect(Rect2(c.x - w * 0.5, c.y - ry - 6, w, 1.5), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(c.x - w * 0.5, c.y - ry - 6, w * hpf, 1.5), Color("#7fd16b"))

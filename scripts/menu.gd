@@ -18,10 +18,27 @@ var _content: VBoxContainer
 var _status: Label
 var _friends: VBoxContainer
 var _refresh := 0.0
+var _upd_box: PanelContainer
+var _upd_label: Label
+var _upd_bar: ProgressBar
+var _upd_buttons: HBoxContainer
 
 
 func _ready() -> void:
+	Updater.mark_good()
 	for a in OS.get_cmdline_user_args():
+		if a == "--version":
+			print("Potatry v%s (Update-Paket: %s, Engine %s, Mauer heißt: %s)" % [Defs.VERSION, Updater.pack_version if Updater.pack_version != "" else "keins", Updater.engine_version(), Defs.mat_name(Defs.mid("mauer"))])
+			get_tree().quit.call_deferred()
+			return
+		if a.begins_with("--export-icons"):
+			# -- --export-icons=ORDNER  schreibt alle erzeugten Icons als PNG
+			var dir := a.get_slice("=", 1) if "=" in a else "icons"
+			if not dir.begins_with("res://") and not dir.begins_with("user://") and not dir.is_absolute_path():
+				dir = ProjectSettings.globalize_path("res://").path_join(dir)
+			print("Icons exportiert: %d nach %s" % [Icons.export_all(dir), dir])
+			get_tree().quit.call_deferred()
+			return
 		# Kommandozeile: -- --host  bzw.  -- --join=IP:PORT  (z. B. für Tests oder einen Dauer-Host)
 		if a == "--host" or a.begins_with("--join="):
 			Net.session = {"mode": "offline", "seed": 4242, "save": "", "name": "CLI%d" % (randi() % 1000), "save_name": "cli"}
@@ -30,6 +47,16 @@ func _ready() -> void:
 			else:
 				Net.join_enet.call_deferred(a.substr(7))
 			return
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--load="):
+			# -- --load=NAME  lädt einen Spielstand direkt (Einzelspieler)
+			Net.session = {"mode": "offline", "seed": 0, "save": a.substr(7), "name": Net.player_name(), "save_name": a.substr(7)}
+			Net.start_offline.call_deferred()
+			return
+	if "--featuretest" in OS.get_cmdline_user_args():
+		Net.session = {"mode": "offline", "seed": 4242, "save": "", "name": "Test", "save_name": "featuretest"}
+		Net.start_offline.call_deferred()
+		return
 	if "--smoke" in OS.get_cmdline_user_args():
 		# Schnellstart für den Rauchtest (tools/smoke.sh)
 		Net.session = {"mode": "offline", "seed": 4242, "save": "", "name": "Smoke", "save_name": "smoke"}
@@ -69,6 +96,21 @@ func _ready() -> void:
 	ver.position = Vector2(12, 8)
 	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
 	add_child(ver)
+
+	_build_update_box()
+	Updater.state_changed.connect(_update_box)
+	if "--update-test" in OS.get_cmdline_user_args():
+		# Test: Update sofort installieren und beenden (tools/updatetest.sh)
+		Updater.state_changed.connect(func():
+			print("UPDATETEST ", Updater.state, " ", Updater.message)
+			if Updater.state == Updater.AVAILABLE:
+				Updater.download.call_deferred()
+			elif Updater.state in [Updater.READY, Updater.ERROR, Updater.UP_TO_DATE, Updater.NEEDS_FULL]:
+				get_tree().quit())
+		Updater.check(true)
+	elif bool(_cfg.get_value("update", "auto_check", true)):
+		Updater.check()
+	_update_box()
 
 	Net.status.connect(_on_status)
 	Net.invited.connect(_on_invited)
@@ -234,7 +276,84 @@ func _page_options() -> void:
 		_store("anzeige", "vollbild", on)
 		_apply_fullscreen())
 	_content.add_child(fs)
+	var au := CheckBox.new()
+	au.text = "Beim Start nach Updates suchen"
+	au.button_pressed = bool(_cfg.get_value("update", "auto_check", true))
+	au.toggled.connect(func(on): _store("update", "auto_check", on))
+	_content.add_child(au)
+	_big("Jetzt nach Updates suchen", func(): Updater.check(true))
 	_back_button()
+
+
+# ---------------------------------------------------------------- Update-Hinweis (unten rechts)
+
+func _build_update_box() -> void:
+	_upd_box = PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.08, 0.1, 0.14, 0.92)
+	st.border_color = Color("#e7b862")
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(6)
+	st.set_content_margin_all(10)
+	_upd_box.add_theme_stylebox_override("panel", st)
+	_upd_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_upd_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_upd_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_upd_box.position = Vector2(-16, -16)
+	_upd_box.custom_minimum_size = Vector2(320, 0)
+	var v := VBoxContainer.new()
+	_upd_label = Label.new()
+	_upd_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upd_label.custom_minimum_size.x = 300
+	v.add_child(_upd_label)
+	_upd_bar = ProgressBar.new()
+	_upd_bar.max_value = 1.0
+	_upd_bar.custom_minimum_size.y = 10
+	_upd_bar.show_percentage = false
+	v.add_child(_upd_bar)
+	_upd_buttons = HBoxContainer.new()
+	v.add_child(_upd_buttons)
+	_upd_box.add_child(v)
+	add_child(_upd_box)
+
+
+func _update_box() -> void:
+	if _upd_box == null:
+		return
+	var st: int = Updater.state
+	_upd_box.visible = st in [Updater.AVAILABLE, Updater.NEEDS_FULL, Updater.DOWNLOADING, Updater.READY, Updater.ERROR]
+	_upd_bar.visible = st == Updater.DOWNLOADING
+	_upd_bar.value = Updater.progress
+	var t: String = Updater.message
+	var notes := str(Updater.remote.get("notes", "")).strip_edges()
+	if st in [Updater.AVAILABLE, Updater.NEEDS_FULL] and notes != "":
+		t += "\n\n" + notes.substr(0, 400)
+	_upd_label.text = t
+	var sig := str(st)
+	if _upd_buttons.get_meta("sig", "") == sig:
+		return
+	_upd_buttons.set_meta("sig", sig)
+	for c in _upd_buttons.get_children():
+		c.queue_free()
+	match st:
+		Updater.AVAILABLE:
+			_small_btn("Installieren", func(): Updater.download())
+			_small_btn("Später", func(): _upd_box.visible = false)
+		Updater.NEEDS_FULL:
+			_small_btn("Download-Seite öffnen", func(): OS.shell_open(Updater.release_page()))
+			_small_btn("Später", func(): _upd_box.visible = false)
+		Updater.READY:
+			_small_btn("Jetzt neu starten", func(): Updater.restart())
+		Updater.ERROR:
+			_small_btn("Nochmal", func(): Updater.check(true))
+			_small_btn("Schließen", func(): _upd_box.visible = false)
+
+
+func _small_btn(text: String, cb: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.pressed.connect(cb)
+	_upd_buttons.add_child(b)
 
 
 # ---------------------------------------------------------------- Teile
@@ -275,7 +394,7 @@ func _world_picker() -> void:
 
 
 func _steam_state() -> void:
-	var ok: bool = Net.steam_available()
+	var ok := Net.steam_available()
 	_label(_content, Net.steam_message, 14, Color("#8fd47c") if ok else Color("#ffb36b"))
 	if not ok:
 		_big("Steam erneut prüfen", func():
