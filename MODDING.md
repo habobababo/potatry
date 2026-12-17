@@ -34,10 +34,11 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 
 * **materials** – `key`, `name`, `kind` (`pulver`, `fluessig`, `fest`), `color` (Hex, mit Alpha möglich),
   `density` (schwerere Pulver sinken in leichteren Flüssigkeiten), `hardness` (0 = unabbaubar,
-  höher = langsamer zu saugen). Gleicher `key` wie ein vorhandenes Material = überschreiben.
+  höher = langsamer abzubauen), `level` (nötige Spitzhacke: 0 Holz, 1 Eisen, 2 Mana),
+  `pass` (gewachsen durchlaufbar wie Bäume), `rock` (Felsmuster). Gleicher `key` wie ein vorhandenes Material = überschreiben.
   Höchstens 127 Materialien insgesamt.
 * **machines** – neuer Key = neue Maschine, vorhandener Key = Werte überschreiben.
-  `behavior` muss eines der eingebauten Verhalten sein: `band`, `trichter`, `verteiler`, `werfer`,
+  `behavior` muss eines der eingebauten Verhalten sein: `band`, `aufzug`, `sieb` (mit `sieve` und `side`), `trichter`, `verteiler`, `werfer`,
   `prozessor`, `bohrer`, `ziel`. Dazu `w`/`h` (Zellen), `cost`, optional `buffer`, `fuel`, `fuel_ops`, `depth`, `desc`.
 * **materials** zusätzlich: `food` (heilt so viel beim Essen), `icon` (eigenes Bild, Pfad im Mod-Ordner).
 * **machines** zusätzlich: `line` (`"h"` = als waagrechte Linie ziehen, `"hv"` = auch senkrecht), dann gelten
@@ -53,6 +54,7 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **recipes** – `machine`, `in`, `out`, `time` (Ticks, 60 = 1 s). Prozessor-Maschinen nehmen
   automatisch alles an, was in einem ihrer Rezepte (oder als Brennstoff) vorkommt.
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
+* **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
 * **pack** – eine Godot-`.pck`, die per `ProjectSettings.load_resource_pack` geladen wird
   (für eigene Grafiken/Klänge/Skripte).

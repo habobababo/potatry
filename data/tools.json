@@ -1,0 +1,8 @@
+{
+	"_info": "Spitzhacken. level = härtestes Material, das sie abbaut (siehe level in materials.json). radius und reach in Zellen, cooldown in Sekunden je Schlag, power = Härte, die ein Schlag sicher löst. cost = Herstellung an der Werkbank (C). Die erste hat jeder von Anfang an.",
+	"tools": {
+		"holz":  {"name": "Holzhacke",         "level": 0, "radius": 4, "reach": 30, "cooldown": 0.26, "power": 1.0, "cost": {},                                    "color": "#a9743f", "desc": "Gräbt Erde, Sand, Holz und Knollen. Stein ist zu hart."},
+		"eisen": {"name": "Eisenspitzhacke",   "level": 1, "radius": 4, "reach": 34, "cooldown": 0.2,  "power": 1.6, "cost": {"eisen": 8, "holz": 20},              "color": "#c3cad6", "desc": "Bricht Stein, Kohle, alle Erze und Manakristall. Das erste Eisen liegt in Truhen."},
+		"mana":  {"name": "Manaspitzhacke",    "level": 2, "radius": 6, "reach": 42, "cooldown": 0.16, "power": 3.0, "cost": {"manakristall": 25, "gold": 10, "eisen": 20}, "color": "#1fd0de", "desc": "Bricht sogar Basalt und räumt große Stücke auf einmal weg."}
+	}
+}

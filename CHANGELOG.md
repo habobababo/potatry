@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.4.0 – 17.12.2026
+
+**Neue Welt nötig:** Höhlen, Truhen und Bäume gibt es nur in neu angelegten Welten. Alte Spielstände laden weiter,
+Spieler bekommen dort die Eisenspitzhacke und Holz als Ausgleich.
+
+* **Nach oben fördern:** Der Aufzug hebt Material senkrecht (klicken und hochziehen), schaufelt loses Material am Fuß
+  selbst auf und gibt oben zur Seite ab.
+* **Rüttelsieb:** Erde rein, unten fallen Kartoffeln, Steinchen und Kohle heraus, Sand rutscht zur Seite.
+  Sand und Stein lassen sich auch sieben.
+* **Abriss-Menü (X):** anklicken oder Rahmen ziehen, mit Filter (alles, Bänder, Maschinen, Mauern). Volle Rückerstattung.
+* **Rückgängig (Strg+Z) und Wiederholen (Strg+Y)** für Bauen, Abreißen und Einfügen.
+* **Kopieren (Strg+C) und Einfügen (Strg+V):** ganze Anlagen mit Einstellungen, R spiegelt.
+* **Spitzhacke statt Sauger:** Holz gräbt Erde, Sand und Holz, Eisen bricht Stein und Erze, Mana sogar Basalt.
+  Material ausschütten geht jetzt mit G.
+* **Neue Rohstoffe:** Holz, Kartoffelkraut, Eisen, Gold, Manakristall, Basalt. Bäume stürzen um, wenn man sie fällt.
+  Frühe Maschinen kosten jetzt Holz statt Stein.
+* **Neue Karte:** ein massiver Fels mit großem Höhlensystem. 23 Truhen, bewacht von Fauligen (Faulspross, Faulspucker,
+  Faulbrocken). Das erste Eisen liegt dort. Fünf Basaltkammern öffnet nur die Manaspitzhacke.
+* **Neue Figur:** eine durch Mana erwachte Kartoffel mit Wurzeln als Armen und Beinen.
+* **Wurzelarme:** Rechtsklick greift bis zu drei Punkte an Wänden und Decken, W holt ein, S lässt nach, A/D schwingt,
+  Leertaste lässt mit Schwung los. Die Mutterpotato verlängert die Reichweite mit jeder Stufe (45 bis 125 Zellen).
+* **Bewegung:** deutlich niedrigerer Sprung, Trägheit und Schwung. Schweben gibt es erst ab Stufe 3 der Mutterpotato.
+* **Aussehen an POTATUM angelehnt:** Basalt, Dämmerhimmel, Manaadern, dunkle Höhlen, neue Oberfläche und neues Menü.
+* Lava verletzt jetzt auch Spieler. Neue vierte Stufe „Mana-Erwachen“.
+
 ## 0.3.0 – 17.12.2026
 
 * **Förderbänder neu:** Bänder tragen ihr Material jetzt selbst und geben es am Ende direkt an die nächste

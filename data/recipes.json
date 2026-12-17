@@ -3,9 +3,13 @@
 	"recipes": [
 		{"machine": "ofen",     "in": {"sand": 1},              "out": {"glas": 1},          "time": 20},
 		{"machine": "ofen",     "in": {"kupfererz": 1},         "out": {"kupfer": 1},        "time": 30},
+		{"machine": "ofen",     "in": {"eisenerz": 1},          "out": {"eisen": 1},         "time": 35},
+		{"machine": "ofen",     "in": {"golderz": 1},           "out": {"gold": 1},          "time": 45},
 		{"machine": "ofen",     "in": {"knolle": 1},            "out": {"ofenkartoffel": 1}, "time": 25},
+		{"machine": "ofen",     "in": {"holz": 3},              "out": {"kohle": 2},         "time": 30},
 		{"machine": "stampfer", "in": {"knolle": 2, "wasser": 1}, "out": {"staerke": 1},     "time": 30},
 		{"machine": "stampfer", "in": {"stein": 1},             "out": {"sand": 1},          "time": 15},
+		{"machine": "stampfer", "in": {"laub": 3},              "out": {"erde": 1},          "time": 15},
 		{"machine": "stampfer", "in": {"tomate": 2},            "out": {"ketchup": 1},       "time": 20}
 	]
 }

@@ -1,15 +1,32 @@
 extends Node2D
-## Spieler: kleine Kartoffel mit Rückentriebwerk. Position = Füße (unten Mitte), in Pixeln.
-## Der lokale Spieler bewegt sich selbst; andere Spieler werden zu ihrer gemeldeten Position geglättet.
+## Spieler: eine Kartoffel, die durch Mana erwacht ist. Wurzeln dienen als Beine und Arme.
+## Position = Füße (unten Mitte), in Pixeln. Mit den Armen kann sie sich an bis zu drei Punkten
+## festhalten und schwingen. Der lokale Spieler bewegt sich selbst; andere werden geglättet.
 
 const CELL := 2
 const HALF_W := 4.0
 const HEIGHT := 15.0
-const SPEED := 120.0
+const SPEED := 105.0
 const GRAVITY := 900.0
-const JUMP := 270.0
-const JET := 1500.0
-const JET_MAX := 1.6
+const JUMP := 190.0            # gut eine Körperhöhe (rund 20 Pixel)
+const ACC_GROUND := 900.0
+const ACC_AIR := 330.0
+const ACC_SWING := 430.0
+const BRAKE := 1000.0
+const MAX_ROOTS := 3
+const ROOT_STIFF := 240.0      # Zugkraft je Pixel Dehnung
+const REEL := 115.0            # Einholen in Pixel/s
+const ROOT_SPEED := 900.0      # so schnell schießt eine Wurzel heraus
+
+# Farben der Manaknolle (POTATUM)
+const SKIN := Color("#96683a")
+const SKIN_DARK := Color("#624226")
+const FLESH := Color("#fde080")
+const MANA := Color("#1fbecc")
+const MANA_DEEP := Color("#186888")
+const MANA_LIGHT := Color("#befffa")
+const ROOT := Color("#b5854f")
+const ROOT_DARK := Color("#5e3f24")
 
 var peer_id := 1
 var pname := "Knolle"
@@ -18,27 +35,37 @@ var world: Node2D
 var game: Node2D
 var vel := Vector2.ZERO
 var on_ground := false
-var jet := JET_MAX
-var flags := 0           # 1 = saugt, 2 = sprüht, 4 = Triebwerk, 8 = schaut links, 16 = schläft, 32 = Waffe
+var hover := 0.0         # verbleibende Schwebezeit (s)
+var flags := 0           # 1 = hackt, 2 = schüttet, 4 = schwebt, 8 = schaut links, 16 = schläft, 32 = Waffe
 var hp := 100.0
 var max_hp := 100.0
 var sleeping_bed := 0    # Maschinen-ID des Betts, in dem man liegt
 var weapon := ""         # gezogene Waffe (Anzeige)
+var pick := "holz"       # Spitzhacke (Anzeige)
+var roots: Array = []    # Wurzelarme: {p: Anker (Pixel), len: Länge, t: 0..1 ausgefahren}
 var hurt_t := 0.0
 var light: PointLight2D
 var aim := Vector2.ZERO  # Weltposition (Pixel)
 var spray_color := Color.WHITE
 var target := Vector2.ZERO
-var body_color := Color("#c8964f")
+var mana_color := MANA
 var _font: Font
 var _t := 0.0
+var _coyote := 0.0
+var _jump_buf := 0.0
+var _squash := 0.0
+var _walk := 0.0
+var _miss := {}          # Fehlschuss: {p, t}
+var _last_x := 0.0
+var _speed_x := 0.0
 
 
 func _ready() -> void:
 	z_index = 4
 	_font = ThemeDB.fallback_font
-	var h := float((peer_id * 37) % 100) / 100.0
-	body_color = Color("#c8964f") if peer_id == 1 else Color.from_hsv(0.06 + h * 0.08, 0.45 + h * 0.2, 0.62 + h * 0.2)
+	if peer_id != 1:
+		# Mitspieler erkennt man an der Farbe ihres Manas
+		mana_color = Color.from_hsv(float((peer_id * 37) % 100) / 100.0, 0.72, 0.95)
 	target = position
 	light = PointLight2D.new()
 	var g := GradientTexture2D.new()
@@ -48,11 +75,12 @@ func _ready() -> void:
 	g.width = 128
 	g.height = 128
 	var gr := Gradient.new()
-	gr.set_color(0, Color(1, 0.95, 0.8, 1))
-	gr.set_color(1, Color(1, 0.9, 0.7, 0))
+	gr.set_color(0, Color(0.95, 1.0, 0.95, 1))
+	gr.set_color(1, Color(0.5, 0.95, 1.0, 0))
+	gr.add_point(0.45, Color(0.62, 0.85, 0.85, 0.5))
 	g.gradient = gr
 	light.texture = g
-	light.texture_scale = 1.6
+	light.texture_scale = 3.4
 	light.energy = 0.0
 	light.position = Vector2(0, -8)
 	light.blend_mode = Light2D.BLEND_MODE_ADD
@@ -68,10 +96,21 @@ func set_hp(v: float) -> void:
 func _physics_process(dt: float) -> void:
 	_t += dt
 	hurt_t = maxf(0.0, hurt_t - dt)
+	_squash = move_toward(_squash, 0.0, dt * 2.5)
+	_speed_x = lerpf(_speed_x, (position.x - _last_x) / maxf(dt, 0.001), 0.3)
+	_last_x = position.x
+	_walk += absf(_speed_x) * dt * 0.22
+	for r in roots:
+		r.t = minf(1.0, r.t + dt * ROOT_SPEED / maxf(20.0, r.p.distance_to(hand_pos())))
+	if not _miss.is_empty():
+		_miss.t -= dt * 3.5
+		if _miss.t <= 0.0:
+			_miss = {}
 	if sleeping_bed != 0:
 		flags |= 16
+		roots.clear()
 		if is_local and get_viewport().gui_get_focus_owner() == null:
-			if Input.is_action_just_pressed("links") or Input.is_action_just_pressed("rechts") or Input.is_action_just_pressed("springen"):
+			if Input.is_action_just_pressed("links") or Input.is_action_just_pressed("rechts") or Input.is_action_just_pressed("springen") or Input.is_action_just_pressed("hoch"):
 				game.wake_up()
 		if not is_local:
 			position = position.lerp(target, clampf(dt * 15.0, 0.0, 1.0))
@@ -87,35 +126,139 @@ func _physics_process(dt: float) -> void:
 	if world == null or world.cells.is_empty():
 		return
 	var ui_block := get_viewport().gui_get_focus_owner() is LineEdit
-	var dir := 0.0
-	if not ui_block:
-		dir = Input.get_axis("links", "rechts")
+	var dir := 0.0 if ui_block else Input.get_axis("links", "rechts")
+	var up := not ui_block and Input.is_action_pressed("hoch")
+	var down := not ui_block and Input.is_action_pressed("runter")
+	var jump_now := not ui_block and Input.is_action_just_pressed("springen")
+	var jump_held := not ui_block and (Input.is_action_pressed("springen") or (up and roots.is_empty()))
+	if up and roots.is_empty() and Input.is_action_just_pressed("hoch"):
+		jump_now = true
+	_step(dt, dir, up, down, jump_now, jump_held)
+	queue_redraw()
+
+
+## Ein Physikschritt des eigenen Spielers
+func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_held: bool) -> void:
 	var in_liquid := _in_liquid()
-	vel.x = move_toward(vel.x, dir * SPEED * (0.6 if in_liquid else 1.0), 1400.0 * dt)
+	var hanging := not roots.is_empty()
+	var top := SPEED * (0.6 if in_liquid else 1.0)
 	if dir < 0:
 		flags |= 8
 	elif dir > 0:
 		flags &= ~8
-	var g := GRAVITY * (0.35 if in_liquid else 1.0)
-	vel.y += g * dt
-	flags &= ~4
-	if not ui_block and Input.is_action_pressed("springen"):
-		if on_ground and Input.is_action_just_pressed("springen"):
-			vel.y = -JUMP
-		elif jet > 0.0 and not on_ground:
-			vel.y -= JET * dt
-			jet -= dt
-			flags |= 4
-		elif in_liquid:
-			vel.y = -110.0
+	# waagrecht: Trägheit statt Sofortstopp, Schwung bleibt in der Luft erhalten
 	if on_ground:
-		jet = minf(JET_MAX, jet + dt * 2.0)
-	vel.y = clampf(vel.y, -320.0, 520.0)
+		if dir != 0.0:
+			vel.x = move_toward(vel.x, dir * top, ACC_GROUND * dt)
+		else:
+			vel.x = move_toward(vel.x, 0.0, BRAKE * dt)
+	elif dir != 0.0 and (signf(vel.x) != dir or absf(vel.x) < (top * 2.6 if hanging else top)):
+		vel.x += dir * (ACC_SWING if hanging else ACC_AIR) * dt
+	vel.y += GRAVITY * (0.35 if in_liquid else 1.0) * dt
+	# springen: kurz nach der Kante und kurz vor der Landung zählt der Druck noch
+	_coyote = 0.09 if on_ground else maxf(0.0, _coyote - dt)
+	_jump_buf = 0.1 if jump_now else maxf(0.0, _jump_buf - dt)
+	flags &= ~4
+	if _jump_buf > 0.0 and hanging:
+		# loslassen: Schwung mitnehmen
+		release_roots()
+		hanging = false
+		vel.y = minf(vel.y, 0.0) - (JUMP if on_ground else JUMP * 0.6)
+		_jump_buf = 0.0
+		_coyote = 0.0
+	elif _jump_buf > 0.0 and _coyote > 0.0:
+		vel.y = -JUMP
+		_jump_buf = 0.0
+		_coyote = 0.0
+	elif in_liquid and (jump_held or up):
+		vel.y = maxf(vel.y - 1500.0 * dt, -95.0)
+	elif jump_held and not on_ground and not hanging and hover > 0.0 and vel.y > -20.0:
+		# schweben (schaltet die Mutterpotato frei): hält die Höhe und steigt sacht
+		vel.y = move_toward(vel.y, -26.0, 2400.0 * dt)
+		hover -= dt
+		flags |= 4
+	elif not jump_held and not hanging and vel.y < -70.0 and vel.y > -JUMP:
+		vel.y += GRAVITY * 1.1 * dt        # Taste losgelassen: kürzerer Sprung
+	if on_ground or hanging:
+		hover = Defs.hover_time(game.tier) if game else 0.0
+	if hanging:
+		_pull_roots(dt, up, down)
+	vel = vel.limit_length(620.0)
 	if in_liquid:
-		vel.y = clampf(vel.y, -160.0, 160.0)
+		vel.y = clampf(vel.y, -160.0, 130.0)
+		vel.x *= 1.0 - 1.5 * dt
 	_move(dt)
 	_ride_band(dt)
-	queue_redraw()
+
+
+# ---------------------------------------------------------------- Wurzelarme
+
+func root_range() -> float:
+	return Defs.root_range(game.tier) * CELL
+
+
+## Wurzel auf einen Punkt schießen. Der vierte Griff löst den ältesten; ein Schuss
+## auf einen vorhandenen Griff löst nur diesen. Ergebnis: Meldung für den Spieler oder ""
+func shoot_root(at: Vector2) -> String:
+	if sleeping_bed != 0:
+		return ""
+	for r in roots:
+		if r.p.distance_to(at) < 9.0:
+			roots.erase(r)
+			return ""
+	var o := hand_pos()
+	var d := (at - o).normalized()
+	if d == Vector2.ZERO:
+		d = Vector2.UP
+	var reach := root_range()
+	var s := 3.0
+	while s < reach:
+		var p := o + d * s
+		var g: int = world.grip(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
+		if g == 1:
+			if roots.size() >= MAX_ROOTS:
+				roots.pop_front()
+			roots.append({"p": p, "len": maxf(10.0, s * 0.94), "t": 0.0})
+			return ""
+		if g == -1:
+			_miss = {"p": p, "t": 1.0}
+			return "Zu locker – Wurzeln halten nur an gewachsenem Boden."
+		s += 1.0
+	_miss = {"p": o + d * reach, "t": 1.0}
+	return ""
+
+
+func release_roots() -> void:
+	roots.clear()
+
+
+func _pull_roots(dt: float, up: bool, down: bool) -> void:
+	var c := hand_pos()
+	var k := 0
+	while k < roots.size():
+		var r: Dictionary = roots[k]
+		var v: Vector2 = r.p - c
+		var dist := v.length()
+		# Griff weg (abgebaut) oder überdehnt
+		if world.grip(int(floor(r.p.x / CELL)), int(floor(r.p.y / CELL))) != 1 or dist > root_range() * 1.35 + 20.0:
+			roots.remove_at(k)
+			continue
+		k += 1
+		if r.t < 1.0:
+			continue
+		if up:
+			r.len = maxf(9.0, maxf(r.len - REEL * dt, dist - 14.0))
+		elif down:
+			r.len = minf(root_range(), r.len + REEL * 1.2 * dt)
+		if dist <= r.len or dist < 0.01:
+			continue
+		var n := v / dist
+		vel += n * (dist - r.len) * ROOT_STIFF * dt
+		var out := vel.dot(n)
+		if out < 0.0:
+			vel -= n * out * minf(1.0, 16.0 * dt)
+	# an mehreren Punkten gehalten pendelt man schneller aus
+	vel *= 1.0 - [0.0, 0.25, 2.2, 4.0][mini(roots.size(), 3)] * dt
 
 
 ## Auf einem Förderband fährt man mit
@@ -179,16 +322,20 @@ func _move(dt: float) -> void:
 					climbed = true
 					break
 		if not climbed:
-			vel.x = 0
+			# am Seil prallt man leicht ab, sonst bleibt man stehen
+			vel.x = -vel.x * 0.25 if not roots.is_empty() else 0.0
 			break
 	var dy := vel.y * dt
 	steps = int(ceil(absf(dy) / 1.5))
+	var was_ground := on_ground
 	on_ground = false
 	for s in steps:
 		var np := position + Vector2(0, dy / steps)
 		if _blocked(np):
 			if vel.y > 0:
 				on_ground = true
+				if not was_ground:
+					_squash = clampf(vel.y / 600.0, 0.0, 0.35)
 			vel.y = 0
 			break
 		position = np
@@ -202,72 +349,220 @@ func hand_pos() -> Vector2:
 	return position + Vector2(0, -HEIGHT * 0.55)
 
 
+## Ankerpunkte fürs Netz
+func root_points() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for r in roots:
+		out.append(r.p)
+	return out
+
+
+func set_root_points(pts: PackedVector2Array) -> void:
+	var old := roots
+	roots = []
+	for p in pts:
+		var e := {"p": p, "len": 0.0, "t": 0.0}
+		for o in old:
+			if o.p == p:
+				e = o
+		roots.append(e)
+
+
+# ---------------------------------------------------------------- Zeichnen
+
 func _draw() -> void:
 	var facing := -1.0 if flags & 8 else 1.0
 	if flags & 16:
 		# schläft: liegt quer, Zzz
 		draw_set_transform(Vector2(0, -4), PI * 0.5 * facing, Vector2.ONE)
-		_draw_body(Vector2(0, 0), facing, true)
+		_draw_body(Vector2.ZERO, facing, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var z := fmod(_t, 2.0)
 		draw_string(_font, Vector2(6 + z * 3, -10 - z * 6), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 6 + int(z * 2), Color(1, 1, 1, 1.0 - z * 0.5))
 		draw_string(_font, Vector2(-30, -HEIGHT + 2), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
 		return
-	var bob := sin(_t * 12.0) * 0.6 if absf(vel.x) > 10 else 0.0
-	var c := Vector2(0, -HEIGHT * 0.5 + bob)
-	# Strahl
-	if flags & 3:
-		var hand := Vector2(0, -HEIGHT * 0.55)
-		var a := aim - position
-		var col := Color(0.5, 0.9, 1.0, 0.5) if flags & 1 else Color(spray_color, 0.7)
-		draw_line(hand, a, col, 1.0)
-		if flags & 1:
-			draw_arc(a, 8.0 + sin(_t * 20.0), 0, TAU, 16, Color(0.6, 0.95, 1.0, 0.6), 1.0)
-	# Triebwerksflamme
+	var moving := absf(_speed_x) > 8.0
+	var bob := absf(sin(_walk)) * 0.9 if moving and on_ground else sin(_t * 2.2) * 0.25
+	var c := Vector2(0, -HEIGHT * 0.5 - 0.7 - bob)
+	var to_aim := (aim - (position + c)).normalized() if aim != Vector2.ZERO else Vector2(facing, 0)
+	if flags & (1 | 2 | 32):
+		facing = -1.0 if to_aim.x < 0.0 else 1.0
+
+	# Wurzelbeine
+	for s in [-1.0, 1.0]:
+		var hip := c + Vector2(s * 2.2, 5.6)
+		var ph := _walk + (PI if s > 0 else 0.0)
+		var foot := Vector2(s * 2.6, 0.0)
+		if moving:
+			foot = Vector2(s * 1.4 + cos(ph) * 3.2, -maxf(0.0, sin(ph)) * 2.2)
+		if not roots.is_empty() or flags & 4:
+			foot = Vector2(s * 2.4 - clampf(_speed_x * 0.02, -3, 3), 1.0 + sin(_t * 5.0 + s) * 0.8)
+		_root_line(PackedVector2Array([hip, (hip + foot) * 0.5 + Vector2(s * 0.9, 0.4), foot]), 1.9, 1.0)
+		draw_line(foot, foot + Vector2(facing * 1.6, 0.0), ROOT, 0.9)
+
+	# Mana unter den Füßen beim Schweben
 	if flags & 4:
-		var fl := 4.0 + randf() * 4.0
-		draw_colored_polygon(PackedVector2Array([Vector2(-3 * facing, -6), Vector2(-1 * facing, -6), Vector2(-2 * facing, -6 + fl)]), Color(1.0, 0.6, 0.15))
-	_draw_body(c, facing, false)
-	# Waffe in der Hand
-	if flags & 32 and weapon != "":
-		var hand := Vector2(0, -HEIGHT * 0.55)
-		var ad := (aim - (position + hand)).normalized() if aim != Vector2.ZERO else Vector2(facing, 0)
-		var tex: Texture2D = Icons.weapon(weapon)
-		draw_set_transform(hand + ad * 6.0, ad.angle() + PI * 0.25, Vector2(0.4, 0.4))
-		draw_texture(tex, -tex.get_size() * 0.5)
+		for k in 5:
+			var f := fmod(_t * 3.0 + k * 0.37, 1.0)
+			draw_circle(Vector2(sin(k * 2.4 + _t * 6.0) * 4.0 * (0.4 + f), f * 8.0), 1.5 * (1.0 - f), Color(mana_color, 0.8 * (1.0 - f)))
+		draw_set_transform(Vector2(0, 1), 0.0, Vector2(1.0, 0.35))
+		draw_arc(Vector2.ZERO, 6.0 + sin(_t * 9.0), 0, TAU, 18, Color(mana_color, 0.7), 1.2)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Arm hinten
+	var shoulder_b := c + Vector2(-facing * 4.6, 0.8)
+	var shoulder_f := c + Vector2(facing * 4.2, 1.2)
+	if roots.is_empty() and _miss.is_empty():
+		var sway := sin(_walk) * 2.2 if moving else sin(_t * 1.7) * 0.5
+		_arm(shoulder_b, c + Vector2(-facing * 7.4 + sway, 5.0))
+	for k in roots.size():
+		_draw_grapple(shoulder_b if k % 2 == 0 else shoulder_f, to_local(roots[k].p), roots[k].t, k)
+	if not _miss.is_empty():
+		_draw_grapple(shoulder_b, to_local(_miss.p), clampf(_miss.t * 1.5, 0.0, 1.0), 5, true)
+
+	# Körper mit Quetschen bei der Landung und Strecken im Flug
+	var st := clampf(absf(vel.y) / 1600.0, 0.0, 0.14) if is_local and not on_ground else 0.0
+	draw_set_transform(Vector2(0, _squash * 4.0), clampf(_speed_x * 0.0006, -0.12, 0.12), Vector2(1.0 + _squash * 0.7 - st, 1.0 - _squash + st))
+	_draw_body(c, facing, false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Arm vorn mit Werkzeug
+	if flags & 32 and weapon != "":
+		_hold(Icons.weapon(weapon), shoulder_f, to_aim, 0.0)
+	elif flags & 2:
+		_arm(shoulder_f, shoulder_f + to_aim * 6.5)
+		draw_circle(shoulder_f + to_aim * 7.5, 1.3, spray_color)
 	else:
-		_draw_tube(facing)
+		var tool_key: String = pick if Defs.tools.has(pick) else (Defs.tool_order[0] if not Defs.tool_order.is_empty() else "")
+		if tool_key != "":
+			var swing := 0.0
+			if flags & 1:
+				var cd := float(Defs.tools[tool_key].get("cooldown", 0.25))
+				swing = lerpf(-1.1, 0.75, pow(fmod(_t / cd, 1.0), 0.6))
+			_hold(Icons.tool(tool_key), shoulder_f, to_aim if flags & 1 else Vector2(facing, 0.25).normalized(), swing)
+
 	# Lebensbalken
 	if hp < max_hp - 0.5:
 		var f := clampf(hp / max_hp, 0.0, 1.0)
-		draw_rect(Rect2(-8, -HEIGHT - 10, 16, 2), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(-8, -HEIGHT - 10, 16 * f, 2), Color("#7fd16b") if f > 0.35 else Color("#e05a4a"))
-	# Name
-	draw_string(_font, Vector2(-30, -HEIGHT - 4), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
+		draw_rect(Rect2(-8, -HEIGHT - 12, 16, 2), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(-8, -HEIGHT - 12, 16 * f, 2), FLESH if f > 0.35 else Color("#e24838"))
+	draw_string(_font, Vector2(-30, -HEIGHT - 7), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
+
+
+func _hold(tex: Texture2D, shoulder: Vector2, dir: Vector2, swing: float) -> void:
+	var left := dir.x < 0.0
+	var a := dir.angle() + (swing if not left else -swing)
+	var hand := shoulder + Vector2.from_angle(a) * 5.0
+	_arm(shoulder, hand)
+	# Icons zeigen nach oben rechts; nach links gespiegelt halten
+	draw_set_transform(hand + Vector2.from_angle(a) * 2.5, a + (PI * 0.25 if not left else -PI * 0.25), Vector2(0.4, 0.4 if not left else -0.4))
+	draw_texture(tex, -tex.get_size() * 0.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## kurzer Wurzelarm mit drei Fingerchen
+func _arm(from: Vector2, hand: Vector2) -> void:
+	var mid := (from + hand) * 0.5 + Vector2(0, 1.4)
+	_root_line(PackedVector2Array([from, mid, hand]), 1.9, 1.1)
+	var d := (hand - mid).normalized()
+	for k in [-0.7, 0.0, 0.7]:
+		draw_line(hand, hand + d.rotated(k) * 1.8, ROOT, 0.7)
+
+
+## ausgefahrene Wurzel bis zum Griff: schlängelt sich heraus und strafft sich, krallt sich mit Trieben fest
+func _draw_grapple(from: Vector2, to: Vector2, t: float, n: int, missed: bool = false) -> void:
+	var end := from.lerp(to, t)
+	var v := end - from
+	var l := v.length()
+	if l < 1.0:
+		return
+	var side := v.orthogonal() / l
+	var wave := lerpf(5.0, 0.9, t) if not missed else 3.0
+	var pts := PackedVector2Array()
+	var steps := clampi(int(l / 5.0), 3, 40)
+	for k in steps + 1:
+		var f := float(k) / steps
+		pts.append(from + v * f + side * sin(f * l * 0.11 + n * 2.0 + (0.0 if t >= 1.0 else _t * 30.0)) * wave * sin(PI * f))
+	_root_line(pts, 2.3, 1.4)
+	# Manafluss in der Wurzel
+	if not missed:
+		for k in int(l / 22.0) + 1:
+			var f := fmod(_t * 1.3 + k * 22.0 / maxf(l, 22.0), 1.0)
+			var i := mini(int(f * steps), steps - 1)
+			draw_line(pts[i], pts[i + 1], Color(mana_color.lerp(MANA_LIGHT, 0.4), 0.95), 1.1)
+	# Seitentriebe
+	for k in range(2, steps - 1, 4):
+		var d := side * (1.0 if (k / 4) % 2 == 0 else -1.0)
+		draw_line(pts[k], pts[k] + (d + v / l * 0.6) * 2.6, ROOT, 0.7)
+	if t >= 1.0 and not missed:
+		for k in 5:
+			var a := v.angle() + (k - 2) * 0.62
+			draw_line(end, end + Vector2.from_angle(a) * (3.6 if k % 2 == 0 else 5.0), ROOT, 1.0)
+		draw_circle(end, 1.7, ROOT_DARK)
+		draw_circle(end, 1.0, mana_color)
+
+
+func _root_line(pts: PackedVector2Array, w: float, inner: float) -> void:
+	draw_polyline(pts, ROOT_DARK, w)
+	draw_polyline(pts, ROOT, inner)
+
+
+const VEINS := [
+	[[148, 1.0], [155, 0.84], [168, 0.76], [172, 0.6]], [[155, 0.84], [141, 0.7]],
+	[[28, 1.0], [24, 0.84], [11, 0.76], [7, 0.6]], [[24, 0.84], [38, 0.7]],
+	[[100, 1.0], [94, 0.84], [103, 0.7]], [[94, 0.84], [78, 0.74]], [[212, 1.0], [216, 0.82], [208, 0.7]],
+]
 
 
 func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
-	var col := body_color.lerp(Color(1, 0.2, 0.15), hurt_t * 2.0)
-	var pts := PackedVector2Array()
-	for k in 18:
-		var a := TAU * k / 18.0
-		var r := 1.0 + 0.07 * sin(a * 2.0 + 0.6)
-		pts.append(c + Vector2(cos(a) * 5.5 * r, sin(a) * 7.8 * r))
-	draw_colored_polygon(pts, col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), col.darkened(0.35), 1.0)
-	draw_circle(c + Vector2(-2.5, 3.5), 0.7, col.darkened(0.3))
-	draw_circle(c + Vector2(2.0, 5.0), 0.6, col.darkened(0.3))
-	# Augen
-	for ex in [-1.5, 2.2]:
-		var e := c + Vector2(ex * facing + facing, -2.5)
-		if eyes_closed:
-			draw_line(e - Vector2(1.3, 0), e + Vector2(1.3, 0), Color.BLACK, 0.8)
+	var rx := 5.7
+	var ry := 7.0
+	var hurt := clampf(hurt_t * 2.5, 0.0, 1.0)
+	# Schein, Schale, vom Mana verfärbter Rand, goldenes Fleisch
+	draw_circle(c, 10.5 + sin(_t * 2.4) * 0.6, Color(mana_color, 0.1))
+	_blob(c, rx, ry, SKIN.lerp(Color("#e24838"), hurt))
+	_blob(c, rx * 0.88, ry * 0.9, mana_color.darkened(0.42))
+	_blob(c, rx * 0.78, ry * 0.82, mana_color.darkened(0.2).lerp(FLESH, 0.55))
+	_blob(c, rx * 0.69, ry * 0.75, FLESH.lerp(Color("#f07a5a"), hurt))
+	var beat := 0.65 + 0.35 * sin(_t * 2.4)
+	for v in VEINS:
+		var pts := PackedVector2Array()
+		for q in v:
+			pts.append(c + Vector2(cos(deg_to_rad(q[0])) * rx, sin(deg_to_rad(q[0])) * ry) * q[1])
+		draw_polyline(pts, mana_color, 1.1)
+		draw_polyline(pts, mana_color.lerp(MANA_LIGHT, beat), 0.5)
+	# Spross
+	var top := c + Vector2(-facing * 1.0, -ry)
+	var sw := sin(_t * 1.6) * 0.5 - clampf(_speed_x * 0.012, -1.5, 1.5)
+	draw_line(top + Vector2(0, 0.6), top + Vector2(sw * 0.5, -2.4), Color("#608c3c"), 0.9)
+	_leaf(top + Vector2(sw * 0.5, -2.4), Vector2(-2.6 + sw, -1.4))
+	_leaf(top + Vector2(sw * 0.5, -2.4), Vector2(2.8 + sw, -1.8))
+	# Gesicht: schaut zum Mauszeiger
+	var look := (aim - position - c).limit_length(60.0) / 60.0 if aim != Vector2.ZERO else Vector2(facing, 0)
+	for s in [-1.0, 1.0]:
+		var e := c + Vector2(s * 1.75 + facing * 0.7, -1.5)
+		if eyes_closed or fmod(_t + peer_id % 3, 3.7) < 0.1:
+			draw_line(e - Vector2(1.1, 0), e + Vector2(1.1, 0), Color("#4a301c"), 0.7)
 		else:
-			draw_circle(e, 1.5, Color.WHITE)
-			draw_circle(e + Vector2(0.6 * facing, 0.2), 0.75, Color.BLACK)
+			draw_circle(e, 1.35, Color("#faf4e6"))
+			draw_circle(e + look * 0.55, 0.7, Color("#221810"))
+		draw_line(e + Vector2(-1.3, -1.9), e + Vector2(1.3, -1.9 + (0.5 if s * facing < 0 else -0.1)), Color("#4a301c"), 0.7)
+	var mo := c + Vector2(facing * 0.7, 1.4)
+	if hurt > 0.3 or not on_ground and vel.y > 260.0:
+		draw_circle(mo + Vector2(0, 0.6), 0.8, Color("#50221a"))
+	else:
+		draw_arc(mo, 1.3, 0.4, PI - 0.4, 8, Color("#5a2e1c"), 0.6)
 
 
-func _draw_tube(facing: float) -> void:
-	var aim_dir := (aim - hand_pos()).normalized() if aim != Vector2.ZERO else Vector2(facing, 0)
-	draw_line(Vector2(0, -HEIGHT * 0.55), Vector2(0, -HEIGHT * 0.55) + aim_dir * 6.0, Color("#9aa3b2"), 2.0)
+func _leaf(p: Vector2, v: Vector2) -> void:
+	var n := v.orthogonal() * 0.38
+	draw_colored_polygon(PackedVector2Array([p, p + v * 0.5 + n, p + v, p + v * 0.5 - n]), Color("#8abe56"))
+
+
+func _blob(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for k in 22:
+		var a := TAU * k / 22.0
+		var r := 1.0 + 0.045 * sin(a * 2.0 + 0.6) + 0.02 * sin(a * 3.0)
+		pts.append(c + Vector2(cos(a) * rx * r, sin(a) * ry * r))
+	draw_colored_polygon(pts, col)

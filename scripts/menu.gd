@@ -65,7 +65,8 @@ func _ready() -> void:
 	_cfg.load(Net.SETTINGS)
 	_apply_fullscreen()
 	var bg := ColorRect.new()
-	bg.color = Color("#1b2130")
+	theme = preload("res://scripts/style.gd").theme()
+	bg.color = Color("#1c1827")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var deco := _Deco.new()
@@ -547,17 +548,52 @@ func _open_mods() -> void:
 	OS.shell_open(ProjectSettings.globalize_path("user://mods"))
 
 
-## Hintergrund: ein paar fallende Kartoffelkrümel
+## Hintergrund: Dämmerhimmel, Basaltsäulen und die schlafende Manaknolle
 class _Deco extends Control:
+	const VEINS := [[[150, 1.0], [157, 0.8], [170, 0.66], [178, 0.45]], [[157, 0.8], [140, 0.62]], [[30, 1.0], [24, 0.78], [10, 0.62], [4, 0.42]],
+		[[24, 0.78], [40, 0.6]], [[265, 1.0], [272, 0.8], [262, 0.6], [274, 0.42]], [[272, 0.8], [290, 0.66]], [[215, 1.0], [222, 0.76], [212, 0.56]], [[322, 1.0], [316, 0.78], [328, 0.58]]]
 	var t := 0.0
 	func _process(dt: float) -> void:
 		t += dt
 		queue_redraw()
 	func _draw() -> void:
 		var sz := size
-		for i in 60:
-			var x := fmod(i * 97.3, sz.x)
-			var y := fmod(i * 53.1 + t * (20.0 + (i % 7) * 6.0), sz.y + 20.0) - 10.0
-			var c := Color("#c8964f") if i % 3 else Color("#d9c27a")
-			c.a = 0.25
-			draw_rect(Rect2(x, y, 4, 4), c)
+		var top := Color("#3c3276")
+		var mid := Color("#8d5590")
+		var low := Color("#e59a86")
+		var h := sz.y * 0.7
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(sz.x, 0), Vector2(sz.x, h * 0.6), Vector2(0, h * 0.6)]), PackedColorArray([top, top, mid, mid]))
+		draw_polygon(PackedVector2Array([Vector2(0, h * 0.6), Vector2(sz.x, h * 0.6), Vector2(sz.x, h * 1.3), Vector2(0, h * 1.3)]), PackedColorArray([mid, mid, low, low]))
+		for lay in 2:
+			var w: float = [24.0, 38.0][lay]
+			var col: Color = [Color("#5b4672"), Color("#2a2438")][lay]
+			for i in int(sz.x / w) + 2:
+				var edge := absf(i * w / sz.x - 0.5) * 2.0
+				# sechseckige Säulen: drei Flächen, schräger Bruch oben
+				var y: float = sz.y * ([0.76, 0.93][lay] - [0.16, 0.36][lay] * edge * edge) + sin(i * 2.7 + lay) * 12.0 + sin(i * 0.6) * 14.0
+				var x := i * w
+				var tilt := sin(i * 4.1) * 5.0
+				for q in [[0.0, 0.3, 0.1], [0.3, 0.72, 0.0], [0.72, 1.0, -0.28]]:
+					var ya: float = y + tilt * (q[0] - 0.5) * 2.0 + (5.0 if q[0] == 0.0 else 0.0)
+					var yb: float = y + tilt * (q[1] - 0.5) * 2.0 + (5.0 if q[1] == 1.0 else 0.0)
+					var face: Color = col.lightened(q[2]) if q[2] > 0.0 else col.darkened(-q[2])
+					draw_colored_polygon(PackedVector2Array([Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Vector2(x + q[1] * w, sz.y), Vector2(x + q[0] * w, sz.y)]), face)
+					draw_line(Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Color("#9c8fb4", 0.8 if lay == 1 else 0.3), 2.0)
+		var c := Vector2(sz.x * 0.5, sz.y * 1.12)
+		var rx := sz.x * 0.34
+		var ry := sz.y * 0.3
+		for l in [[1.0, Color("#96683a")], [0.965, Color("#186888")], [0.94, Color("#b98a4c")]]:
+			draw_set_transform(c, 0.0, Vector2(rx * l[0], ry * l[0]))
+			draw_circle(Vector2.ZERO, 1.0, l[1])
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var beat := 0.5 + 0.5 * sin(t * 1.6)
+		for v in VEINS:
+			var pts := PackedVector2Array()
+			for q in v:
+				pts.append(c + Vector2(cos(deg_to_rad(q[0])) * rx, sin(deg_to_rad(q[0])) * ry) * q[1])
+			draw_polyline(pts, Color("#1fbecc", 0.35), 12.0)
+			draw_polyline(pts, Color("#1fbecc").lerp(Color("#befffa"), beat), 5.0)
+		for i in 46:
+			var x := fmod(i * 97.3 + sin(t * 0.4 + i) * 14.0, sz.x)
+			var y := sz.y - fmod(i * 53.1 + t * (9.0 + (i % 7) * 4.0), sz.y + 20.0)
+			draw_rect(Rect2(x, y, 3 + i % 3, 3 + i % 3), Color("#1fbecc" if i % 4 else "#e7b862", 0.5 * y / sz.y))

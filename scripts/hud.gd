@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## HUD: Inventar, Ziele der Mutterknolle, Bauleiste, Maschinen-Einstellungen, Pausenmenü.
 
+const Style := preload("res://scripts/style.gd")
+
 var game: Node2D
 var config_id := 0
 
@@ -24,6 +26,10 @@ var _hp_label: Label
 var _craft_panel: PanelContainer
 var _craft_box: VBoxContainer
 var _craft_sig := ""
+var _build_panel: PanelContainer
+var _build_box: VBoxContainer
+var _build_label: Label
+var _build_sig := ""
 var _refresh := 0.0
 var _help_t := 45.0
 
@@ -33,6 +39,7 @@ func _ready() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = Style.theme()
 	add_child(root)
 
 	# Inventar oben links
@@ -64,6 +71,18 @@ func _ready() -> void:
 	hb_panel.add_child(_hotbar)
 	root.add_child(hb_panel)
 
+	# Abriss / Kopieren / Einfügen: kleines Menü über der Bauleiste
+	_build_panel = PanelContainer.new()
+	_build_panel.add_theme_stylebox_override("panel", _style(0.9))
+	_build_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_build_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_build_panel.position.y = -84
+	_build_panel.visible = false
+	_build_box = VBoxContainer.new()
+	_build_panel.add_child(_build_box)
+	root.add_child(_build_panel)
+
 	# Uhr + Leben oben Mitte
 	var top := VBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -89,7 +108,7 @@ func _ready() -> void:
 	bg.bg_color = Color(0, 0, 0, 0.55)
 	bg.set_corner_radius_all(4)
 	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color("#d8463a")
+	fg.bg_color = Color("#e24838")
 	fg.set_corner_radius_all(4)
 	_hp_bar.add_theme_stylebox_override("background", bg)
 	_hp_bar.add_theme_stylebox_override("fill", fg)
@@ -111,7 +130,7 @@ func _ready() -> void:
 	_craft_panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	_craft_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_craft_panel.position.x = 20
-	_craft_panel.custom_minimum_size = Vector2(380, 0)
+	_craft_panel.custom_minimum_size = Vector2(620, 0)
 	_craft_panel.visible = false
 	var cm := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -138,12 +157,12 @@ func _ready() -> void:
 	_help = Label.new()
 	_help.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_help.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_help.position = Vector2(12, -100)
+	_help.position = Vector2(12, -160)
 	_help.add_theme_font_size_override("font_size", 13)
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 4)
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_help.text = "A/D laufen · W/Leertaste springen + Düse\nLinks: saugen · Rechts: sprühen · Q / Shift+Rad: Material\n1–9 bauen (Shift = 10+) · Band/Mauer: klicken und ziehen · 0/Esc Sauger · R drehen · Rechtsklick/X abreißen\nF Waffe ziehen/wechseln · C Werkbank · H essen · E Maschine einstellen / im Bett schlafen\nRad zoomen · F5 speichern · Tab Spieler · F1 Hilfe"
+	_help.text = "A/D laufen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\n1–9 bauen (Shift = 10+) · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nX Abriss · Strg+Z rückgängig · Strg+Y wiederholen · Strg+C kopieren · Strg+V einfügen\nF Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · Tab Spieler · F1 Hilfe"
 	root.add_child(_help)
 
 	# Spielerliste
@@ -211,13 +230,7 @@ func _on_invited(from_name: String, _lobby: int) -> void:
 
 
 func _style(alpha: float) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.08, 0.09, 0.12, alpha)
-	s.border_color = Color(0.35, 0.3, 0.22, alpha)
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(6)
-	s.set_content_margin_all(8)
-	return s
+	return Style.panel(alpha)
 
 
 func _panel(pos: Vector2) -> PanelContainer:
@@ -284,6 +297,7 @@ func _process(dt: float) -> void:
 	_update_goal()
 	_update_hotbar()
 	_update_top()
+	_update_build_panel()
 	if _craft_panel.visible:
 		_update_craft()
 	if _plist.visible:
@@ -340,9 +354,9 @@ func _update_inv() -> void:
 			r.add_text(" %s %d" % [Defs.mat_name(ammo), int(game.my_inv.get(ammo, 0))])
 		r.newline()
 		r.push_color(Color(0.75, 0.75, 0.75))
-		r.add_text("F = nächste Waffe · 0/Esc = Sauger")
+		r.add_text("F = nächste Waffe · 0/Esc = Spitzhacke")
 		r.pop()
-	elif game.tool != "":
+	elif Defs.machines.has(game.tool):
 		var d: Dictionary = Defs.machines[game.tool]
 		r.newline()
 		r.newline()
@@ -354,7 +368,7 @@ func _update_inv() -> void:
 		var g: Dictionary = game.machines.ghost
 		r.push_color(Color(0.8, 0.8, 0.8))
 		if g.has("plan"):
-			var unit := "Länge" if str(d.behavior) == "band" else "Zellen"
+			var unit := "Länge" if str(d.behavior) != "wand" else "Zellen"
 			r.add_text("%s %d · Kosten: %s" % [unit, int(g.plan.len), Defs.ids_text(g.cost)])
 			if not g.get("joints", []).is_empty():
 				r.newline()
@@ -367,7 +381,7 @@ func _update_inv() -> void:
 				r.add_text(str(g.why))
 				r.pop()
 			r.newline()
-			r.add_text("Klicken und ziehen = Linie" + (" · R dreht" if str(d.behavior) == "band" else ""))
+			r.add_text("Klicken und ziehen = Linie" + (" · R dreht" if str(d.behavior) != "wand" else ""))
 		else:
 			r.add_text(Defs.cost_text(game.tool))
 		r.pop()
@@ -396,7 +410,7 @@ func _update_goal() -> void:
 	var t := ""
 	if game.tier < Defs.tiers.size():
 		var tr: Dictionary = Defs.tiers[game.tier]
-		t = "[b]Mutterknolle – Stufe %d: %s[/b]\n" % [game.tier + 1, tr.get("name", "")]
+		t = "[b]Mutterpotato – Stufe %d: %s[/b]\n" % [game.tier + 1, tr.get("name", "")]
 		var goal: Dictionary = tr.get("goal", {})
 		for k in goal:
 			var id := Defs.mid(k)
@@ -404,26 +418,29 @@ func _update_goal() -> void:
 			var need := int(goal[k])
 			var col := "#7fd16b" if have >= need else "#ffffff"
 			t += "[color=#%s]■[/color] [color=%s]%s %d / %d[/color]\n" % [_hex(id), col, Defs.mat_name(id), mini(have, need), need]
-		var un: Array = tr.get("unlock", [])
-		if not un.is_empty():
-			var names: Array = []
-			for k in un:
-				names.append(Defs.machines[k].name)
+		var names: Array = []
+		for k in tr.get("unlock", []):
+			names.append(Defs.machines[k].name)
+		if float(tr.get("range", 0)) > Defs.root_range(game.tier):
+			names.append("Wurzeln %d → %d Zellen" % [int(Defs.root_range(game.tier)), int(tr.range)])
+		if float(tr.get("hover", 0)) > Defs.hover_time(game.tier):
+			names.append("Schweben" if Defs.hover_time(game.tier) <= 0.0 else "länger schweben")
+		if not names.is_empty():
 			t += "[color=#bbb]Schaltet frei: %s[/color]" % ", ".join(names)
 	else:
-		t = "[b]Die Mutterknolle blüht![/b]\nAlle Stufen geschafft."
+		t = "[b]Die Mutterpotato ist erwacht![/b]\nAlle Stufen geschafft."
 	_goal_label.text = t
 
 
 func _update_hotbar() -> void:
 	var list: Array = game.build_list()
-	var sig := "%s|%s|%s|%s" % [game.tool, str(game.unlocked.keys()), str(list), str(game.my_weapons)]
+	var sig := "%s|%s|%s|%s" % [game.tool, str(game.unlocked.keys()), str(list), str(game.my_weapons) + game.my_pick]
 	if sig == _hot_sig:
 		return
 	_hot_sig = sig
 	for c in _hotbar.get_children():
 		c.queue_free()
-	var b0 := _hot_button("0", Icons.mat(Defs.mid("erde")), "Sauger (0 / Esc)\nLinks saugen, rechts sprühen", game.tool == "", func(): game.set_tool(""))
+	var b0 := _hot_button("0", Icons.tool(game.my_pick), "%s (0 / Esc)\n%s\nBessere Spitzhacken gibt es an der Werkbank (C)." % [Defs.tools[game.my_pick].name, Defs.tools[game.my_pick].get("desc", "")], game.tool == "", func(): game.set_tool(""))
 	_hotbar.add_child(b0)
 	var wk: String = game.weapon if game.weapon != "" else (game.my_weapons[0] if not game.my_weapons.is_empty() else "")
 	if wk != "":
@@ -444,6 +461,60 @@ func _update_hotbar() -> void:
 			b.modulate = Color(1, 1, 1, 0.4)
 			b.tooltip_text += "\n(noch gesperrt)"
 		_hotbar.add_child(b)
+	_hotbar.add_child(VSeparator.new())
+	_hotbar.add_child(_hot_button("X", Icons.ui("abriss"), "Abreißen (X)\nKlicken oder einen Rahmen ziehen. Du bekommst alles zurück.", game.tool == "*abriss", func(): game.set_tool("*abriss")))
+	_hotbar.add_child(_hot_button("^C", Icons.ui("kopieren"), "Kopieren (Strg+C)\nRahmen um eine Anlage ziehen – mit allen Einstellungen.", game.tool == "*kopieren", func(): game.set_tool("*kopieren")))
+	_hotbar.add_child(_hot_button("^V", Icons.ui("einfuegen"), "Einfügen (Strg+V)\nR spiegelt die Anlage.", game.tool == "*einfuegen", func(): game.set_tool("*einfuegen")))
+	_hotbar.add_child(_hot_button("^Z", Icons.ui("zurueck"), "Rückgängig (Strg+Z)", false, func(): game._send("req_undo", [false]); _hot_sig = ""))
+	_hotbar.add_child(_hot_button("^Y", Icons.ui("vor"), "Wiederholen (Strg+Y)", false, func(): game._send("req_undo", [true]); _hot_sig = ""))
+
+
+## Menü zu Abriss, Kopieren und Einfügen
+func _update_build_panel() -> void:
+	var tool: String = game.tool
+	_build_panel.visible = tool in ["*abriss", "*kopieren", "*einfuegen"]
+	if not _build_panel.visible:
+		_build_sig = ""
+		return
+	var b: Node = game.builder
+	var sig: String = tool + b.filter
+	if sig != _build_sig:
+		_build_sig = sig
+		for c in _build_box.get_children():
+			c.queue_free()
+		if tool == "*abriss":
+			var row := HBoxContainer.new()
+			for f in b.FILTERS:
+				var fb := _button(f[1], func(): b.filter = f[0]; _update_build_panel())
+				fb.toggle_mode = true
+				fb.button_pressed = b.filter == f[0]
+				fb.focus_mode = Control.FOCUS_NONE
+				row.add_child(fb)
+			_build_box.add_child(row)
+		_build_label = Label.new()
+		_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_build_box.add_child(_build_label)
+	match tool:
+		"*abriss":
+			var ids: Array = b.info.get("ids", [])
+			if ids.size() == 1 and game.machines.list.has(ids[0]):
+				_build_label.text = "Abreißen: %s" % Defs.machines[game.machines.list[ids[0]].type].name
+			elif ids.size() > 1:
+				_build_label.text = "Abreißen: %d Maschinen" % ids.size()
+			else:
+				_build_label.text = "Anklicken oder Rahmen ziehen · alles kommt ins Inventar zurück"
+		"*kopieren":
+			_build_label.text = "Rahmen um die Anlage ziehen"
+		"*einfuegen":
+			var cost: Dictionary = b.clip_cost()
+			var text := "Kosten: %s · R spiegelt" % Defs.ids_text(cost)
+			if not game._has(game.my_inv, cost):
+				text += "\nMaterial reicht nicht für alles"
+			elif not b.info.get("near", true):
+				text += "\nZu weit weg"
+			elif not b.info.get("all_ok", true):
+				text += "\nRote Teile haben keinen Platz oder sind noch gesperrt"
+			_build_label.text = text
 
 
 ## Bauleisten-Knopf: nur Icon, Taste klein in der Ecke, Name + Beschreibung als Tooltip
@@ -456,7 +527,7 @@ func _hot_button(key: String, icon: Texture2D, tip: String, on: bool, cb: Callab
 	b.tooltip_text = tip
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.expand_icon = true
-	b.custom_minimum_size = Vector2(48, 48)
+	b.custom_minimum_size = Vector2(46, 46)
 	b.add_theme_constant_override("icon_max_width", 36)
 	b.pressed.connect(cb)
 	var l := Label.new()
@@ -476,20 +547,51 @@ func toggle_craft() -> void:
 	_craft_panel.visible = not _craft_panel.visible
 	_craft_sig = ""
 	if _craft_panel.visible:
+		_help.visible = false
+		_help_t = 0.0
 		_update_craft()
 
 
 func _update_craft() -> void:
-	var sig := "%s|%s|%s|%d" % [str(game.my_weapons), str(game.my_inv), game.tier, game.weapon.length()]
+	var sig := "%s|%s|%s|%s" % [str(game.my_weapons), str(game.my_inv), game.tier, game.my_pick]
 	if sig == _craft_sig:
 		return
 	_craft_sig = sig
 	for c in _craft_box.get_children():
 		c.queue_free()
 	var title := Label.new()
-	title.text = "Werkbank – Waffen (C)"
+	title.text = "Werkbank (C)"
 	title.add_theme_font_size_override("font_size", 20)
 	_craft_box.add_child(title)
+	for k in Defs.tool_order:
+		var td: Dictionary = Defs.tools[k]
+		var owned := int(td.get("level", 0)) <= int(Defs.tools[game.my_pick].get("level", 0))
+		if owned and k != game.my_pick:
+			continue
+		var tr := HBoxContainer.new()
+		tr.add_theme_constant_override("separation", 8)
+		var ti := TextureRect.new()
+		ti.texture = Icons.tool(k)
+		ti.custom_minimum_size = Vector2(32, 32)
+		ti.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		tr.add_child(ti)
+		var tl := Label.new()
+		var tcost := Defs.tool_cost_ids(k)
+		tl.text = "%s\n%s" % [td.name, td.get("desc", "")] + ("" if owned else "\nKosten: %s" % Defs.ids_text(tcost))
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.custom_minimum_size.x = 440
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tl.add_theme_font_size_override("font_size", 12)
+		tr.add_child(tl)
+		var tb := Button.new()
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.text = "✓ hast du" if owned else "Bauen"
+		tb.disabled = owned or not game._has(game.my_inv, tcost)
+		if not owned:
+			tb.pressed.connect(func(): game._send("req_craft_tool", [k]))
+		tr.add_child(tb)
+		_craft_box.add_child(tr)
+	_craft_box.add_child(HSeparator.new())
 	for k in Defs.weapon_order:
 		var w: Dictionary = Defs.weapons[k]
 		var row := HBoxContainer.new()
@@ -501,13 +603,15 @@ func _update_craft() -> void:
 		row.add_child(ic)
 		var info := Label.new()
 		var ammo := Defs.mid(str(w.get("ammo", "")))
-		var line2 := "Schaden %s" % str(w.get("damage", 0))
+		var line2 := "Schaden %s" % String.num(float(w.get("damage", 0)), 1).trim_suffix(".0")
 		if int(w.get("pellets", 1)) > 1:
 			line2 += " ×%d" % int(w.pellets)
 		line2 += " · " + ("Nahkampf" if str(w.get("kind", "")) == "nah" else "Munition: %s" % Defs.mat_name(ammo))
-		info.text = "%s\n%s\n%s" % [w.name, line2, w.get("desc", "")]
+		info.text = "%s  ·  %s\n%s" % [w.name, line2, w.get("desc", "")]
+		if not game.my_weapons.has(k):
+			info.text += "\nKosten: %s" % Defs.ids_text(Defs.weapon_cost_ids(k))
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.custom_minimum_size.x = 220
+		info.custom_minimum_size.x = 440
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info.add_theme_font_size_override("font_size", 12)
 		row.add_child(info)
@@ -527,11 +631,6 @@ func _update_craft() -> void:
 		b.tooltip_text = "Kosten: %s" % Defs.ids_text(cost)
 		row.add_child(b)
 		_craft_box.add_child(row)
-		var cl := Label.new()
-		cl.text = "      Kosten: %s" % Defs.ids_text(cost)
-		cl.add_theme_font_size_override("font_size", 11)
-		cl.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-		_craft_box.add_child(cl)
 	var hint := Label.new()
 	hint.text = "Essen (H): Ofenkartoffel +25, Tomate +10 Leben."
 	hint.add_theme_font_size_override("font_size", 12)
@@ -632,6 +731,21 @@ func open_config(id: int) -> void:
 			var bl := Label.new()
 			bl.text = "Länge %d Zellen · %d Teile drauf" % [int(m.w), m.im.size()]
 			_cfg_box.add_child(bl)
+		"aufzug":
+			_cfg_box.add_child(_button("Ausgabe oben wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
+		"sieb":
+			_cfg_box.add_child(_button("Sand-Seite wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
+			var sl := Label.new()
+			var rows: Array = []
+			for mk in d.get("sieve", {}):
+				var parts: Array = []
+				for q in d.sieve[mk]:
+					parts.append("%s %d %%" % [Defs.mat_name(Defs.mid(q)), roundi(float(d.sieve[mk][q]) * 100.0)])
+				rows.append("%s → %s" % [Defs.mat_name(Defs.mid(mk)), ", ".join(parts)])
+			sl.text = "\n".join(rows)
+			sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			sl.custom_minimum_size.x = 310
+			_cfg_box.add_child(sl)
 		"bohrer":
 			_cfg_box.add_child(_button("Ausgabe-Seite wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
 		"trichter":

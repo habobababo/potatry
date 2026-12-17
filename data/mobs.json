@@ -1,8 +1,11 @@
 {
-	"_info": "Gegner. Kommen nachts an der Oberfläche. size in Zellen, speed/jump in Zellen/Tick, damage je Treffer, drop = Material + Anzahl beim Platzen, weight = Häufigkeit, from_night = ab der wievielten Nacht.",
+	"_info": "Gegner. Kommen nachts an der Oberfläche. size in Zellen, speed/jump in Zellen/Tick, damage je Treffer, drop = Material + Anzahl beim Platzen, weight = Häufigkeit, from_night = ab der wievielten Nacht. cave = Wächter: bleibt bei seiner Truhe, kommt nicht nachts an die Oberfläche. look = tomate | faul. spit = spuckt (Schaden).",
 	"mobs": {
 		"kirschtomate": {"name": "Kirschtomate", "hp": 5,  "size": 4,  "speed": 0.75, "jump": 1.7, "damage": 5,  "color": "#e8402f", "drop": {"tomate": 2},  "weight": 4, "from_night": 1},
 		"tomate":       {"name": "Tomate",       "hp": 16, "size": 7,  "speed": 0.55, "jump": 1.8, "damage": 10, "color": "#d8322a", "drop": {"tomate": 5},  "weight": 5, "from_night": 1},
-		"fleischtomate":{"name": "Fleischtomate","hp": 60, "size": 12, "speed": 0.35, "jump": 1.5, "damage": 22, "color": "#b8231f", "drop": {"tomate": 14, "ketchup": 6}, "weight": 2, "from_night": 2}
+		"fleischtomate":{"name": "Fleischtomate","hp": 60, "size": 12, "speed": 0.35, "jump": 1.5, "damage": 22, "color": "#b8231f", "drop": {"tomate": 14, "ketchup": 6}, "weight": 2, "from_night": 2},
+		"faulspross":   {"name": "Faulspross",   "hp": 12, "size": 6,  "speed": 0.6,  "jump": 1.6, "damage": 7,  "color": "#7c6a4a", "look": "faul", "cave": true, "drop": {"knolle": 3}},
+		"faulspucker":  {"name": "Faulspucker",  "hp": 20, "size": 7,  "speed": 0.35, "jump": 1.3, "damage": 6,  "color": "#6f7a3e", "look": "faul", "cave": true, "spit": 8, "drop": {"knolle": 4, "kohle": 3}},
+		"faulbrocken":  {"name": "Faulbrocken",  "hp": 80, "size": 13, "speed": 0.35, "jump": 1.5, "damage": 20, "color": "#5b4a3c", "look": "faul", "cave": true, "drop": {"knolle": 10, "eisen": 4, "manakristall": 2}}
 	}
 }

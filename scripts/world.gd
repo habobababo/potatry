@@ -18,7 +18,8 @@ const GRAV := 0.12        # Zellen / Tick²
 var cells := PackedByteArray()
 var stamp := PackedByteArray()
 var owner_map := PackedInt32Array()   # Maschinen-ID je Zelle (0 = keine)
-var shade := PackedByteArray()
+var shade := PackedByteArray()      # loses Material: Körnung 0–3
+var rock := PackedByteArray()       # gewachsenes Gelände: Plattenmuster 0–7
 var active := PackedByteArray()
 var next_active := PackedByteArray()
 var dirty := PackedByteArray()
@@ -59,6 +60,7 @@ func init_empty() -> void:
 	rng.seed = 77
 	for i in W * H:
 		shade[i] = rng.randi() & 3
+	rock = preload("res://scripts/worldgen.gd").rock_texture(W, H)
 	active.resize(CW * CH); active.fill(1)
 	next_active.resize(CW * CH); next_active.fill(1)
 	dirty.resize(CW * CH); dirty.fill(1)
@@ -133,7 +135,29 @@ func is_solid_player(x: int, y: int) -> bool:
 	if x < 0 or x >= W or y >= H:
 		return true
 	var i := y * W + x
+	if cells[i] >= FIXED and Defs.passable[cells[i] & 127] == 1:
+		return false
 	return not (cells[i] == _MACH and owner_map[i] != 0 and machines.is_door(owner_map[i]))
+
+
+## Für Gegner und Haus-Prüfung: gewachsene Bäume und Wurzeln sind kein Hindernis
+func is_wall(x: int, y: int) -> bool:
+	if not is_solid(x, y):
+		return false
+	if x < 0 or x >= W or y < 0 or y >= H:
+		return true
+	var c := cells[y * W + x]
+	return not (c >= FIXED and Defs.passable[c & 127] == 1)
+
+
+## Hält hier eine Wurzel? 1 = ja, 0 = leer/flüssig, -1 = zu locker
+func grip(x: int, y: int) -> int:
+	if not is_solid(x, y):
+		return 0
+	if not inside(x, y):
+		return -1
+	var c := cells[y * W + x]
+	return 1 if c >= FIXED or _kind[c] == Defs.STATIC else -1
 
 
 func is_liquid(x: int, y: int) -> bool:
@@ -151,8 +175,9 @@ func set_cell(x: int, y: int, c: int) -> void:
 	_touch(i)
 
 
-## Baut eine Zelle ab (Sauger). Gibt Material-ID zurück oder -1.
-func take(x: int, y: int) -> int:
+## Baut eine Zelle ab. tool_level = härtestes gewachsenes Material, power = Härte, die sicher bricht.
+## Gibt Material-ID zurück, -1 = nichts, -2 = zu hart für das Werkzeug
+func take(x: int, y: int, tool_level: int = 9, power: float = 1.0) -> int:
 	if x < 1 or y < 0 or x >= W - 1 or y >= H - 1:
 		return -1
 	var i := y * W + x
@@ -164,12 +189,48 @@ func take(x: int, y: int) -> int:
 		return -1
 	var h := Defs.hardness[m]
 	if h == 0:
-		return -1
-	if h > 1 and _rand() % h != 0:
-		return -1
+		return -1 if _kind[m] == Defs.LIQUID else -2
+	if c >= FIXED:
+		if Defs.level[m] > tool_level:
+			return -2
+		if h > power and (_rand() % 1000) * h > power * 1000.0:
+			return -1
 	cells[i] = 0
 	_touch(i)
 	return m
+
+
+## Nach dem Fällen: Alles Holz/Kraut rund um (x, y), das nirgends mehr am Boden hängt, stürzt ein
+func fell(x: int, y: int, r: int) -> void:
+	var seen := {}
+	for yy in range(maxi(1, y - r - 1), mini(H - 2, y + r + 2)):
+		for xx in range(maxi(1, x - r - 1), mini(W - 2, x + r + 2)):
+			var s := yy * W + xx
+			if seen.has(s) or cells[s] < FIXED or Defs.passable[cells[s] & 127] == 0:
+				continue
+			var part: Array = [s]
+			seen[s] = true
+			var held := false
+			var head := 0
+			while head < part.size():
+				var i: int = part[head]
+				head += 1
+				for d in [1, -1, W, -W]:
+					var n: int = i + d
+					if n < 0 or n >= W * H or seen.has(n) or cells[n] < FIXED:
+						continue
+					if Defs.passable[cells[n] & 127] == 0:
+						held = true
+						continue
+					seen[n] = true
+					part.append(n)
+				if part.size() > 6000:
+					held = true
+					break
+			if not held:
+				for i in part:
+					cells[i] &= 127
+					_touch(i)
 
 
 ## Legt Material in eine Zelle oder gibt es an eine Maschine weiter.
@@ -185,7 +246,7 @@ func try_output(x: int, y: int, mat: int, from_id: int) -> bool:
 	if c == _MACH:
 		var o := owner_map[i]
 		if o != 0 and o != from_id:
-			return machines.absorb_id(o, mat, x)
+			return machines.absorb_id(o, mat, x, y)
 	return false
 
 
@@ -212,8 +273,10 @@ func _touch(i: int) -> void:
 		next_active[ci + 1] = 1
 	if ly == 0 and cy > 0:
 		next_active[ci - CW] = 1
+		dirty[ci - CW] = 1
 	elif ly == CS - 1 and cy < CH - 1:
 		next_active[ci + CW] = 1
+		dirty[ci + CW] = 1
 
 
 func _rand() -> int:
@@ -293,7 +356,7 @@ func _powder(i: int, x: int, c: int, t: int) -> void:
 	if bc == _MACH:
 		var mid := owner_map[b]
 		if mid != 0:
-			if machines.absorb_id(mid, c, x):
+			if machines.absorb_id(mid, c, x, b / W):
 				cells[i] = 0
 				_touch(i)
 				return
@@ -350,7 +413,7 @@ func _liquid(i: int, x: int, c: int, t: int) -> void:
 		return
 	if bc == _MACH:
 		var mid := owner_map[b]
-		if mid != 0 and machines.absorb_id(mid, c, x):
+		if mid != 0 and machines.absorb_id(mid, c, x, b / W):
 			cells[i] = 0
 			_touch(i)
 			return
@@ -412,7 +475,7 @@ func step_flying() -> void:
 			var ci := cy * W + cx
 			var c := cells[ci]
 			if c != 0:
-				if c == _MACH and owner_map[ci] != 0 and machines.absorb_id(owner_map[ci], fm[i], cx):
+				if c == _MACH and owner_map[ci] != 0 and machines.absorb_id(owner_map[ci], fm[i], cx, cy):
 					gone = true
 				else:
 					hit = true
@@ -474,11 +537,20 @@ func render_dirty() -> void:
 				if c == 0:
 					_buf[p] = 0; _buf[p + 1] = 0; _buf[p + 2] = 0; _buf[p + 3] = 0
 				else:
-					var o := (c & 127) * 16 + shade[i] * 4
-					var dark := 0 if c < FIXED else 14
-					_buf[p] = maxi(pal[o] - dark, 0)
-					_buf[p + 1] = maxi(pal[o + 1] - dark, 0)
-					_buf[p + 2] = maxi(pal[o + 2] - dark, 0)
+					var sh := shade[i]
+					if c >= FIXED:
+						# gewachsen: Plattenmuster, helle Oberkante, dunkle Unterkante
+						sh = 4 + rock[i]
+						if i >= W and cells[i - W] == 0:
+							sh = 12
+						elif i + W < W * H and cells[i + W] == 0:
+							sh = 13
+						elif cells[maxi(i - 1, 0)] == 0 or (i + 1 < W * H and cells[i + 1] == 0):
+							sh = 13 if i & 1 else 4 + rock[i]
+					var o := (c & 127) * 64 + sh * 4
+					_buf[p] = pal[o]
+					_buf[p + 1] = pal[o + 1]
+					_buf[p + 2] = pal[o + 2]
 					_buf[p + 3] = pal[o + 3]
 				p += 4
 		var img: Image = _images[ci]

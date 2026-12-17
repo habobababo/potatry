@@ -12,6 +12,10 @@ var list := {}          # id -> Dictionary
 var next_id := 1
 var hover_id := 0
 var ghost := {}         # Bauvorschau {type, x, y, dir, angle, ok}
+var select := Rect2i()  # Auswahlrahmen (Abriss, Kopieren) in Zellen
+var dig_mark := {}      # Trefferkreis der Spitzhacke {x, y, r, ok}
+var select_color := Color.WHITE
+var select_ids: Array = []
 var _font: Font
 
 
@@ -34,13 +38,23 @@ func default_cfg(beh: String) -> Dictionary:
 	return {}
 
 
-func can_place(type: String, x: int, y: int, w: int = 0) -> bool:
+## Trägt Teilchen auf sich (Band, Aufzug)?
+func carries(m: Dictionary) -> bool:
+	return m.beh == "band" or m.beh == "aufzug"
+
+
+## Länge in Förderrichtung (Zellen)
+func length(m: Dictionary) -> int:
+	return int(m.h) if m.beh == "aufzug" else int(m.w)
+
+
+func can_place(type: String, x: int, y: int, w: int = 0, hh: int = 0) -> bool:
 	var d: Dictionary = Defs.machines.get(type, {})
 	if d.is_empty():
 		return false
 	if w <= 0:
 		w = int(d.w)
-	var h := int(d.h)
+	var h := hh if hh > 0 else int(d.h)
 	if x < 2 or y < 1 or x + w >= world.W - 2 or y + h >= world.H - 2:
 		return false
 	for yy in range(y, y + h):
@@ -50,11 +64,11 @@ func can_place(type: String, x: int, y: int, w: int = 0) -> bool:
 	return true
 
 
-func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0) -> Dictionary:
+func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0, h: int = 0) -> Dictionary:
 	var d: Dictionary = Defs.machines[type]
 	var m := {
 		"id": next_id, "type": type, "beh": str(d.behavior), "x": x, "y": y,
-		"w": w if w > 0 else int(d.w), "h": int(d.h), "dir": 1 if dir >= 0 else -1,
+		"w": w if w > 0 else int(d.w), "h": h if h > 0 else int(d.h), "dir": 1 if dir >= 0 else -1,
 		"cfg": default_cfg(str(d.behavior)), "buf": {}, "n": 0, "out": {}, "on": 0,
 		"prog": 0, "rec": -1, "fuel": 0, "timer": 0, "sent": [0, 0, 0], "rr": 0,
 	}
@@ -68,7 +82,7 @@ func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0) -> D
 func add_existing(m: Dictionary) -> void:
 	if list.has(m.id):
 		_clear_cells(list[m.id])
-	if m.beh == "band":
+	if carries(m):
 		# Inhalt des Bands: Position (Zellen ab Bandanfang in Laufrichtung) + Material, vorderstes zuerst
 		if not m.has("ip"):
 			m.ip = PackedFloat32Array()
@@ -135,7 +149,7 @@ func apply_states(states: Array) -> void:
 func get_states() -> Array:
 	var out: Array = []
 	for m in list.values():
-		if m.beh in ["band", "ziel", "tuer", "bett"]:
+		if m.beh in ["band", "aufzug", "ziel", "tuer", "bett", "truhe"]:
 			continue
 		out.append([m.id, m.buf, m.n, m.out, m.on, m.prog, m.fuel, m.rec])
 	return out
@@ -145,7 +159,7 @@ func get_states() -> Array:
 func get_band_states() -> Array:
 	var out: Array = []
 	for m in list.values():
-		if m.beh == "band" and m.get("bd", false):
+		if carries(m) and m.get("bd", false):
 			m.bd = false
 			out.append([m.id, m.ip, m.im])
 	return out
@@ -154,7 +168,7 @@ func get_band_states() -> Array:
 func apply_band_states(states: Array) -> void:
 	for s in states:
 		var m: Dictionary = list.get(s[0], {})
-		if not m.is_empty() and m.beh == "band":
+		if not m.is_empty() and carries(m):
 			m.ip = PackedFloat32Array(s[1])
 			m.im = PackedByteArray(s[2])
 
@@ -177,26 +191,31 @@ func is_door(id: int) -> bool:
 	return m != null and m.beh == "tuer"
 
 
-## Material an Maschine id geben; x = Zelle, an der es ankommt (für Bänder), -1 = egal
-func absorb_id(id: int, mat: int, x: int = -1) -> bool:
+## Material an Maschine id geben; x, y = Zelle, an der es ankommt (für Bänder und Aufzüge), -1 = egal
+func absorb_id(id: int, mat: int, x: int = -1, y: int = -1) -> bool:
 	var m = list.get(id)
 	if m == null:
 		return false
-	return absorb(m, mat, x)
+	return absorb(m, mat, x, y)
 
 
-func absorb(m: Dictionary, mat: int, x: int = -1) -> bool:
+func absorb(m: Dictionary, mat: int, x: int = -1, y: int = -1) -> bool:
 	var d: Dictionary = Defs.machines[m.type]
 	match m.beh:
 		"band":
-			return _band_put(m, mat, x)
+			return _band_put(m, mat, _band_pos(m, x))
+		"aufzug":
+			# von oben fällt nichts hinein – sonst käme die eigene Ausgabe zurück
+			if y >= 0 and y <= m.y + 1:
+				return false
+			return _band_put(m, mat, clampf(m.y + m.h - y - 0.5, 0.5, m.h - 1.5) if y >= 0 else 0.5)
 		"trichter":
 			var f: String = m.cfg.get("filter", "")
 			if f != "" and Defs.mid(f) != mat:
 				return false
 			if m.n >= int(d.get("buffer", 200)):
 				return false
-		"verteiler", "werfer":
+		"verteiler", "werfer", "sieb":
 			if m.n >= int(d.get("buffer", 100)):
 				return false
 		"prozessor":
@@ -238,6 +257,12 @@ func tick_all() -> void:
 		match m.beh:
 			"band":
 				_tick_band(m)
+			"aufzug":
+				if m.ip.size() < m.h * 2 and world.tick % 2 == 0:
+					_scoop(m)
+				_tick_band(m)
+			"sieb":
+				_tick_sieb(m)
 			"trichter":
 				_tick_trichter(m)
 			"verteiler":
@@ -265,8 +290,7 @@ func band_item_x(m: Dictionary, p: float) -> float:
 	return m.x + p if m.dir > 0 else m.x + m.w - p
 
 
-func _band_put(m: Dictionary, mat: int, x: int) -> bool:
-	var p := _band_pos(m, x)
+func _band_put(m: Dictionary, mat: int, p: float) -> bool:
 	var ip: PackedFloat32Array = m.ip
 	var im: PackedByteArray = m.im
 	# Reihenfolge: vorderstes (größte Position) zuerst; Abstand mindestens BAND_GAP
@@ -290,7 +314,7 @@ func _tick_band(m: Dictionary) -> void:
 	if ip.is_empty():
 		return
 	var im: PackedByteArray = m.im
-	var L := float(m.w) - 0.5
+	var L := float(length(m)) - 0.5
 	var sp := band_speed(m)
 	var limit := L
 	var i := 0
@@ -315,23 +339,45 @@ func _tick_band(m: Dictionary) -> void:
 
 ## Vorderstes Teilchen am Bandende abgeben: an Maschine daneben, sonst fällt es herunter
 func _band_hand_off(m: Dictionary, mat: int) -> bool:
+	if m.beh == "aufzug":
+		var ax: int = m.x + m.w if m.dir > 0 else m.x - 1
+		for yy in [m.y, m.y + 1, m.y + 2]:
+			if world.inside(ax, yy) and world.owner_map[yy * world.W + ax] != 0 and world.cells[yy * world.W + ax] == Defs.MACH:
+				return absorb_id(world.owner_map[yy * world.W + ax], mat, ax, yy)
+		return world.try_output(ax, m.y, mat, m.id)
 	var ex: int = m.x + m.w if m.dir > 0 else m.x - 1
 	for yy in [m.y - 1, m.y, m.y + 1]:
 		if not world.inside(ex, yy):
 			continue
 		var o: int = world.owner_map[yy * world.W + ex]
 		if o != 0 and o != m.id and world.cells[yy * world.W + ex] == Defs.MACH:
-			return absorb_id(o, mat, ex)
+			return absorb_id(o, mat, ex, yy)
 	return world.try_output(ex, m.y - 1, mat, m.id) or world.try_output(ex, m.y, mat, m.id)
+
+
+## Aufzug: loses Material links und rechts am Fuß aufschaufeln
+func _scoop(m: Dictionary) -> void:
+	for side in [m.x - 1, m.x + m.w]:
+		for yy in [m.y + m.h - 1, m.y + m.h - 2, m.y + m.h - 3]:
+			if yy <= m.y + 2 or not world.inside(side, yy):
+				continue
+			var i: int = yy * world.W + side
+			var c: int = world.cells[i]
+			if c == 0 or c >= world.FIXED or c == Defs.MACH or Defs.kind[c] == Defs.STATIC or Defs.hardness[c] == 0:
+				continue
+			if _band_put(m, c, 0.5):
+				world.cells[i] = 0
+				world._touch(i)
+			return
 
 
 ## Clients bewegen Bandinhalte selbst weiter (nur Anzeige, der Host bleibt maßgeblich)
 func tick_bands_visual() -> void:
 	for m in list.values():
-		if m.beh != "band" or m.ip.is_empty():
+		if not carries(m) or m.ip.is_empty():
 			continue
 		var ip: PackedFloat32Array = m.ip
-		var limit := float(m.w) - 0.5
+		var limit := float(length(m)) - 0.5
 		var sp := band_speed(m)
 		for i in ip.size():
 			ip[i] = maxf(ip[i], minf(ip[i] + sp, limit))
@@ -375,6 +421,30 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 		if n < want:
 			plan.why = "gekürzt (Hindernis)"
 		return plan
+	if beh == "aufzug":
+		# senkrecht; gezogen wird in beliebige Richtung, gefördert immer nach oben
+		var w := int(d.get("w", 3))
+		var up := -1 if y1 <= y0 else 1
+		var want := absi(y1 - y0) + 1
+		if want < 4:
+			want = int(d.get("h", 12))
+		want = mini(want, maxlen)
+		var n := 0
+		for k in want:
+			if not _free_row(x0, y0 + k * up, w):
+				break
+			n += 1
+		plan.dir = 1 if dir >= 0 else -1
+		plan.len = n
+		plan.w = w
+		plan.h = maxi(n, 1)
+		plan.y = y0 - n + 1 if up < 0 else y0
+		plan.ok = n >= 4
+		if n < 4:
+			plan.why = "Kein Platz"
+		elif n < want:
+			plan.why = "gekürzt (Hindernis)"
+		return plan
 	# Mauer
 	var vertical := absi(y1 - y0) > absi(x1 - x0)
 	var length := mini((absi(y1 - y0) if vertical else absi(x1 - x0)) + 1, maxlen)
@@ -413,6 +483,23 @@ func _free_col(x: int, y: int, h: int) -> bool:
 		if world.cells[yy * world.W + x] != 0:
 			return false
 	return true
+
+
+func _free_row(x: int, y: int, w: int) -> bool:
+	if x < 2 or y < 1 or x + w >= world.W - 2 or y >= world.H - 2:
+		return false
+	for xx in range(x, x + w):
+		if world.cells[y * world.W + xx] != 0:
+			return false
+	return true
+
+
+## Klick in den Boden setzt den Fuß eines Aufzugs auf den Boden
+func lift_ground(p: Vector2i, w: int) -> Vector2i:
+	for k in 14:
+		if _free_row(p.x, p.y - k, w):
+			return Vector2i(p.x, p.y - k)
+	return p
 
 
 const SNAP_R := 12.0      # Fangradius in Zellen
@@ -484,6 +571,61 @@ func _ground(p: Vector2i) -> Vector2i:
 			return Vector2i(p.x, yy)
 		yy -= 1
 	return p
+
+
+## Rüttelsieb: Funde fallen unten heraus, der Rest rutscht zur Seite oder zerbröselt
+func _tick_sieb(m: Dictionary) -> void:
+	var d: Dictionary = Defs.machines[m.type]
+	m.timer += 1
+	# erst ausgeben, was schon gesiebt ist
+	if not m.out.is_empty():
+		for k in 2:
+			var o := _first(m.out)
+			if o >= 0 and world.try_output(m.x + 2 + randi() % maxi(1, m.w - 4), m.y + m.h, o, m.id):
+				_dec(m.out, o)
+	if m.n <= 0:
+		m.prog = maxi(0, m.prog - 1)
+		return
+	m.prog = 20
+	if m.timer < int(d.get("interval", 2)) or _count(m.out) >= 12:
+		return
+	m.timer = 0
+	var mat := _first(m.buf)
+	if mat < 0:
+		return
+	var key := Defs.mat_key(mat)
+	var finds: Dictionary = d.get("sieve", {}).get(key, {})
+	if finds.is_empty():
+		m.out[mat] = int(m.out.get(mat, 0)) + 1
+		_take(m, mat)
+		return
+	_take(m, mat)
+	var r := randf()
+	for k in finds:
+		r -= float(finds[k])
+		if r < 0.0:
+			var id := Defs.mid(k)
+			if id > 0:
+				m.out[id] = int(m.out.get(id, 0)) + 1
+			return
+	var side: Dictionary = d.get("side", {}).get(key, {})
+	for k in side:
+		if randf() < float(side[k]):
+			# ist die Seite zu, zerbröselt der Rest – das Sieb bleibt nie stehen
+			world.try_output(m.x + m.w if m.dir > 0 else m.x - 1, m.y + 1, Defs.mid(k), m.id)
+
+
+func _count(dict: Dictionary) -> int:
+	var n := 0
+	for k in dict:
+		n += int(dict[k])
+	return n
+
+
+func _dec(dict: Dictionary, k: int) -> void:
+	dict[k] = int(dict[k]) - 1
+	if dict[k] <= 0:
+		dict.erase(k)
 
 
 func _tick_trichter(m: Dictionary) -> void:
@@ -653,7 +795,9 @@ func _tick_bohrer(m: Dictionary) -> void:
 			var mat := c & 127
 			if mat == Defs.MACH or Defs.hardness[mat] == 0:
 				continue
-			var got: int = world.take(m.x + dx, y)
+			var got: int = world.take(m.x + dx, y, int(d.get("level", 1)))
+			if got == -2:
+				continue
 			if got >= 0:
 				m.buf[got] = int(m.buf.get(got, 0)) + 1
 				m.n += 1
@@ -671,7 +815,20 @@ func _draw() -> void:
 	for m in list.values():
 		_draw_machine(m, t)
 	if not ghost.is_empty():
-		_draw_ghost()
+		if ghost.type == "*teile":
+			_draw_clip_ghost()
+		else:
+			_draw_ghost()
+	if not dig_mark.is_empty():
+		var dc := Vector2(dig_mark.x + 0.5, dig_mark.y + 0.5) * CELL
+		draw_arc(dc, (dig_mark.r + 0.5) * CELL, 0, TAU, 24, Color(0.75, 1.0, 0.98, 0.55) if dig_mark.ok else Color(1.0, 0.35, 0.3, 0.75), 1.0)
+	if select.size != Vector2i.ZERO:
+		var sr := Rect2(select.position * CELL, select.size * CELL)
+		draw_rect(sr, Color(select_color, 0.16))
+		draw_rect(sr, Color(select_color, 0.95), false, 1.0)
+		for m in list.values():
+			if m.id in select_ids:
+				draw_rect(_r(m).grow(1), Color(select_color, 0.9), false, 1.5)
 	var hm: Dictionary = list.get(hover_id, {})
 	if not hm.is_empty():
 		draw_rect(Rect2(hm.x * CELL - 1, hm.y * CELL - 1, hm.w * CELL + 2, hm.h * CELL + 2), Color(1, 1, 1, 0.8), false, 1.0)
@@ -696,8 +853,8 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 	var r := _r(m)
 	match m.beh:
 		"band":
-			draw_rect(r, Color("#2c2f38"))
-			draw_rect(Rect2(r.position, Vector2(r.size.x, 1)), Color("#4a4f5c"))
+			draw_rect(r, Color("#2b2636"))
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 1)), Color("#8d5f36"))
 			var sp := band_speed(m) * 60.0 * CELL
 			var off := fmod(t * sp * m.dir, 8.0)
 			var x := r.position.x + posmod(int(off), 8)
@@ -712,6 +869,41 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 			for i in ip.size():
 				var ix := band_item_x(m, ip[i])
 				draw_rect(Rect2((ix - 0.5) * CELL, (m.y - 1) * CELL, CELL, CELL), Defs.colors[im[i]])
+		"aufzug":
+			draw_rect(r, Color("#241f2e"))
+			draw_rect(Rect2(r.position, Vector2(1, r.size.y)), Color("#8d5f36"))
+			draw_rect(Rect2(r.end.x - 1, r.position.y, 1, r.size.y), Color("#8d5f36"))
+			var aoff := fmod(t * band_speed(m) * 60.0 * CELL, 8.0)
+			var yy := r.end.y - aoff
+			while yy > r.position.y + 1:
+				draw_rect(Rect2(r.position.x + 1, yy - 1, r.size.x - 2, 1), Color("#1fbecc", 0.7))
+				yy -= 8
+			var aip: PackedFloat32Array = m.ip
+			for i in aip.size():
+				draw_rect(Rect2((m.x + 0.5 + (i % 2)) * CELL, (m.y + m.h - aip[i] - 0.5) * CELL, CELL, CELL), Defs.colors[m.im[i]])
+			var ox: float = r.end.x if m.dir > 0 else r.position.x
+			draw_colored_polygon(PackedVector2Array([Vector2(ox, r.position.y), Vector2(ox + m.dir * 3, r.position.y + 2), Vector2(ox, r.position.y + 4)]), Color("#e7b862"))
+		"sieb":
+			var sh := sin(t * 55.0) * 0.8 if m.prog > 0 else 0.0
+			var q := Rect2(r.position + Vector2(sh, 0), r.size)
+			draw_rect(Rect2(r.position.x + 1, r.end.y - 3, 2, 3), Color("#4c4558"))
+			draw_rect(Rect2(r.end.x - 3, r.end.y - 3, 2, 3), Color("#4c4558"))
+			draw_rect(Rect2(q.position, Vector2(q.size.x, 7)), Color("#6b4526"))
+			draw_rect(Rect2(q.position + Vector2(2, 1), Vector2(q.size.x - 4, 4)), Color("#2a2033"))
+			var fill := clampf(float(m.n) / 40.0, 0.0, 1.0) * 4.0
+			var fm := _first(m.buf)
+			if fm >= 0:
+				draw_rect(Rect2(q.position.x + 2, q.position.y + 5 - fill, q.size.x - 4, fill), Defs.colors[fm])
+			for k in 6:
+				draw_rect(Rect2(q.position.x + 3 + k * 3, q.position.y + 6, 1.5, 1), Color("#1fbecc"))
+			var sx: float = r.end.x if m.dir > 0 else r.position.x
+			draw_colored_polygon(PackedVector2Array([Vector2(sx, r.position.y), Vector2(sx + m.dir * 3, r.position.y + 2), Vector2(sx, r.position.y + 4)]), Color("#d9c27a"))
+		"truhe":
+			var open: bool = m.cfg.get("open", false)
+			var tex: Texture2D = Icons.sprite("truhe_offen" if open else "truhe_%d" % int(m.cfg.get("tier", 0)))
+			draw_texture_rect(tex, Rect2(r.position.x, r.end.y - 16, 16, 16), false)
+			if not open and m.cfg.get("guards", []).is_empty():
+				draw_arc(r.get_center(), 11.0 + sin(t * 3.0), 0, TAU, 20, Color("#1fbecc", 0.6), 1.0)
 		"tuer":
 			var open := _door_open(m)
 			if open:
@@ -792,31 +984,77 @@ func _fill_bar(m: Dictionary, r: Rect2, cap: int) -> void:
 	draw_rect(Rect2(r.position.x, r.position.y - 2, r.size.x * f, 1), Color("#7fd16b") if f < 0.95 else Color("#e05a4a"))
 
 
+## Mutterpotato: riesige Manaknolle zwischen Basaltsäulen, je Stufe mehr Adern und Triebe
 func _draw_mutterknolle(r: Rect2, t: float) -> void:
-	var c := r.get_center() + Vector2(0, 4)
-	var pts := PackedVector2Array()
+	var tier: int = game.tier if game else 0
+	var c := r.get_center() + Vector2(0, 3)
+	var rx := r.size.x * 0.5
+	var ry := r.size.y * 0.46
+	for p in [[-0.95, 0.2, 7], [-0.78, 0.5, 6], [0.76, 0.42, 6], [0.95, 0.1, 7]]:
+		var bx: float = c.x + p[0] * rx
+		var by: float = r.position.y + p[1] * r.size.y
+		draw_rect(Rect2(bx - p[2] * 0.5, by, p[2], r.end.y - by), Color("#3a3546"))
+		draw_rect(Rect2(bx - p[2] * 0.5, by, p[2], 1), Color("#8d7fa6"))
+		draw_rect(Rect2(bx - p[2] * 0.5, by, 1, r.end.y - by), Color("#574f68"))
+	var body := PackedVector2Array()
 	for k in 40:
 		var a := TAU * k / 40.0
-		var rr := 1.0 + 0.05 * sin(a * 3.0 + 1.0)
-		pts.append(c + Vector2(cos(a) * r.size.x * 0.5 * rr, sin(a) * r.size.y * 0.42 * rr))
-	draw_colored_polygon(pts, Color("#c8964f"))
-	draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#8a6230"), 1.5)
+		var rr := 1.0 + 0.05 * sin(a * 3.0 + 1.0) + 0.012 * sin(t * 2.0)
+		body.append(Vector2(cos(a) * rr, sin(a) * rr))
+	for l in [[1.0, Color("#96683a")], [0.92, Color("#186888")], [0.86, Color("#7f9a7c")], [0.8, Color("#fde080")]]:
+		draw_set_transform(c, 0.0, Vector2(rx * l[0], ry * l[0]))
+		draw_colored_polygon(body, l[1])
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var beat := 0.6 + 0.4 * sin(t * 2.4)
+	var vein := Color("#1fbecc").lerp(Color("#befffa"), beat * (0.25 + 0.18 * tier))
+	for v in VEINS.slice(0, 4 + tier * 2):
+		var pts := PackedVector2Array()
+		for q in v:
+			pts.append(c + Vector2(cos(deg_to_rad(q[0])) * rx, sin(deg_to_rad(q[0])) * ry) * q[1])
+		draw_polyline(pts, vein, 2.0)
 	var blink := fmod(t, 4.0) < 0.12
 	for ex in [-8.0, 8.0]:
-		var e := c + Vector2(ex, -5)
-		if blink:
-			draw_line(e - Vector2(3, 0), e + Vector2(3, 0), Color.BLACK, 1.0)
+		var e := c + Vector2(ex, -3)
+		if blink or tier == 0 and game and game.delivered.is_empty():
+			draw_line(e - Vector2(3, 0), e + Vector2(3, 0), Color("#4a301c"), 1.2)
 		else:
-			draw_circle(e, 3.5, Color.WHITE)
-			draw_circle(e + Vector2(0.8, 0.5), 1.8, Color.BLACK)
-	draw_arc(c + Vector2(0, 4), 5.0, 0.3, PI - 0.3, 10, Color("#5a3a1a"), 1.0)
-	# Triebe je Stufe
-	var tier: int = game.tier if game else 0
+			draw_circle(e, 3.5, Color("#faf4e6"))
+			draw_circle(e + Vector2(0.8, 0.5), 1.8, Color("#221810"))
+		draw_line(e + Vector2(-3.5, -5), e + Vector2(3.5, -5), Color("#4a301c"), 1.2)
+	draw_arc(c + Vector2(0, 4), 5.0, 0.3, PI - 0.3, 10, Color("#5a2e1c"), 1.2)
 	for k in tier + 1:
-		var bx := c.x - 10 + k * 7
-		var top := r.position.y - 4 - k * 3 + sin(t * 2.0 + k) * 1.0
-		draw_line(Vector2(bx, r.position.y + 4), Vector2(bx + 2, top), Color("#5fae4b"), 2.0)
-		draw_circle(Vector2(bx + 2, top), 2.0, Color("#7fd16b") if tier < 3 else Color("#f2d64b"))
+		var sx := c.x - 10 + k * 7
+		var top := r.position.y - 5 - k * 3 + sin(t * 2.0 + k) * 1.0
+		draw_line(Vector2(sx, r.position.y + 5), Vector2(sx + 2, top), Color("#608c3c"), 2.0)
+		draw_circle(Vector2(sx, top), 2.4, Color("#8abe56"))
+		draw_circle(Vector2(sx + 4, top - 1), 2.4, Color("#8abe56") if tier < 4 else Color("#befffa"))
+
+
+const VEINS := [
+	[[148, 1.0], [155, 0.86], [166, 0.78], [172, 0.62]], [[28, 1.0], [24, 0.85], [12, 0.78], [8, 0.62]],
+	[[100, 1.0], [94, 0.86], [102, 0.74], [96, 0.62]], [[155, 0.86], [143, 0.72], [146, 0.6]],
+	[[24, 0.85], [37, 0.73], [35, 0.6]], [[94, 0.86], [80, 0.78], [74, 0.66]], [[212, 1.0], [216, 0.85], [209, 0.72]],
+	[[318, 1.0], [325, 0.85], [334, 0.72]], [[166, 0.78], [180, 0.8], [188, 0.7]], [[12, 0.78], [-2, 0.82], [-10, 0.72]],
+	[[102, 0.74], [114, 0.7]], [[250, 1.0], [246, 0.86], [254, 0.74]],
+]
+
+
+## Vorschau einer eingefügten Anlage
+func _draw_clip_ghost() -> void:
+	for it in ghost.items:
+		var col := Color(0.35, 1.0, 0.85, 0.4) if it.ok else Color(1.0, 0.3, 0.3, 0.4)
+		var r := Rect2(it.x * CELL, it.y * CELL, it.w * CELL, it.h * CELL)
+		draw_rect(r, col)
+		draw_rect(r, Color(col, 0.95), false, 1.0)
+		if it.beh in ["band", "aufzug", "bohrer", "sieb"]:
+			var c := r.get_center()
+			var v := Vector2(0, -1) if it.beh == "aufzug" else Vector2(it.dir, 0)
+			draw_line(c - v * 3, c + v * 3, Color.WHITE, 1.0)
+			draw_circle(c + v * 3, 1.2, Color.WHITE)
+		else:
+			draw_texture_rect(Icons.machine(it.type), Rect2(r.get_center() - Vector2(5, 5), Vector2(10, 10)), false, Color(1, 1, 1, 0.8))
+	for c in ghost.walls:
+		draw_rect(Rect2(c.x * CELL, c.y * CELL, CELL, CELL), Color(0.35, 1.0, 0.85, 0.5) if ghost.ok else Color(1.0, 0.3, 0.3, 0.5))
 
 
 func _door_open(m: Dictionary) -> bool:
@@ -841,7 +1079,7 @@ func _draw_ghost() -> void:
 	draw_rect(r, col)
 	draw_rect(r, Color(col, 0.9), false, 1.0)
 	var beh: String = d.behavior
-	if beh == "band" or beh == "bohrer":
+	if beh in ["band", "bohrer", "sieb"]:
 		var c := r.get_center()
 		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
@@ -872,6 +1110,15 @@ func _draw_line_ghost(d: Dictionary) -> void:
 				var a := float(plan.x + plan.w) if plan.dir > 0 else float(we.x)
 				var b := float(we.x + 1) if plan.dir > 0 else float(plan.x)
 				draw_rect(Rect2(a * CELL, plan.y * CELL, (b - a) * CELL, plan.h * CELL), Color(1, 0.3, 0.3, 0.25))
+	elif str(d.behavior) == "aufzug":
+		var r := Rect2(plan.x * CELL, plan.y * CELL, int(plan.w) * CELL, int(plan.h) * CELL)
+		draw_rect(r, good)
+		draw_rect(r, Color(good, 0.95), false, 1.0)
+		var c := Vector2(r.get_center().x, r.position.y)
+		draw_line(c + Vector2(0, 10), c, Color.WHITE, 1.5)
+		draw_line(c, c + Vector2(plan.dir * 8, 0), Color.WHITE, 1.5)
+		draw_line(c + Vector2(plan.dir * 8, 0), c + Vector2(plan.dir * 5, -3), Color.WHITE, 1.5)
+		draw_line(c + Vector2(plan.dir * 8, 0), c + Vector2(plan.dir * 5, 3), Color.WHITE, 1.5)
 	else:
 		var r := Rect2(plan.x * CELL, plan.y * CELL, int(plan.w) * CELL, int(plan.h) * CELL)
 		draw_rect(r, Color(1, 1, 1, 0.08))

@@ -1,9 +1,8 @@
 # Potatry
 
-2D-Fabrikspiel im Fallsand: Du bist eine kleine Kartoffel mit Saugrohr und Rückendüse,
-saugst Erde, Sand, Stein und Erze aus einer Pixelwelt und baust daraus Förderanlagen,
-die die **Mutterknolle** füttern. Nachts kommen die Tomaten – bau dir ein Haus mit Bett.
-Mit Freunden im Mehrspieler.
+2D-Fabrikspiel im Fallsand: Du bist eine Kartoffel, die durch Mana erwacht ist. Mit Wurzeln als Armen hangelst
+du dich durch einen riesigen, hohlen Fels, baust Rohstoffe ab und fütterst mit Förderanlagen die **Mutterpotato**.
+Truhen in den Höhlen werden von Fauligen bewacht, nachts kommen die Tomaten. Mit Freunden im Mehrspieler.
 
 Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 
@@ -11,18 +10,22 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 
 | Taste | Aktion |
 |---|---|
-| A / D | laufen |
-| W / Leertaste | springen, in der Luft halten = Düse |
-| Linksklick | saugen (Material ins Inventar) |
-| Rechtsklick | ausgewähltes Material sprühen |
-| Q / Shift + Mausrad | Sprühmaterial wechseln |
-| 1–9 | Maschine wählen (Bauen), Shift + 1–9 = Nr. 10–18 · 0 / Esc = zurück zum Sauger |
-| Klicken und ziehen | **Förderband** und **Mauer** als gerade Linie bauen |
-| R | drehen (Band/Bohrer-Richtung, Werfer-Winkel ±45°) · Strg + Rad = Werfer ±5° |
-| Rechtsklick im Baumodus / X | Maschine abreißen (volle Rückerstattung) |
-| E | Maschine unter der Maus einstellen · am Bett: schlafen |
+| A / D | laufen, am Seil schwingen |
+| Leertaste | springen · an Wurzeln hängend: loslassen mit Schwung · ab Stufe 3 in der Luft halten = schweben |
+| Linksklick | mit der Spitzhacke abbauen |
+| Rechtsklick | Wurzel an Wand oder Decke schießen (bis zu 3) · auf einen Griff klicken löst ihn |
+| W / S | an den Wurzeln hochziehen / nachlassen |
+| G halten | ausgewähltes Material ausschütten |
+| Q / Shift + Mausrad | Material wechseln |
+| 1–9 | Maschine wählen (Bauen), Shift + 1–9 = Nr. 10–18 · 0 / Esc = zurück zur Spitzhacke |
+| Klicken und ziehen | **Förderband**, **Aufzug** und **Mauer** als Linie bauen |
+| R | drehen (Richtung, Werfer-Winkel ±45°), beim Einfügen spiegeln · Strg + Rad = Werfer ±5° |
+| X | Abriss: anklicken oder Rahmen ziehen (volle Rückerstattung) |
+| Strg + Z / Strg + Y | rückgängig / wiederholen |
+| Strg + C / Strg + V | Anlage kopieren (Rahmen ziehen) / einfügen |
+| E | Maschine unter der Maus einstellen · Truhe öffnen · am Bett: schlafen |
 | F | Waffe ziehen, nochmal F = nächste Waffe · Linksklick = angreifen |
-| C | Werkbank (Waffen herstellen) |
+| C | Werkbank (Spitzhacken und Waffen) |
 | H | essen (Ofenkartoffel +25, Tomate +10 Leben) |
 | Mausrad | zoomen |
 | F5 | speichern (Host) · Autosave alle 2 Minuten und beim Beenden |
@@ -30,11 +33,15 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 
 ## Maschinen
 
-* **Förderband** – wird als Linie gezogen (bis 240 Zellen, 1 Stein je 2 Zellen). Alles, was draufliegt oder
+* **Förderband** – wird als Linie gezogen (bis 240 Zellen, 1 Holz je 4 Zellen). Alles, was draufliegt oder
   draufgeworfen wird, fährt bis ans Ende (60 Teile/s) und geht dort direkt in die nächste Maschine oder das
   nächste Band; ohne Abnehmer fällt es herunter. Anfang und Ende eines neuen Bands rasten an Bandenden in der
   Nähe ein (grüner Rahmen) und übernehmen deren Laufrichtung. Frei gezogen läuft es in Zugrichtung, R kehrt um.
   Ein Klick in den Boden setzt es auf den Boden. Wer draufsteht, fährt mit.
+* **Aufzug** – senkrechtes Band nach oben. Nimmt an, was seitlich ankommt, schaufelt loses Material am Fuß selbst auf
+  und gibt oben zur Seite ab (R wechselt die Seite).
+* **Rüttelsieb** – Erde → Wildknollen, Stein, Kohle (unten) und Sand (seitlich). Auch Sand und Stein lassen sich sieben.
+  Die Ausbeute steht im Einstellfenster (E) und in `data/machines.json`.
 * **Mauer** – als Linie gezogen, waagrecht oder senkrecht, 2 Zellen dick; füllt nur freie Zellen.
 * **Tür** – Spieler gehen durch, Tomaten und Sand nicht.
 * **Bett** – muss in einem geschlossenen Raum stehen (siehe unten).
@@ -45,9 +52,31 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
   * Modus **Reihum** (Aufteilung nach Gewicht, z. B. 2:1:1) oder **Überlauf** (höchstes Gewicht zuerst, bei Stau zum nächsten)
 * **Werfer** – schießt Material frei im Winkel 0–359° mit Kraft 1–24, Takt und Streuung einstellbar.
   Die Flugbahn wird beim Zielen und beim Darüberfahren angezeigt.
-* **Schmelzofen** (Stufe 2) – braucht Kohle: Sand → Glas, Kupfererz → Kupfer, Wildknolle → Ofenkartoffel.
+* **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus.
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
+
+## Spitzhacken und Rohstoffe
+
+| Spitzhacke | bricht | Kosten |
+|---|---|---|
+| Holz (von Anfang an) | Erde, Sand, Holz, Wildknollen, alles Lose | – |
+| Eisen | Stein, Kohle, alle Erze, Manakristall | 8 Eisen, 20 Holz |
+| Mana | Basalt, größere Stücke | 25 Manakristall, 10 Gold, 20 Eisen |
+
+Bis zur Eisenspitzhacke kommt Eisen aus den Truhen in den Höhlen. Jede Truhe wird bewacht; erst wenn alle Wächter
+besiegt sind, öffnet E sie. Besiegte Wächter kommen nicht wieder.
+
+## Mutterpotato
+
+| Stufe | schaltet frei |
+|---|---|
+| 1 Keimling | Schmelzofen, Bohrer, Wurzeln 60 Zellen |
+| 2 Sprössling | Knollenstampfer, Wurzeln 78 Zellen |
+| 3 Blüte | Schweben, Wurzeln 95 Zellen |
+| 4 Mana-Erwachen | längeres Schweben, Wurzeln 125 Zellen |
+
+Am Anfang reichen die Wurzeln 45 Zellen.
 
 ## Tag, Nacht und Tomaten
 
@@ -63,22 +92,21 @@ Ketchup fallen.
   zeigt ein rotes Kreuz, wo das Loch ist. Tomaten springen gut 13 Zellen hoch – höhere Wände halten sie draußen.
 * **Schlafen:** E am Bett setzt den Startpunkt. Ab der Dämmerung kann man schlafen; schlafen **alle** Spieler,
   ist die Nacht vorbei, die Tomaten sind weg und alle haben volles Leben. A/D/W = aufstehen.
-* **Waffen** (Werkbank, C): Spaten (Nahkampf, hat jeder), Steinschleuder (Munition Stein), Kohleflinte (Stufe 2,
+* **Waffen** (Werkbank, C): Spaten (Nahkampf, hat jeder), Erdschleuder (Munition Erde), Kohleflinte (Stufe 2,
   6 Kohlebrocken), Glassplitterwerfer (Stufe 2, Schnellfeuer), Ofenkartoffel-Mörser (Stufe 3, platzt und lockert
-  Gelände). Verschossene Steine bleiben teils liegen und lassen sich wieder aufsaugen.
+  Gelände). Verschossene Munition bleibt teils liegen und lässt sich wieder aufheben.
 
 ## Icons
 
-Alle Icons (Materialien, Maschinen, Waffen) werden beim Start als Pixelgrafik erzeugt (`scripts/icons.gd`),
+Alle Icons (Materialien, Maschinen, Waffen, Werkzeuge, Truhen) werden beim Start als Pixelgrafik erzeugt (`scripts/icons.gd`),
 auch für Mod-Materialien. Als PNG exportieren: `godot --headless --path . -- --export-icons=icons`
 (liegt schon in `icons/`, `_uebersicht.png` zeigt alle auf einen Blick).
 
 ## Die Karte
 
-Die Karte ist **fest** – Oberfläche, See (links), Wüste (rechts), Höhlengänge und Lavakammern
-sehen in jeder Welt gleich aus. Der **Seed** bestimmt nur, **wo** die Vorkommen liegen
-(Wildknollen, Kohle, Kupfererz, Sand- und Wassertaschen). Je ein Knollen- und Kohlevorkommen
-liegt garantiert in Startnähe.
+Die Karte ist **fest** – ein massiver Fels mit 20 Hallen, Gängen, fünf Eingängen, Seen und Lava sieht in jeder Welt
+gleich aus, auch die 23 Truhen stehen immer an derselben Stelle (18 in den Höhlen, 5 in geschlossenen Basaltkammern).
+Der **Seed** bestimmt, **wo** die Vorkommen liegen und was in den Truhen ist. Knollen liegen garantiert in Startnähe.
 
 ## Mehrspieler
 
@@ -141,10 +169,12 @@ Aufbau:
 | `scripts/world.gd` | Zellraster 1024×512, Fallsand-Simulation (aktive Chunks), Rendering, fliegende Teilchen |
 | `scripts/worldgen.gd` | feste Karte + Vorkommen nach Seed |
 | `scripts/machines.gd` | Maschinenlogik (Bänder, Linienbau) + Zeichnen |
-| `scripts/mobs.gd` | Tomaten, Geschosse, Effekte |
+| `scripts/player.gd` | Figur, Bewegung, Wurzelarme |
+| `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |
+| `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | erzeugt alle Icons |
 | `scripts/game.gd` | Spielablauf, Tag/Nacht, Leben, Haus-Prüfung, Netz-RPCs, Speichern/Laden |
 | `scripts/net.gd` | ENet/UPnP/Steam-Verbindungsaufbau |
-| `scripts/hud.gd`, `scripts/menu.gd` | Oberfläche |
+| `scripts/hud.gd`, `scripts/menu.gd`, `scripts/style.gd` | Oberfläche und ihr Aussehen |
 
 Spielstände liegen unter `user://saves/` (Windows: `%APPDATA%\Godot\app_userdata\Potatry\saves`).

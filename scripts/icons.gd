@@ -25,6 +25,24 @@ func weapon(key: String) -> Texture2D:
 	return _tex("w:" + key)
 
 
+func tool(key: String) -> Texture2D:
+	return _tex("t:" + key)
+
+
+## Spielgrafiken, die keine Bau- oder Material-Icons sind (Truhen)
+func sprite(key: String) -> Texture2D:
+	return _tex("s:" + key)
+
+
+## Zeichen für die Leiste: abriss, kopieren, einfuegen, zurueck, vor
+func ui(key: String) -> Texture2D:
+	return _tex("u:" + key)
+
+
+const SPRITES := ["truhe_0", "truhe_1", "truhe_2", "truhe_offen"]
+const UI := ["abriss", "kopieren", "einfuegen", "zurueck", "vor"]
+
+
 func clear() -> void:
 	_cache.clear()
 
@@ -53,6 +71,12 @@ func image_for(ck: String) -> Image:
 			_draw_machine(key)
 		"w":
 			_draw_weapon(key)
+		"t":
+			_draw_tool(key)
+		"s":
+			_draw_chest(key)
+		"u":
+			_draw_ui(key)
 	_finish()
 	var out: Image = _img.duplicate()
 	out.resize(N * SCALE, N * SCALE, Image.INTERPOLATE_NEAREST)
@@ -70,6 +94,8 @@ func _custom_icon(kind: String, key: String) -> Image:
 			def = Defs.machines.get(key, {})
 		"w":
 			def = Defs.weapons.get(key, {})
+		"t":
+			def = Defs.tools.get(key, {})
 	var p := str(def.get("icon", ""))
 	if p == "":
 		return null
@@ -100,6 +126,15 @@ func export_all(dir: String) -> int:
 	for k in Defs.weapon_order:
 		image_for("w:" + k).save_png(dir.path_join("waffe_%s.png" % k))
 		n += 1
+	for k in Defs.tool_order:
+		image_for("t:" + k).save_png(dir.path_join("werkzeug_%s.png" % k))
+		n += 1
+	for k in SPRITES:
+		image_for("s:" + k).save_png(dir.path_join("objekt_%s.png" % k))
+		n += 1
+	for k in UI:
+		image_for("u:" + k).save_png(dir.path_join("ui_%s.png" % k))
+		n += 1
 	# Übersicht: alles auf einem Bild
 	var all: Array = []
 	for id in range(1, Defs.materials.size()):
@@ -109,6 +144,12 @@ func export_all(dir: String) -> int:
 		all.append("k:" + k)
 	for k in Defs.weapon_order:
 		all.append("w:" + k)
+	for k in Defs.tool_order:
+		all.append("t:" + k)
+	for k in SPRITES:
+		all.append("s:" + k)
+	for k in UI:
+		all.append("u:" + k)
 	var cols := 8
 	var cell := N * SCALE + 8
 	var sheet := Image.create(cols * cell, int(ceil(all.size() / float(cols))) * cell, false, Image.FORMAT_RGBA8)
@@ -228,10 +269,38 @@ func _draw_material(key: String) -> void:
 		"kohle":
 			_poly([[3, 12], [3, 7], [6, 3], [11, 4], [14, 8], [12, 13], [7, 14]], Color("#2c2c33"))
 			_p(6, 6, Color("#6b6b78")); _p(7, 5, Color("#6b6b78")); _p(10, 8, Color("#55555f"))
-		"kupfererz":
-			_poly([[2, 11], [4, 5], [8, 3], [12, 4], [14, 9], [13, 13], [6, 14]], Color("#6f727a"))
-			for p in [[5, 7], [6, 7], [9, 5], [10, 9], [11, 9], [7, 11], [6, 10]]:
-				_p(p[0], p[1], col.lightened(0.15))
+		"holz":
+			for l in [[3, 10], [8, 10], [5, 5]]:
+				_rect(l[0] - 2, l[1], 10, 4, col)
+				_line(l[0], l[1] + 2, l[0] + 6, l[1] + 2, col.darkened(0.25))
+				_ellipse(l[0] + 7.5, l[1] + 2, 1.8, 2.0, col.lightened(0.35))
+				_p(l[0] + 7, l[1] + 2, col.darkened(0.2))
+		"laub":
+			_line(8, 15, 8, 5, Color("#608c3c"))
+			_ellipse(4.5, 9.5, 3.6, 2.2, col)
+			_ellipse(11.5, 8.5, 3.6, 2.2, col)
+			_ellipse(8, 4, 2.6, 3.2, col.lightened(0.12))
+			_p(8, 1, Color("#e9dcff")); _p(7, 2, Color("#c9a8f0")); _p(9, 2, Color("#c9a8f0"))
+		"eisen", "gold":
+			_poly([[0, 14], [2, 10], [7, 10], [9, 14]], col)
+			_poly([[7, 14], [9, 10], [14, 10], [16, 14]], col)
+			_poly([[4, 9], [6, 5], [10, 5], [12, 9]], col.lightened(0.1))
+			_line(6, 6, 9, 6, Color.WHITE)
+		"manakristall":
+			_poly([[8, 0], [11, 5], [10, 15], [6, 15], [5, 5]], col)
+			_poly([[3, 6], [5, 9], [5, 15], [2, 15], [1, 9]], col.darkened(0.15))
+			_poly([[13, 5], [15, 9], [14, 15], [11, 15], [11, 9]], col.darkened(0.1))
+			_line(8, 2, 8, 13, Color("#befffa")); _line(3, 8, 3, 13, Color("#8ff0f0"))
+		"basalt":
+			for q in [[1, 5], [6, 1], [11, 4]]:
+				_rect(q[0], q[1], 4, 15 - q[1], col.lightened(0.08))
+				_rect(q[0], q[1], 4, 1, Color("#8d7fa6"))
+				_line(q[0] + 3, q[1] + 2, q[0] + 3, 14, col.darkened(0.3))
+		"kupfererz", "eisenerz", "golderz":
+			_poly([[2, 11], [4, 5], [8, 3], [12, 4], [14, 9], [13, 13], [6, 14]], Color("#5f5a6b"))
+			for p in [[4, 7], [8, 4], [9, 8], [5, 11], [11, 11]]:
+				_rect(p[0], p[1], 3, 2, col)
+				_p(p[0], p[1], col.lightened(0.4))
 		"glas":
 			_rect(3, 2, 10, 12, Color(col, 1.0))
 			_line(5, 11, 10, 4, Color.WHITE)
@@ -322,6 +391,22 @@ func _draw_machine(key: String) -> void:
 			_rect(3, 5, 3, 3, Color("#d9c27a"))
 			_rect(8, 5, 3, 3, Color("#7c7f86"))
 			_line(11, 3, 14, 3, Color("#e0b440")); _p(13, 2, Color("#e0b440")); _p(13, 4, Color("#e0b440"))
+		"aufzug":
+			_rect(5, 1, 6, 14, Color("#2b2636"))
+			_line(5, 1, 5, 14, Color("#8d5f36")); _line(10, 1, 10, 14, Color("#8d5f36"))
+			for y in [4, 8, 12]:
+				_rect(6, y, 4, 1, Color("#1fbecc"))
+				_rect(6, y - 2, 2, 2, Color("#c8964f"))
+			_line(13, 12, 13, 5, Color("#e7b862")); _p(12, 6, Color("#e7b862")); _p(14, 6, Color("#e7b862"))
+		"sieb":
+			_rect(1, 4, 14, 5, Color("#6b4526"))
+			_rect(3, 4, 10, 3, Color("#7b5236"))
+			for x in [3, 6, 9, 12]:
+				_p(x, 8, Color("#1fbecc"))
+			_rect(2, 9, 2, 5, Color("#4c4558")); _rect(12, 9, 2, 5, Color("#4c4558"))
+			_ellipse(6.5, 11.5, 1.5, 1.3, Color("#e2b25c")); _ellipse(9.5, 13.5, 1.5, 1.3, Color("#c8964f"))
+		"truhe":
+			_draw_chest("truhe_0")
 		"wand":
 			_bricks(Color("#9a5b3f"))
 		"tuer":
@@ -408,3 +493,75 @@ func _draw_weapon(key: String) -> void:
 			else:
 				_rect(2, 8, 11, 3, col)
 				_rect(3, 11, 3, 3, wood)
+
+
+# ---------------------------------------------------------------- Werkzeuge, Truhen, Leiste
+
+## Spitzhacken: Holzstiel nach unten links, Kopf oben rechts. Mods: Farbe aus "color"
+func _draw_tool(key: String) -> void:
+	var d: Dictionary = Defs.tools.get(key, {})
+	var col := Color.from_string(str(d.get("color", "#9aa3b2")), Color("#9aa3b2"))
+	var wood := Color("#7a4d28")
+	_line(2, 14, 11, 5, wood)
+	_line(3, 14, 12, 5, wood)
+	# Kopf: Bogen quer zum Stiel
+	for q in [[5, 1], [6, 1], [7, 1], [8, 2], [9, 2], [10, 3], [11, 3], [12, 4], [12, 5], [13, 6], [13, 7], [14, 8], [14, 9], [14, 10],
+			[7, 2], [8, 3], [9, 3], [10, 4], [11, 4], [11, 5], [12, 6], [12, 7], [13, 8]]:
+		_p(q[0], q[1], col)
+	if key == "holz":
+		_rect(10, 3, 3, 3, Color("#5e3f24"))      # Bindung
+	elif int(d.get("level", 0)) >= 2:
+		_p(6, 1, Color.WHITE); _p(9, 2, Color("#befffa")); _p(14, 9, Color.WHITE); _p(12, 4, Color("#befffa"))
+		_p(6, 10, Color("#1fd0de")); _p(8, 8, Color("#1fd0de"))
+
+
+func _draw_chest(key: String) -> void:
+	var tier := 2 if key == "truhe_2" else (1 if key == "truhe_1" else 0)
+	var wood: Color = [Color("#8d5f36"), Color("#5a4f6c"), Color("#3f384d")][tier]
+	var band: Color = [Color("#b9794a"), Color("#f0c65a"), Color("#1fd0de")][tier]
+	if key == "truhe_offen":
+		wood = Color("#6f5038")
+		band = Color("#8a7a6a")
+		_rect(1, 3, 14, 4, wood.darkened(0.15))
+		_rect(1, 3, 14, 1, band)
+		_rect(2, 7, 12, 2, Color("#1a1420"))
+		_rect(1, 9, 14, 7, wood)
+		_rect(3, 9, 1, 7, band); _rect(12, 9, 1, 7, band)
+		return
+	_poly([[1, 9], [1, 6], [4, 3], [12, 3], [15, 6], [15, 9]], wood.lightened(0.08))
+	_rect(1, 9, 14, 7, wood)
+	_rect(1, 9, 14, 1, wood.darkened(0.45))
+	_rect(3, 4, 1, 12, band); _rect(12, 4, 1, 12, band)
+	_rect(7, 8, 2, 4, band.lightened(0.2))
+	_p(7, 10, Color("#1a1420"))
+	if tier == 2:
+		_poly([[7, 3], [8, 0], [9, 0], [10, 3]], Color("#befffa"))
+		_line(5, 12, 6, 14, Color("#1fd0de")); _line(10, 13, 11, 11, Color("#1fd0de"))
+
+
+func _draw_ui(key: String) -> void:
+	var hi := Color("#e7b862")
+	match key:
+		"abriss":
+			_line(2, 14, 9, 7, Color("#8d5f36")); _line(3, 14, 10, 7, Color("#8d5f36"))
+			_poly([[6, 3], [10, 0], [15, 5], [12, 9]], Color("#d05a48"))
+		"kopieren":
+			_rect(2, 2, 8, 10, Color("#6a5f80"))
+			_rect(5, 5, 9, 10, Color("#f0e6cc"))
+			for y in [7, 9, 11]:
+				_line(7, y, 11, y, Color("#8a7a5a"))
+		"einfuegen":
+			_rect(2, 3, 12, 12, Color("#8d5f36"))
+			_rect(6, 1, 4, 3, Color("#b9a9cf"))
+			_rect(4, 5, 8, 9, Color("#f0e6cc"))
+			_line(8, 6, 8, 11, Color("#1f9aa6")); _line(6, 9, 8, 11, Color("#1f9aa6")); _line(10, 9, 8, 11, Color("#1f9aa6"))
+		"zurueck", "vor":
+			var pts := [[5, 3], [1, 7], [5, 11]]
+			if key == "vor":
+				pts = [[10, 3], [14, 7], [10, 11]]
+			_poly(pts, hi)
+			var a := 4 if key == "zurueck" else 3
+			_rect(a, 6, 9, 2, hi)
+			var e := 12 if key == "zurueck" else 2
+			_rect(e, 6, 2, 7, hi)
+			_rect(6 if key == "zurueck" else 2, 12, 8, 2, hi)

@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.3.0"
+const VERSION := "0.4.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -16,7 +16,11 @@ var mat_id := {}               # key -> id
 var kind := PackedByteArray()  # je ID (128 Einträge)
 var density := PackedByteArray()
 var hardness := PackedByteArray()
-var pal := PackedByteArray()   # id*16 + shade*4 -> RGBA
+var level := PackedByteArray()      # nötige Spitzhacke (0 Holz, 1 Eisen, 2 Mana)
+var passable := PackedByteArray()   # 1 = gewachsen durchlaufbar (Bäume, Wurzeln)
+## Farben je Material: id*64 + n*4 -> RGBA. n 0–3 = loses Material, 4–11 = Felsmuster
+## (4 = Riss, 5–10 = Platte dunkel bis hell, 11 = Glanzkante), 12 = Kante oben, 13 = Kante unten/seitlich
+var pal := PackedByteArray()
 var colors: Array = []         # id -> Color
 var MACH := 0
 
@@ -31,6 +35,10 @@ var weapons := {}              # key -> def
 var weapon_order: Array = []
 var mobs := {}                 # key -> def
 var start_weapons: Array = []
+var tools := {}                # key -> def (Spitzhacken)
+var tool_order: Array = []
+var start_range := 45.0        # Wurzelarme in Zellen
+var chests: Array = []         # Truhen je Tiefe {loot, guards}
 var day := {}                  # Tag/Nacht: length_sec, night_from, night_to, start
 var food := {}                 # mat_id -> Heilung
 var mods: Array = []           # geladene Mods {id, name, version, path}
@@ -46,6 +54,7 @@ func reload() -> void:
 	materials.clear(); mat_id.clear(); machines.clear(); machine_order.clear()
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
 	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
+	tools.clear(); tool_order.clear()
 	var raw_recipes: Array = []
 	var prog := {}
 	_merge(_read_json("res://data/materials.json"), raw_recipes, prog)
@@ -54,6 +63,7 @@ func reload() -> void:
 	_merge(_read_json("res://data/progress.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/weapons.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/mobs.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/tools.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -63,6 +73,8 @@ func reload() -> void:
 			start_inventory[mat_id[k]] = int(prog["start_inventory"][k])
 	start_unlocked = Array(prog.get("start_unlocked", [])) + Array(prog.get("extra_unlocks", []))
 	tiers = prog.get("tiers", [])
+	start_range = float(prog.get("start_range", 45))
+	chests = prog.get("chests", [])
 	start_weapons = Array(prog.get("start_weapons", []))
 	day = {"length_sec": 600.0, "night_from": 0.62, "night_to": 0.96, "start": 0.04}
 	var dd: Dictionary = prog.get("day", {})
@@ -116,6 +128,13 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 		else:
 			weapons[key] = d.weapons[key].duplicate()
 			weapon_order.append(key)
+	for key in d.get("tools", {}):
+		if tools.has(key):
+			for k in d.tools[key]:
+				tools[key][k] = d.tools[key][k]
+		else:
+			tools[key] = d.tools[key].duplicate()
+			tool_order.append(key)
 	for key in d.get("mobs", {}):
 		if mobs.has(key):
 			for k in d.mobs[key]:
@@ -124,7 +143,7 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 			mobs[key] = d.mobs[key].duplicate()
 	for r in d.get("recipes", []):
 		raw_recipes.append(r)
-	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "day"]:
+	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "day", "start_range", "chests"]:
 		if d.has(k):
 			prog[k] = d[k]
 	if d.has("extra_unlocks"):
@@ -157,7 +176,9 @@ func _build_tables() -> void:
 	kind.resize(128); kind.fill(STATIC)
 	density.resize(128); density.fill(99)
 	hardness.resize(128); hardness.fill(0)
-	pal.resize(128 * 16); pal.fill(0)
+	level.resize(128); level.fill(0)
+	passable.resize(128); passable.fill(0)
+	pal.resize(128 * 64); pal.fill(0)
 	colors.clear(); colors.resize(128)
 	for i in 128:
 		colors[i] = Color.MAGENTA
@@ -168,10 +189,27 @@ func _build_tables() -> void:
 		hardness[id] = clampi(int(m.get("hardness", 1)), 0, 9)
 		var c := Color.from_string(str(m.get("color", "#ff00ff")), Color.MAGENTA)
 		colors[id] = c
-		var shades := [c.darkened(0.10), c, c.lightened(0.07), c.darkened(0.04)]
-		for s in 4:
+		level[id] = clampi(int(m.get("level", 0)), 0, 9)
+		passable[id] = 1 if m.get("pass", false) else 0
+		var shades: Array = [c.darkened(0.10), c, c.lightened(0.07), c.darkened(0.04)]
+		if m.get("rock", false):
+			# Plattenfels wie in POTATUM: dunkle Risse, violette Lichtkanten
+			shades.append(c.darkened(0.52))
+			for k in 6:
+				shades.append(c.darkened(0.24 - k * 0.05))
+			shades.append(c.lerp(Color("#9c8fb4"), 0.32))
+			shades.append(c.lerp(Color("#b9a9cf"), 0.5))
+			shades.append(c.darkened(0.42))
+		else:
+			shades.append(c.darkened(0.15))
+			for k in 6:
+				shades.append(c.darkened(0.12 - k * 0.025))
+			shades.append(c.lightened(0.05))
+			shades.append(c.lightened(0.2))
+			shades.append(c.darkened(0.3))
+		for s in shades.size():
 			var sc: Color = shades[s]
-			var o := id * 16 + s * 4
+			var o := id * 64 + s * 4
 			pal[o] = sc.r8; pal[o + 1] = sc.g8; pal[o + 2] = sc.b8; pal[o + 3] = c.a8
 	MACH = mat_id.get("maschine", 0)
 
@@ -249,6 +287,26 @@ func line_units(type: String, length: int) -> int:
 	return int(ceil(float(length) / maxf(1.0, float(d.get("cost_cells", 1)))))
 
 
+func tool_cost_ids(key: String) -> Dictionary:
+	return _ids(tools.get(key, {}).get("cost", {}), 1)
+
+
+## Reichweite der Wurzelarme (Zellen) auf Mutterpotato-Stufe t
+func root_range(t: int) -> float:
+	var r := start_range
+	for i in mini(t, tiers.size()):
+		r = maxf(r, float(tiers[i].get("range", 0)))
+	return r
+
+
+## Schweben in Sekunden auf Stufe t (0 = noch nicht freigeschaltet)
+func hover_time(t: int) -> float:
+	var r := 0.0
+	for i in mini(t, tiers.size()):
+		r = maxf(r, float(tiers[i].get("hover", 0)))
+	return r
+
+
 func weapon_cost_ids(key: String) -> Dictionary:
 	return _ids(weapons.get(key, {}).get("cost", {}), 1)
 
@@ -275,11 +333,13 @@ func ids_text(c: Dictionary) -> String:
 func _setup_input() -> void:
 	_key("links", [KEY_A, KEY_LEFT])
 	_key("rechts", [KEY_D, KEY_RIGHT])
-	_key("springen", [KEY_W, KEY_SPACE, KEY_UP])
+	_key("springen", [KEY_SPACE])
+	_key("hoch", [KEY_W, KEY_UP])
 	_key("runter", [KEY_S, KEY_DOWN])
 	_key("drehen", [KEY_R])
 	_key("benutzen", [KEY_E])
 	_key("material", [KEY_Q])
+	_key("schuetten", [KEY_G])
 	_key("abreissen", [KEY_X])
 	_key("speichern", [KEY_F5])
 	_key("hilfe", [KEY_F1])

@@ -10,15 +10,16 @@ const MachinesScript := preload("res://scripts/machines.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const WorldGen := preload("res://scripts/worldgen.gd")
+const BuilderScript := preload("res://scripts/builder.gd")
 const MobsScript := preload("res://scripts/mobs.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
 const SAVE_EXT := ".potatry"
 const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
-const DIG_RANGE := 90.0         # Zellen
-const DIG_R := 4
-const DIG_MAX := 14
+const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
+const DIG_R := 10               # größter Radius einer Spitzhacke
+const OPEN_RANGE := 26.0
 const INV_CAP := 4000
 const AUTOSAVE_SEC := 120.0
 const MAX_HP := 100.0
@@ -27,6 +28,7 @@ const HOUSE_LIMIT := 7000       # größter Innenraum (Zellen), der noch als Hau
 var world: Node2D
 var machines: Node2D
 var mobs: Node2D
+var builder: Node
 var daylight: CanvasModulate
 var hud: CanvasLayer
 var cam: Camera2D
@@ -37,6 +39,8 @@ var is_host := true
 var initialized := false
 var seed_value := 0
 var spawn := Vector2i(512, 120)
+var map_version := WorldGen.MAP_VERSION
+var surf := PackedInt32Array()     # Oberfläche je Spalte (für Licht in der Tiefe)
 var save_name := ""
 
 # Host-Daten
@@ -48,6 +52,9 @@ var _progress_dirty := false
 var _machine_dirty := {}   # id -> true (Konfiguration/Neu)
 var hp := {}               # Spielername -> Lebenspunkte
 var weapons_owned := {}    # Spielername -> [Waffen-Keys]
+var picks := {}            # Spielername -> Spitzhacken-Key
+var _dig_at := {}          # peer_id -> ms
+var _hint_at := {}         # peer_id -> ms (Hinweis „zu hart“)
 var beds := {}             # Spielername -> Vector2i (Startpunkt am Bett)
 var _hurt_at := {}         # Spielername -> Zeitpunkt des letzten Treffers (s)
 var _attack_at := {}       # peer_id -> ms
@@ -57,15 +64,18 @@ var my_inv := {}
 var delivered := {}        # mat_id -> anzahl
 var tier := 0
 var unlocked := {}
-var tool := ""             # "" = Sauger, sonst Maschinen-Key
+var tool := ""             # "" = Spitzhacke, "*waffe", "*abriss", "*kopieren", "*einfuegen", sonst Maschinen-Key
 var build_dir := 1
 var build_angle := 45
 var spray_mat := -1
-var zoom := 2.0
+var zoom := 2.6
 var day_t := 0.04          # Tageszeit 0..1 (0 = 6 Uhr morgens)
 var nights := 0            # wie viele Nächte schon begonnen haben
 var my_weapons: Array = []
 var weapon := ""           # gewählte Waffe
+var my_pick := "holz"
+var _dig_cd := 0.0
+var _cave := 0.0           # 0 = oben, 1 = tief im Fels (Licht)
 var _line_start := Vector2i(-1, -1)
 var _lmb_release := false
 var _attack_cd := 0.0
@@ -94,6 +104,12 @@ func _ready() -> void:
 	mobs.world = world
 	mobs.game = self
 	add_child(mobs)
+	builder = BuilderScript.new()
+	builder.name = "Builder"
+	builder.game = self
+	builder.world = world
+	builder.machines = machines
+	add_child(builder)
 	daylight = CanvasModulate.new()
 	add_child(daylight)
 	players_node = Node2D.new()
@@ -101,13 +117,15 @@ func _ready() -> void:
 	add_child(players_node)
 	cam = Camera2D.new()
 	cam.zoom = Vector2(zoom, zoom)
+	cam.limit_left = 0
+	cam.limit_right = world.W * CELL
+	cam.limit_bottom = world.H * CELL
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 8.0
 	add_child(cam)
 	hud = HudScript.new()
 	hud.game = self
 	add_child(hud)
-	_build_background()
 	for dy in range(-DIG_R, DIG_R + 1):
 		for dx in range(-DIG_R, DIG_R + 1):
 			if dx * dx + dy * dy <= DIG_R * DIG_R:
@@ -137,7 +155,9 @@ func _ready() -> void:
 		_ensure_inv(my_name)
 		my_inv = inventories[my_name]
 		my_weapons = weapons_owned[my_name]
+		my_pick = picks[my_name]
 		_recompute_unlocks()
+		_build_background()
 		if "--night" in OS.get_cmdline_user_args():
 			day_t = float(Defs.day.night_from) - 0.0002
 		_spawn_local(1, my_name)
@@ -146,7 +166,12 @@ func _ready() -> void:
 			local.position = Vector2(beds[my_name]) * CELL
 			cam.position = local.position
 		initialized = true
-		hud.toast("Welt „%s“ · Seed %d" % [save_name, seed_value])
+		if ok:
+			hud.toast("Welt „%s“ · Seed %d" % [save_name, seed_value])
+			if _legacy:
+				hud.toast("Alte Karte: Höhlen und Truhen gibt es nur in einer neuen Welt. Du bekommst dafür die Eisenspitzhacke und Holz.", 10.0)
+		else:
+			hud.toast("Mana sickert in die Erde … du erwachst. Dir wachsen Wurzeln.\nRechtsklick: Wurzel an eine Wand schießen.\nIm Fels liegen bewachte Truhen mit Eisen.", 12.0)
 	else:
 		hud.toast("Lade Welt vom Host …", 30.0)
 		rpc_id(1, "req_hello", str(Net.session.get("name", "Knolle")), Defs.mod_signature)
@@ -163,32 +188,85 @@ func _new_world(s: int) -> void:
 	spawn = info.spawn
 	world.mark_all_dirty()
 	var z: Vector2i = info.ziel
+	map_version = WorldGen.MAP_VERSION
 	machines.create("mutterknolle", z.x, z.y, 1, 0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = s + 17
+	for c in info.chests:
+		_fill_chest(machines.create("truhe", c.x, c.y, 1, 0), int(c.tier), rng)
 	delivered = {}
 	tier = 0
 	day_t = float(Defs.day.start)
 	nights = 0
 
 
+## Inhalt und Wächter einer Truhe (data/progress.json → chests)
+func _fill_chest(m: Dictionary, t: int, rng: RandomNumberGenerator) -> void:
+	if Defs.chests.is_empty():
+		return
+	t = clampi(t, 0, Defs.chests.size() - 1)
+	var d: Dictionary = Defs.chests[t]
+	var guards: Array = []
+	for k in d.get("guards", {}):
+		for n in int(d.guards[k]):
+			guards.append(k)
+	m.cfg = {"tier": t, "open": false, "guards": guards}
+	var loot: Dictionary = d.get("loot", {})
+	for k in loot:
+		var id := Defs.mid(k)
+		if id > 0:
+			m.buf[id] = rng.randi_range(int(loot[k][0]), int(loot[k][1]))
+			m.n += m.buf[id]
+
+
+## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
 func _build_background() -> void:
-	# Himmel + dunkler Erdhintergrund (fest, weil die Karte fest ist)
-	var bw := WorldGen.W / 4
-	var bh := WorldGen.H / 4
-	var img := Image.create(bw, bh, false, Image.FORMAT_RGBA8)
+	RenderingServer.set_default_clear_color(Color("#54479c"))
+	surf.resize(WorldGen.W)
+	for x in WorldGen.W:
+		surf[x] = WorldGen.surface_at(x, map_version)
+	var bw := WorldGen.W / 2
+	var bh := WorldGen.H / 2
+	var rock: PackedByteArray = WorldGen.rock_texture(bw, bh)
+	var vein: PackedByteArray = WorldGen.noise_bytes(55, 0.016, bw, bh, func(n):
+		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+		n.fractal_octaves = 3)
+	var buf := PackedByteArray()
+	buf.resize(bw * bh * 3)
+	var sky: Array = []
+	for y in bh:
+		var f := clampf(y / 62.0, 0.0, 1.0)
+		sky.append(Color("#54479c").lerp(Color("#a9689f"), f * 2.0) if f < 0.5 else Color("#a9689f").lerp(Color("#f2ab8d"), f * 2.0 - 1.0))
 	for x in bw:
-		var s := WorldGen.surface_at(x * 4) / 4
+		var s := surf[x * 2] / 2
+		var far := 47.0 + 5.0 * sin(x * 0.021 + 1.0) + 2.0 * sin(x * 0.083) - 24.0 * exp(-pow((x - 305.0) / 34.0, 2.0)) - 15.0 * exp(-pow((x - 200.0) / 26.0, 2.0)) - 12.0 * exp(-pow((x - 375.0) / 22.0, 2.0)) + 1.6 * sin(floorf(x / 3.0) * 1.9)
 		for y in bh:
 			var c: Color
 			if y < s:
-				c = Color("#7fb6e6").lerp(Color("#cfe6f5"), float(y) / maxf(1.0, s))
+				c = sky[y]
+				if y > far:
+					c = Color("#6d5688").lerp(c, clampf(0.25 + (y - far) / 70.0, 0.0, 0.8))
 			else:
-				var d := clampf(float(y - s) / float(bh - s), 0.0, 1.0)
-				c = Color("#3a2a1e").lerp(Color("#15121a"), d)
-			img.set_pixel(x, y, c)
+				var i := y * bw + x
+				var deep := float(y) / bh
+				c = Color("#2f2839").lerp(Color("#191522"), deep)
+				var r := rock[i]
+				if r == 0:
+					c = c.darkened(0.4)
+				elif r == 7:
+					c = c.lightened(0.09)
+				else:
+					c = c.lightened(0.012 * r)
+				if vein[i] > 238 and y > s + 14:
+					c = c.lerp(Color("#1a7f8c"), clampf((vein[i] - 238) / 17.0, 0.0, 1.0) * 0.75)
+			var o := (y * bw + x) * 3
+			buf[o] = c.r8
+			buf[o + 1] = c.g8
+			buf[o + 2] = c.b8
 	var sp := Sprite2D.new()
-	sp.texture = ImageTexture.create_from_image(img)
+	sp.texture = ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf))
 	sp.centered = false
-	sp.scale = Vector2(4 * CELL, 4 * CELL)
+	sp.scale = Vector2(2 * CELL, 2 * CELL)
 	sp.z_index = -10
 	add_child(sp)
 	move_child(sp, 0)
@@ -260,7 +338,8 @@ func _physics_process(_dt: float) -> void:
 		machines.tick_bands_visual()
 		day_t = fmod(day_t + 1.0 / (60.0 * float(Defs.day.length_sec)), 1.0)
 		if _frame % NET_EVERY == 0 and local:
-			rpc_id(1, "rx_pstate", local.position, local.flags, local.aim, local.weapon)
+			rpc_id(1, "rx_pstate", local.position, local.flags, local.aim, local.weapon, local.root_points())
+	_dig_cd = maxf(0.0, _dig_cd - 1.0 / 60.0)
 	_attack_cd = maxf(0.0, _attack_cd - 1.0 / 60.0)
 	if _quit_after > 0 and "--test-actions" in OS.get_cmdline_user_args():
 		if _frame == 60:
@@ -290,6 +369,8 @@ func _smoke_step(us: int) -> void:
 	if _frame == 2:
 		Defs.start_inventory[Defs.mid("kohle")] = 999
 		my_inv[Defs.mid("stein")] = 3000
+		my_inv[Defs.mid("holz")] = 500
+		my_inv[Defs.mid("eisen")] = 100
 		my_inv[Defs.mid("kohle")] = 500
 		my_inv[Defs.mid("sand")] = 500
 		tier = 2
@@ -349,6 +430,8 @@ func _feature_step() -> void:
 			my_inv[S] = 3000
 			my_inv[Defs.mid("erde")] = 500
 			my_inv[Defs.mid("knolle")] = 50
+			my_inv[Defs.mid("holz")] = 1000
+			my_inv[Defs.mid("laub")] = 50
 			# Band 1 endet direkt an der Mutterknolle (rechte Kante x=447), Band 2 speist Band 1
 			req_build_line("band", 520, 100, 448, 100, -1)
 			# Einrasten: vom rechten Ende von Band 1 aus nach rechts ziehen (Maus 2 Zellen daneben, 3 Zellen tiefer)
@@ -360,9 +443,9 @@ func _feature_step() -> void:
 			req_build_line("band", sn.start.x, sn.start.y, sn.end.x, sn.end.y, sn.dir)
 			var bands: Array = machines.list.values().filter(func(m): return m.beh == "band")
 			_check("zwei Bänder als Linie gebaut", bands.size() == 2, bands.map(func(m): return [m.x, m.w, m.dir]))
-			_check("Bandkosten nach Länge (73+40 Zellen = 57 Stein)", int(my_inv[S]) == 3000 - 57, my_inv[S])
+			_check("Bandkosten nach Länge (73+40 Zellen = 29 Holz)", int(my_inv[Defs.mid("holz")]) == 1000 - 29, my_inv[Defs.mid("holz")])
 			req_build("trichter", 536, 94, 1, 0)
-			_check("Trichter sitzt direkt auf dem Band", machines.list.size() == 4)
+			_check("Trichter sitzt direkt auf dem Band", machines.list.values().filter(func(m): return m.beh != "truhe").size() == 4)
 			# Haus: Wände, Dach, Bett
 			req_build_line("wand", 465, 119, 465, 104, 1)
 			req_build_line("wand", 504, 119, 504, 104, 1)
@@ -431,7 +514,7 @@ func _feature_step() -> void:
 			req_sleep(_ft_bed)
 			_check("im Bett eingeschlafen", local.sleeping_bed == _ft_bed)
 		1303:
-			_check("Nacht übersprungen, Tomaten weg, Leben voll", not is_night() and mobs.list.is_empty() and local.hp >= MAX_HP, [day_t, mobs.list.size(), local.hp])
+			_check("Nacht übersprungen, Tomaten weg, Leben voll", not is_night() and mobs.list.filter(func(m): return not m.has("home")).is_empty() and local.hp >= MAX_HP, [day_t, mobs.list.size(), local.hp])
 			_check("aufgewacht", local.sleeping_bed == 0)
 			var h0 := float(hp[peer_names[1]])
 			damage_player(1, 500.0, 0.0)
@@ -460,6 +543,7 @@ func _process(dt: float) -> void:
 	world.render_dirty()
 	_update_daylight()
 	if local:
+		local.pick = my_pick
 		cam.position = local.position + Vector2(0, -10)
 	if is_host:
 		_autosave += dt
@@ -487,13 +571,25 @@ func _unhandled_input(ev: InputEvent) -> void:
 			var up := mb.button_index == MOUSE_BUTTON_WHEEL_UP
 			if mb.shift_pressed:
 				cycle_spray(-1 if up else 1)
-			elif tool != "" and Defs.machines[tool].behavior == "werfer" and mb.ctrl_pressed:
+			elif tool_beh() == "werfer" and mb.ctrl_pressed:
 				build_angle = posmod(build_angle + (5 if up else -5), 360)
 			else:
-				zoom = clampf(zoom * (1.15 if up else 1.0 / 1.15), 1.0, 5.0)
+				zoom = clampf(zoom * (1.15 if up else 1.0 / 1.15), 1.0, 6.0)
 				cam.zoom = Vector2(zoom, zoom)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var k := ev as InputEventKey
+		if k.ctrl_pressed or k.meta_pressed:
+			# nach Beschriftung, nicht nach Lage: Strg+Z stimmt so auch auf deutschen Tastaturen
+			match k.keycode:
+				KEY_Z:
+					_send("req_undo", [k.shift_pressed])
+				KEY_Y:
+					_send("req_undo", [true])
+				KEY_C:
+					set_tool("*kopieren")
+				KEY_V:
+					set_tool("*einfuegen")
+			return
 		if k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
 			var list := build_list()
 			var n := k.physical_keycode - KEY_1 + (9 if k.shift_pressed else 0)
@@ -509,7 +605,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.is_action("essen"):
 			_send("req_eat", [])
 		elif ev.is_action("drehen"):
-			if tool != "" and Defs.machines[tool].behavior == "werfer":
+			if tool == "*einfuegen":
+				builder.mirror()
+			elif tool_beh() == "werfer":
 				build_angle = posmod(build_angle + (-45 if k.shift_pressed else 45), 360)
 			else:
 				build_dir = -build_dir
@@ -519,23 +617,61 @@ func _unhandled_input(ev: InputEvent) -> void:
 			var m: Dictionary = machines.at_cell(_mouse_cell().x, _mouse_cell().y)
 			if not m.is_empty() and m.beh == "bett":
 				_send("req_sleep", [m.id])
+			elif not m.is_empty() and m.beh == "truhe":
+				_send("req_open", [m.id])
 			elif not m.is_empty() and m.beh not in ["tuer"]:
 				hud.open_config(m.id)
 		elif ev.is_action("abreissen"):
-			var m: Dictionary = machines.at_cell(_mouse_cell().x, _mouse_cell().y)
-			if not m.is_empty():
-				_send("req_remove", [m.id])
+			set_tool("" if tool == "*abriss" else "*abriss")
 		elif ev.is_action("speichern") and is_host:
 			save_game()
 
 
 func set_tool(t: String) -> void:
-	if t != "" and t != "*waffe" and not unlocked.has(t):
+	if t == "*einfuegen" and builder.clip.is_empty():
+		hud.toast("Noch nichts kopiert. Strg+C, dann einen Rahmen um die Anlage ziehen.")
+		return
+	if t != "" and not t.begins_with("*") and not unlocked.has(t):
 		hud.toast("%s ist noch nicht freigeschaltet." % Defs.machines[t].name)
 		return
 	tool = t
 	_line_start = Vector2i(-1, -1)
 	machines.ghost = {}
+	builder.reset()
+
+
+## Verhalten der gewählten Maschine, "" wenn gerade nichts gebaut wird
+func tool_beh() -> String:
+	return str(Defs.machines.get(tool, {}).get("behavior", ""))
+
+
+## Wo trifft die Spitzhacke? Erstes Gelände auf dem Weg von der Hand zur Maus.
+## Ergebnis {x, y, hard: Material-ID, die zu hart ist, oder 0}
+func dig_target(to: Vector2) -> Dictionary:
+	var t: Dictionary = Defs.tools.get(my_pick, {})
+	var o: Vector2 = local.hand_pos() / CELL
+	var v := to / CELL - o
+	var l := minf(v.length(), float(t.get("reach", 30)))
+	var d := v.normalized()
+	var r := float(t.get("radius", 4))
+	var s := 0.0
+	var p := o
+	while s <= l:
+		p = o + d * s
+		s += 0.5
+		var x := int(floor(p.x))
+		var y := int(floor(p.y))
+		if not world.inside(x, y):
+			continue
+		var c: int = world.cells[y * world.W + x]
+		if c == 0 or c == Defs.MACH or world.is_liquid(x, y):
+			continue
+		if c >= world.FIXED and Defs.passable[c & 127] == 1 and s < l - r:
+			continue        # Bäume und Wurzeln davor nur, wenn man auf sie zeigt
+		var m := c & 127
+		var hard: bool = Defs.hardness[m] == 0 or c >= world.FIXED and Defs.level[m] > int(t.get("level", 0))
+		return {"x": x, "y": y, "hard": m if hard else 0}
+	return {"x": int(floor(p.x)), "y": int(floor(p.y)), "hard": 0}
 
 
 ## F: Waffe ziehen, nochmal F: nächste Waffe
@@ -588,8 +724,27 @@ func _handle_tools() -> void:
 	var hover: Dictionary = machines.at_cell(mc.x, mc.y)
 	machines.hover_id = hover.get("id", 0)
 	var in_range := local.position.distance_to(mp) <= DIG_RANGE * CELL
+	machines.dig_mark = {}
 	if hud.blocks_mouse():
 		machines.ghost = {}
+		return
+	# Wurzelarme gehen mit jedem Werkzeug
+	if _rmb_edge:
+		var msg: String = local.shoot_root(mp)
+		if msg != "":
+			hud.toast(msg, 2.0)
+	if Input.is_action_pressed("schuetten") and not get_viewport().gui_get_focus_owner() is LineEdit:
+		if spray_mat < 0 or int(my_inv.get(spray_mat, 0)) <= 0:
+			cycle_spray(1)
+		if spray_mat >= 0:
+			local.flags |= 2
+			local.spray_color = Defs.colors[spray_mat]
+			if _frame % 2 == 0:
+				_send("req_spray", [local.hand_pos(), mp, spray_mat])
+	if tool in ["*abriss", "*kopieren", "*einfuegen"]:
+		if tool != "*einfuegen":
+			machines.ghost = {}
+		builder.handle(tool, mc, _lmb_edge, _lmb, _lmb_release)
 		return
 	if tool == "":
 		machines.ghost = {}
@@ -597,15 +752,14 @@ func _handle_tools() -> void:
 			spray_mat = -1
 		if spray_mat < 0:
 			cycle_spray(1)
-		if _lmb and in_range:
+		var t: Dictionary = Defs.tools.get(my_pick, {})
+		var dt := dig_target(mp)
+		machines.dig_mark = {"x": dt.x, "y": dt.y, "r": int(t.get("radius", 4)), "ok": dt.hard == 0}
+		if _lmb and not (local.flags & 2):
 			local.flags |= 1
-			if _frame % 2 == 0:
-				_send("req_dig", [mc.x, mc.y])
-		elif _rmb and spray_mat >= 0:
-			local.flags |= 2
-			local.spray_color = Defs.colors[spray_mat]
-			if _frame % 2 == 0:
-				_send("req_spray", [local.hand_pos(), mp, spray_mat])
+			if _dig_cd <= 0.0:
+				_dig_cd = float(t.get("cooldown", 0.25))
+				_send("req_dig", [dt.x, dt.y])
 		return
 	if tool == "*waffe":
 		machines.ghost = {}
@@ -618,7 +772,7 @@ func _handle_tools() -> void:
 	# Baumodus
 	var d: Dictionary = Defs.machines[tool]
 	if str(d.get("line", "")) != "":
-		_handle_line(d, mc, hover)
+		_handle_line(d, mc)
 		return
 	var gx := mc.x - int(d.w) / 2
 	var gy := mc.y - int(d.h) / 2
@@ -626,12 +780,10 @@ func _handle_tools() -> void:
 	machines.ghost = {"type": tool, "x": gx, "y": gy, "dir": build_dir, "angle": build_angle, "ok": ok}
 	if _lmb_edge and ok:
 		_send("req_build", [tool, gx, gy, build_dir, build_angle])
-	elif _rmb_edge and not hover.is_empty():
-		_send("req_remove", [hover.id])
 
 
 ## Linien bauen: Taste drücken = Anfang, ziehen, loslassen = bauen
-func _handle_line(d: Dictionary, mc: Vector2i, hover: Dictionary) -> void:
+func _handle_line(d: Dictionary, mc: Vector2i) -> void:
 	var band := str(d.behavior) == "band"
 	if _lmb_edge:
 		_line_start = mc
@@ -650,6 +802,9 @@ func _handle_line(d: Dictionary, mc: Vector2i, hover: Dictionary) -> void:
 		elif end.x != start.x:
 			# frei gezogen: läuft in Zugrichtung, R kehrt um
 			dir = (1 if end.x > start.x else -1) * build_dir
+	if str(d.behavior) == "aufzug":
+		start = machines.lift_ground(start, int(d.w))
+		end = Vector2i(start.x, mini(end.y, start.y) if dragging else start.y)
 	var plan: Dictionary = machines.line_plan(tool, start.x, start.y, end.x, end.y, dir)
 	var cost := Defs.cost_ids(tool, plan.len)
 	var near := local.position.distance_to(Vector2(start) * CELL) <= (DIG_RANGE + 30) * CELL
@@ -668,8 +823,6 @@ func _handle_line(d: Dictionary, mc: Vector2i, hover: Dictionary) -> void:
 		elif why != "":
 			hud.toast("%s: %s" % [d.name, why], 2.0)
 		_line_start = Vector2i(-1, -1)
-	elif _rmb_edge and not hover.is_empty():
-		_send("req_remove", [hover.id])
 
 
 func _can_afford(inv: Dictionary, type: String) -> bool:
@@ -710,6 +863,8 @@ func _ensure_inv(pname: String) -> void:
 		inventories[pname] = Defs.start_inventory.duplicate()
 	if not weapons_owned.has(pname):
 		weapons_owned[pname] = Defs.start_weapons.duplicate()
+	if not picks.has(pname) or not Defs.tools.has(picks[pname]):
+		picks[pname] = Defs.tool_order[0]
 	if not hp.has(pname):
 		hp[pname] = MAX_HP
 
@@ -756,6 +911,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"inv": inventories[pname], "you": pname,
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
+		"pick": picks[pname], "map": map_version,
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -771,20 +927,176 @@ func req_dig(cx: int, cy: int) -> void:
 	if inv == null:
 		return
 	var p: Node2D = players.get(pid)
-	if p and p.position.distance_to(Vector2(cx, cy) * CELL) > (DIG_RANGE + 12) * CELL:
+	var t: Dictionary = Defs.tools.get(picks.get(peer_names[pid], ""), {})
+	if p == null or t.is_empty() or p.sleeping_bed != 0:
 		return
+	var now := Time.get_ticks_msec()
+	if now - int(_dig_at.get(pid, -10000)) < int(float(t.get("cooldown", 0.25)) * 700.0):
+		return
+	if p.position.distance_to(Vector2(cx, cy) * CELL) > (float(t.get("reach", 30)) + 14.0) * CELL:
+		return
+	_dig_at[pid] = now
+	var r := mini(int(t.get("radius", 4)), DIG_R)
+	var lvl := int(t.get("level", 0))
+	var power := float(t.get("power", 1))
+	var scoop: bool = world.is_liquid(cx, cy)
 	var total := _inv_total(inv)
 	var got := 0
+	var last := 0
+	var hard := 0
+	var felled := false
 	for o in _dig_offsets:
-		if got >= DIG_MAX or total >= INV_CAP:
+		if o.length_squared() > r * r:
 			break
-		var m: int = world.take(cx + o.x, cy + o.y)
+		if total >= INV_CAP:
+			_hint(pid, "Dein Inventar ist voll.")
+			break
+		var x: int = cx + o.x
+		var y: int = cy + o.y
+		if not scoop and world.is_liquid(x, y):
+			continue
+		var m: int = world.take(x, y, lvl, power)
 		if m > 0:
 			inv[m] = int(inv.get(m, 0)) + 1
 			got += 1
 			total += 1
+			last = m
+			felled = felled or Defs.passable[m] == 1
+		elif m == -2:
+			hard = world.get_mat(x, y)
+	if felled:
+		world.fell(cx, cy, r)
 	if got > 0:
 		_mark_inv(pid)
+		mobs._event(["brocken", cx, cy, last])
+	elif hard > 0:
+		mobs._event(["klirr", cx, cy])
+		var need := ""
+		for k in Defs.tool_order:
+			if int(Defs.tools[k].get("level", 0)) >= Defs.level[hard]:
+				need = str(Defs.tools[k].name)
+				break
+		if Defs.hardness[hard] == 0 or need == "":
+			_hint(pid, "%s lässt sich nicht abbauen." % Defs.mat_name(hard))
+		else:
+			_hint(pid, "%s ist zu hart. Du brauchst: %s (Werkbank, C)" % [Defs.mat_name(hard), need])
+
+
+## Hinweis an einen Spieler, höchstens alle drei Sekunden
+func _hint(pid: int, msg: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - int(_hint_at.get(pid, -10000)) > 3000:
+		_hint_at[pid] = now
+		_toast_to(pid, msg)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_craft_tool(key: String) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null or not Defs.tools.has(key):
+		return
+	var pname: String = peer_names[pid]
+	if int(Defs.tools[key].level) <= int(Defs.tools[picks[pname]].level):
+		return
+	var cost := Defs.tool_cost_ids(key)
+	if not _has(inv, cost):
+		_toast_to(pid, "Zu wenig Material für %s." % Defs.tools[key].name)
+		return
+	_pay(inv, cost)
+	picks[pname] = key
+	_mark_inv(pid)
+	_send_weapons(pid)
+	_broadcast_toast("%s hat jetzt die %s!" % [pname, Defs.tools[key].name])
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_open(id: int) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	var m: Dictionary = machines.list.get(id, {})
+	if inv == null or p == null or m.is_empty() or m.beh != "truhe":
+		return
+	if m.cfg.get("open", false):
+		_toast_to(pid, "Die Truhe ist leer.")
+		return
+	var c := Vector2(m.x + m.w * 0.5, m.y + m.h)
+	if p.position.distance_to(c * CELL) > OPEN_RANGE * CELL:
+		_toast_to(pid, "Geh näher an die Truhe.")
+		return
+	var left: int = m.cfg.get("guards", []).size()
+	if left > 0:
+		_toast_to(pid, "Die Truhe wird noch bewacht (%d)." % left)
+		return
+	for k in m.buf:
+		inv[k] = int(inv.get(k, 0)) + int(m.buf[k])
+	var text := Defs.ids_text(m.buf)
+	m.buf = {}
+	m.n = 0
+	m.cfg.open = true
+	_machine_dirty[id] = true
+	_mark_inv(pid)
+	mobs._event(["mana", c.x, c.y - 4.0])
+	_broadcast_toast("%s öffnet eine Truhe: %s" % [peer_names[pid], text])
+
+
+## Ein Wächter der Truhe c ist besiegt
+func guard_down(c: Dictionary) -> void:
+	_machine_dirty[c.id] = true
+	if c.cfg.guards.is_empty():
+		mobs._event(["mana", c.x + c.w * 0.5, c.y])
+		_broadcast_toast("Die Wächter sind besiegt – E öffnet die Truhe.")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_demolish(rect: Rect2i, filter: String) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	if inv == null or p == null or rect.size.x > builder.MAX_W or rect.size.y > builder.MAX_H:
+		return
+	if builder.demolish(peer_names[pid], inv, rect, filter) > 0:
+		_mark_inv(pid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_paste(items: Array, walls: PackedInt32Array) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null:
+		return
+	_toast_to(pid, builder.paste(peer_names[pid], inv, items, walls))
+	_mark_inv(pid)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_undo(redo: bool) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null:
+		return
+	_toast_to(pid, builder.step_back(peer_names[pid], inv, redo))
+	_mark_inv(pid)
+
+
+## Maschine ist weg: Mitspielern Bescheid geben
+func machine_removed(id: int) -> void:
+	_machine_dirty.erase(id)
+	for peer in ready_peers:
+		rpc_id(peer, "rx_machine_del", id)
+	if hud.config_id == id:
+		hud.close_config()
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -828,38 +1140,8 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int) -> void:
 			inv.erase(id)
 	var m: Dictionary = machines.create(type, x, y, dir, angle)
 	_machine_dirty[m.id] = true
+	builder.record(peer_names[pid], {"add": [builder.copy_of(m.id)]})
 	_mark_inv(pid)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func req_remove(id: int) -> void:
-	if not is_host:
-		return
-	var pid := _sid()
-	var inv = _inv_for(pid)
-	var m: Dictionary = machines.list.get(id, {})
-	if inv == null or m.is_empty() or m.beh == "ziel":
-		return
-	var c := Defs.cost_ids(m.type, m.w if str(Defs.machines[m.type].get("line", "")) != "" else 0)
-	for k in c:
-		inv[k] = int(inv.get(k, 0)) + c[k]
-	if m.beh == "band":
-		for k in m.im:
-			inv[k] = int(inv.get(k, 0)) + 1
-	if m.beh == "bett":
-		for ppid in players:
-			if players[ppid].sleeping_bed == id:
-				_set_sleep(ppid, 0)
-	for k in m.buf:
-		inv[k] = int(inv.get(k, 0)) + int(m.buf[k])
-	for k in m.out:
-		inv[k] = int(inv.get(k, 0)) + int(m.out[k])
-	machines.remove(id)
-	_mark_inv(pid)
-	for peer in ready_peers:
-		rpc_id(peer, "rx_machine_del", id)
-	if hud.config_id == id:
-		hud.close_config()
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -878,21 +1160,27 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) 
 		return
 	if str(d.behavior) == "band":
 		y1 = y0
+	elif str(d.behavior) == "aufzug":
+		x1 = x0
 	var plan: Dictionary = machines.line_plan(type, x0, y0, x1, y1, dir)
 	if not plan.ok:
 		return
 	var cost := Defs.cost_ids(type, plan.len)
 	if not _has(inv, cost):
 		return
-	if str(d.behavior) == "band":
-		if not machines.can_place(type, plan.x, plan.y, plan.w):
+	if str(d.behavior) in ["band", "aufzug"]:
+		if not machines.can_place(type, plan.x, plan.y, plan.w, plan.h):
 			return
-		var m: Dictionary = machines.create(type, plan.x, plan.y, plan.dir, 0, plan.w)
+		var m: Dictionary = machines.create(type, plan.x, plan.y, plan.dir, 0, plan.w, plan.h)
 		_machine_dirty[m.id] = true
+		builder.record(peer_names[pid], {"add": [builder.copy_of(m.id)]})
 	else:
-		var mat := Defs.mid(str(d.get("material", "stein")))
+		var mat := Defs.mid(str(d.get("material", "mauer")))
+		var idx := PackedInt32Array()
 		for c in plan.cells:
 			world.set_cell(c.x, c.y, mat)
+			idx.append(c.y * world.W + c.x)
+		builder.record(peer_names[pid], {"addw": idx})
 	_pay(inv, cost)
 	_mark_inv(pid)
 
@@ -1038,8 +1326,9 @@ func _send_weapons(pid: int) -> void:
 	var list: Array = weapons_owned.get(peer_names.get(pid, ""), [])
 	if pid == 1:
 		my_weapons = list
+		my_pick = picks[peer_names[1]]
 	elif ready_peers.has(pid):
-		rpc_id(pid, "rx_weapons", list)
+		rpc_id(pid, "rx_weapons", list, picks[peer_names[pid]])
 
 
 func _toast_to(pid: int, msg: String) -> void:
@@ -1063,7 +1352,7 @@ func _send_marker(pid: int, pos: Vector2i, text: String) -> void:
 func house_check(bed: Dictionary) -> Dictionary:
 	var W: int = world.W
 	var start := Vector2i(bed.x + bed.w / 2, bed.y - 1)
-	if world.is_solid(start.x, start.y):
+	if world.is_wall(start.x, start.y):
 		return {"ok": false, "why": "über dem Bett ist kein Platz.", "leak": start}
 	var dist := {}            # Zelle -> Abstand zum Bett
 	var parent := {}
@@ -1083,7 +1372,7 @@ func house_check(bed: Dictionary) -> Dictionary:
 		for dlt in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n: Vector2i = c + dlt
 			var ni: int = n.y * W + n.x
-			if dist.has(ni) or world.is_solid(n.x, n.y):
+			if dist.has(ni) or world.is_wall(n.x, n.y):
 				continue
 			dist[ni] = cd + 1
 			parent[ni] = c.y * W + c.x
@@ -1165,6 +1454,11 @@ func _tick_health() -> void:
 	if _frame % 30 != 0:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
+	var lava := Defs.mid("lava")
+	for pid in players.keys():
+		var pc: Vector2 = players[pid].position / CELL
+		if world.get_mat(int(pc.x), int(pc.y) - 1) == lava or world.get_mat(int(pc.x), int(pc.y) - 4) == lava:
+			damage_player(pid, 14.0, pc.x)
 	for pid in players:
 		var pname: String = peer_names.get(pid, "")
 		if pname == "" or float(hp.get(pname, MAX_HP)) >= MAX_HP:
@@ -1227,7 +1521,7 @@ func _die(pid: int) -> void:
 		p.position = pos
 		p.target = pos
 		rpc_id(pid, "rx_respawn", pos)
-	_broadcast_toast("%s wurde von Tomaten zermatscht! (¼ des Inventars liegt dort)" % pname)
+	_broadcast_toast("%s wurde zermatscht! (¼ des Inventars liegt dort)" % pname)
 
 
 func _update_daylight() -> void:
@@ -1243,7 +1537,13 @@ func _update_daylight() -> void:
 	dark = clampf(dark, 0.0, 1.0)
 	var dusk := Color(1.0, 0.72, 0.58)
 	var night := Color(0.2, 0.23, 0.4)
-	daylight.color = Color.WHITE.lerp(dusk, dark * 2.0) if dark < 0.5 else dusk.lerp(night, (dark - 0.5) * 2.0)
+	var sky := Color.WHITE.lerp(dusk, dark * 2.0) if dark < 0.5 else dusk.lerp(night, (dark - 0.5) * 2.0)
+	# unter der Oberfläche wird es dunkel, das eigene Mana leuchtet
+	if local and not surf.is_empty():
+		var x := clampi(int(local.position.x / CELL), 0, surf.size() - 1)
+		_cave = move_toward(_cave, clampf((local.position.y / CELL - surf[x] - 14.0) / 45.0, 0.0, 1.0), 0.02)
+	daylight.color = sky.lerp(Color(0.4, 0.37, 0.54), _cave)
+	dark = maxf(dark, _cave * 0.85)
 	for p in players.values():
 		p.light.energy = clampf(dark * 1.3 - 0.2, 0.0, 1.0)
 		p.light.enabled = p.light.energy > 0.01
@@ -1276,9 +1576,16 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 			m.im = im
 			m.bd = true
 		m.dir = nd
+	apply_cfg(m, cfg)
+	_machine_dirty[id] = true
+	machines.queue_redraw()
+
+
+## Einstellungen übernehmen und auf erlaubte Werte begrenzen
+func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 	for k in CFG_KEYS.get(m.beh, []):
 		if cfg.has(k):
-			m.cfg[k] = cfg[k]
+			m.cfg[k] = cfg[k].duplicate(true) if cfg[k] is Array else cfg[k]
 	if m.beh == "werfer":
 		m.cfg.angle = posmod(int(m.cfg.angle), 360)
 		m.cfg.power = clampi(int(m.cfg.power), 1, 24)
@@ -1292,8 +1599,6 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 			m.cfg.outs = [["", 1], ["", 1], ["", 1]]
 		for o in m.cfg.outs:
 			o[1] = clampi(int(o[1]), 0, 9)
-	_machine_dirty[id] = true
-	machines.queue_redraw()
 
 
 ## Lieferung an die Mutterknolle (Host)
@@ -1341,7 +1646,7 @@ func _net_sync() -> void:
 	var ps := {}
 	for pid in players:
 		var p: Node2D = players[pid]
-		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon]
+		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon, p.root_points(), picks.get(p.pname, "holz")]
 	var mset: Array = []
 	for id in _machine_dirty:
 		if machines.list.has(id):
@@ -1411,6 +1716,9 @@ func rx_init(data: Dictionary) -> void:
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
 	my_weapons = data.get("weapons", [])
+	my_pick = data.get("pick", "holz")
+	map_version = int(data.get("map", WorldGen.MAP_VERSION))
+	_build_background()
 	_recompute_unlocks()
 	var names: Dictionary = data.names
 	for pid in names:
@@ -1456,13 +1764,15 @@ func rx_players(ps: Dictionary) -> void:
 		p.spray_color = s[4]
 		p.set_hp(float(s[5]))
 		p.weapon = s[6]
+		p.set_root_points(s[7])
+		p.pick = s[8]
 	for pid in players.keys():
 		if pid != me and not ps.has(pid):
 			_remove_player(pid)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String) -> void:
+func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String, roots: PackedVector2Array) -> void:
 	if not is_host:
 		return
 	var p: Node2D = players.get(_sid())
@@ -1472,6 +1782,8 @@ func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String) -> void:
 		p.flags = flags
 		p.aim = aim
 		p.weapon = wpn
+		p.set_root_points(roots.slice(0, 3))
+		p.pick = picks.get(p.pname, "holz")
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -1491,8 +1803,9 @@ func rx_time(t: float, n: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func rx_weapons(list: Array) -> void:
+func rx_weapons(list: Array, pick: String) -> void:
 	my_weapons = list
+	my_pick = pick
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1500,6 +1813,7 @@ func rx_respawn(pos: Vector2) -> void:
 	if local:
 		local.position = pos
 		local.vel = Vector2.ZERO
+		local.release_roots()
 		local.sleeping_bed = 0
 		cam.position = pos
 		cam.reset_smoothing()
@@ -1604,7 +1918,7 @@ func save_game(quiet: bool = false) -> void:
 	for n in inventories:
 		invs[n] = _ids_to_keys(inventories[n])
 	var data := {
-		"format": 1, "version": Defs.VERSION, "seed": seed_value, "spawn": spawn,
+		"format": 2, "map": map_version, "picks": picks, "version": Defs.VERSION, "seed": seed_value, "spawn": spawn,
 		"mats": keys, "size": world.cells.size(),
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD),
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
@@ -1679,8 +1993,19 @@ func load_game(n: String) -> bool:
 		weapons_owned[k] = Array(wo[k]).filter(func(w): return Defs.weapons.has(w))
 	hp = data.get("hp", {}).duplicate()
 	beds = data.get("beds", {}).duplicate()
+	map_version = int(data.get("map", 1))
+	picks = data.get("picks", {}).duplicate()
+	_legacy = int(data.get("format", 1)) < 2
+	if _legacy:
+		# Karte bis 0.3: keine Bäume, Truhen oder Eisenerz – Starthilfe, damit es weitergeht
+		for k in inventories:
+			picks[k] = "eisen"
+			inventories[k][Defs.mid("holz")] = int(inventories[k].get(Defs.mid("holz"), 0)) + 1500
 	world.mark_all_dirty()
 	return true
+
+
+var _legacy := false
 
 
 func quit_to_menu() -> void:

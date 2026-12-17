@@ -1,16 +1,26 @@
 {
-	"_info": "Maschinen. behavior: band | trichter | verteiler | werfer | prozessor | bohrer | ziel | wand | tuer | bett. Größe w/h in Zellen. cost in Material-Keys. line: \"h\" = als waagrechte Linie ziehen, \"hv\" = waagrecht oder senkrecht; cost gilt dann je cost_cells Zellen Länge.",
+	"_info": "Maschinen. behavior: band | aufzug | sieb | trichter | verteiler | werfer | prozessor | bohrer | ziel | wand | tuer | bett | truhe. Größe w/h in Zellen. cost in Material-Keys. line: \"h\" = als waagrechte Linie ziehen, \"v\" = senkrecht, \"hv\" = beides; cost gilt dann je cost_cells Zellen Länge. sieve (nur sieb) = je Material die Funde, die unten herausfallen, mit Wahrscheinlichkeit; side = was seitlich abrutscht.",
 	"machines": {
-		"band":      {"name": "Förderband", "behavior": "band",      "w": 12, "h": 2,  "line": "h", "cost": {"stein": 1}, "cost_cells": 2, "max_len": 240, "speed": 0.5, "desc": "Trägt alles, was draufliegt, bis ans Ende und gibt es dort an die nächste Maschine oder das nächste Band weiter. Klicken und ziehen = ganze Linie. R dreht."},
-		"wand":      {"name": "Mauer",      "behavior": "wand",      "w": 2,  "h": 2,  "line": "hv", "cost": {"stein": 1}, "cost_cells": 2, "max_len": 120, "material": "mauer", "desc": "Feste Mauer, 2 Zellen dick. Klicken und ziehen = gerade Linie (waagrecht oder senkrecht). Absaugen gibt Mauer zurück."},
-		"tuer":      {"name": "Tür",        "behavior": "tuer",      "w": 2,  "h": 9,  "cost": {"stein": 8, "erde": 4},       "desc": "Spieler gehen durch, Tomaten und Sand nicht. Zählt beim Haus als Wand."},
-		"bett":      {"name": "Bett",       "behavior": "bett",      "w": 10, "h": 3,  "cost": {"erde": 15, "stein": 10, "knolle": 5}, "desc": "Muss in einem geschlossenen Raum stehen (Haus). E = schlafen: Wenn alle schlafen, ist die Nacht vorbei. Setzt deinen Startpunkt."},
-		"trichter":  {"name": "Trichter",   "behavior": "trichter",  "w": 8,  "h": 6,  "cost": {"stein": 20},                "buffer": 200, "desc": "Sammelt von oben, gibt unten langsam wieder ab – auch direkt auf ein Band darunter. Optional mit Filter."},
-		"verteiler": {"name": "Verteiler",  "behavior": "verteiler", "w": 8,  "h": 8,  "cost": {"stein": 25, "erde": 10},    "buffer": 120, "desc": "3 Ausgänge (links/unten/rechts) mit Filter, Gewichtung und Modus Reihum oder Überlauf."},
-		"werfer":    {"name": "Werfer",     "behavior": "werfer",    "w": 6,  "h": 6,  "cost": {"stein": 30, "kohle": 5},    "buffer": 100, "desc": "Schießt Material frei im Winkel (0–359°) mit einstellbarer Kraft. Flugbahn wird angezeigt."},
-		"ofen":      {"name": "Schmelzofen","behavior": "prozessor", "w": 10, "h": 10, "cost": {"stein": 60, "kohle": 10},   "fuel": "kohle", "fuel_ops": 6, "desc": "Braucht Kohle. Sand→Glas, Kupfererz→Kupfer, Wildknolle→Ofenkartoffel."},
-		"bohrer":    {"name": "Bohrer",     "behavior": "bohrer",    "w": 8,  "h": 6,  "cost": {"stein": 40, "kohle": 10},   "buffer": 60, "depth": 96, "desc": "Bohrt automatisch nach unten und gibt seitlich aus. R wechselt die Seite."},
-		"stampfer":  {"name": "Knollenstampfer", "behavior": "prozessor", "w": 10, "h": 8, "cost": {"stein": 40, "kupfer": 15, "glas": 10}, "desc": "2 Wildknollen + 1 Wasser → Stärke. Stein → Sand. 2 Tomaten → Ketchup."},
-		"mutterknolle": {"name": "Mutterknolle", "behavior": "ziel", "w": 28, "h": 22, "cost": {}, "buildable": false, "desc": "Will gefüttert werden. Alles, was hineinfällt, zählt für die nächste Stufe."}
+		"band":      {"name": "Förderband", "behavior": "band",      "w": 12, "h": 2,  "line": "h", "cost": {"holz": 1}, "cost_cells": 4, "max_len": 240, "speed": 0.5, "desc": "Trägt alles, was draufliegt, bis ans Ende und gibt es dort an die nächste Maschine oder das nächste Band weiter. Klicken und ziehen = ganze Linie. R dreht."},
+		"aufzug":    {"name": "Aufzug",     "behavior": "aufzug",    "w": 3,  "h": 12, "line": "v", "cost": {"holz": 1}, "cost_cells": 2, "max_len": 240, "speed": 0.5, "desc": "Bringt Material nach oben. Klicken und nach oben ziehen. Nimmt an, was seitlich ankommt, schaufelt loses Material am Fuß selbst auf und gibt oben zur Seite ab. R wechselt die Seite."},
+		"sieb":      {"name": "Rüttelsieb", "behavior": "sieb",      "w": 12, "h": 5,  "cost": {"holz": 20}, "buffer": 160, "interval": 2,
+			"sieve": {
+				"erde":  {"knolle": 0.28, "stein": 0.06, "kohle": 0.04},
+				"sand":  {"kupfererz": 0.04, "golderz": 0.01},
+				"stein": {"kohle": 0.06, "eisenerz": 0.06, "kupfererz": 0.05}
+			},
+			"side": {"erde": {"sand": 0.25}, "stein": {"sand": 0.5}},
+			"desc": "Rüttelt Erde durch: Kartoffeln, Steinchen und Kohle fallen unten heraus, Sand rutscht zur Seite (R wechselt sie). Sand und Stein lassen sich auch sieben. Alles andere fällt einfach durch."},
+		"trichter":  {"name": "Trichter",   "behavior": "trichter",  "w": 8,  "h": 6,  "cost": {"holz": 12},                "buffer": 200, "desc": "Sammelt von oben, gibt unten langsam wieder ab – auch direkt auf ein Band darunter. Optional mit Filter."},
+		"verteiler": {"name": "Verteiler",  "behavior": "verteiler", "w": 8,  "h": 8,  "cost": {"holz": 15, "erde": 10},    "buffer": 120, "desc": "3 Ausgänge (links/unten/rechts) mit Filter, Gewichtung und Modus Reihum oder Überlauf."},
+		"werfer":    {"name": "Werfer",     "behavior": "werfer",    "w": 6,  "h": 6,  "cost": {"holz": 25},                "buffer": 100, "desc": "Schießt Material frei im Winkel (0–359°) mit einstellbarer Kraft. Flugbahn wird angezeigt."},
+		"wand":      {"name": "Mauer",      "behavior": "wand",      "w": 2,  "h": 2,  "line": "hv", "cost": {"erde": 1}, "cost_cells": 1, "max_len": 120, "material": "mauer", "desc": "Feste Lehmmauer, 2 Zellen dick. Klicken und ziehen = gerade Linie (waagrecht oder senkrecht)."},
+		"tuer":      {"name": "Tür",        "behavior": "tuer",      "w": 2,  "h": 9,  "cost": {"holz": 8},                 "desc": "Spieler gehen durch, Gegner und Sand nicht. Zählt beim Haus als Wand."},
+		"bett":      {"name": "Bett",       "behavior": "bett",      "w": 10, "h": 3,  "cost": {"holz": 12, "laub": 10},    "desc": "Muss in einem geschlossenen Raum stehen (Haus). E = schlafen: Wenn alle schlafen, ist die Nacht vorbei. Setzt deinen Startpunkt."},
+		"ofen":      {"name": "Schmelzofen","behavior": "prozessor", "w": 10, "h": 10, "cost": {"erde": 40, "stein": 20},   "fuel": "kohle", "fuel_ops": 6, "desc": "Braucht Kohle. Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle."},
+		"bohrer":    {"name": "Bohrer",     "behavior": "bohrer",    "w": 8,  "h": 6,  "cost": {"holz": 20, "eisen": 6},    "buffer": 60, "depth": 96, "level": 1, "desc": "Bohrt automatisch nach unten und gibt seitlich aus. R wechselt die Seite. Basalt schafft er nicht."},
+		"stampfer":  {"name": "Knollenstampfer", "behavior": "prozessor", "w": 10, "h": 8, "cost": {"holz": 20, "eisen": 8, "kupfer": 10}, "desc": "2 Wildknollen + 1 Wasser → Stärke. Stein → Sand. Kraut → Erde. 2 Tomaten → Ketchup."},
+		"truhe":     {"name": "Truhe",      "behavior": "truhe",     "w": 8,  "h": 6,  "cost": {}, "buildable": false, "desc": "Wird bewacht. Erst die Wächter besiegen, dann mit E öffnen."},
+		"mutterknolle": {"name": "Mutterpotato", "behavior": "ziel", "w": 28, "h": 22, "cost": {}, "buildable": false, "desc": "Will gefüttert werden. Alles, was hineinfällt, zählt für die nächste Stufe."}
 	}
 }

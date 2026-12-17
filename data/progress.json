@@ -1,12 +1,19 @@
 {
-	"_info": "Fortschritt: Lieferungen an die Mutterknolle (Summe seit Spielbeginn) schalten Maschinen frei.",
-	"start_inventory": {"stein": 150, "kohle": 20, "erde": 20},
-	"start_unlocked": ["band", "wand", "tuer", "bett", "trichter", "verteiler", "werfer"],
+	"_info": "Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
+	"start_inventory": {"holz": 60, "erde": 20, "kohle": 10},
+	"start_unlocked": ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "tuer", "bett"],
 	"start_weapons": ["spaten"],
+	"start_range": 45,
 	"day": {"length_sec": 600, "night_from": 0.62, "night_to": 0.96, "start": 0.04},
 	"tiers": [
-		{"name": "Keimling",    "goal": {"erde": 300, "knolle": 150},                    "unlock": ["ofen", "bohrer"], "text": "Die Mutterknolle keimt! Schmelzofen und Bohrer freigeschaltet."},
-		{"name": "Sprössling",  "goal": {"glas": 200, "kupfer": 120, "ofenkartoffel": 150}, "unlock": ["stampfer"],      "text": "Die Mutterknolle treibt aus! Knollenstampfer freigeschaltet."},
-		{"name": "Blüte",       "goal": {"staerke": 300, "kupfer": 300, "glas": 400},     "unlock": [],                "text": "Die Mutterknolle blüht! Ihr habt Potatry geschafft – spielt ruhig weiter."}
+		{"name": "Keimling",     "goal": {"erde": 300, "knolle": 150},                        "unlock": ["ofen", "bohrer"], "range": 60,  "text": "Die Mutterpotato keimt! Schmelzofen und Bohrer sind frei, deine Wurzeln reichen weiter."},
+		{"name": "Sprössling",   "goal": {"eisen": 60, "glas": 100, "ofenkartoffel": 120},    "unlock": ["stampfer"],       "range": 78,  "text": "Die Mutterpotato treibt aus! Knollenstampfer frei, deine Wurzeln reichen weiter."},
+		{"name": "Blüte",        "goal": {"kupfer": 200, "staerke": 200, "gold": 40},         "unlock": [],                 "range": 95,  "hover": 1.6, "text": "Die Mutterpotato blüht! Du kannst jetzt schweben: in der Luft Leertaste halten."},
+		{"name": "Mana-Erwachen", "goal": {"manakristall": 150, "eisen": 400, "gold": 120},   "unlock": [],                 "range": 125, "hover": 3.5, "text": "Die Mutterpotato ist erwacht! Längere Wurzeln, längeres Schweben – ihr habt Potatry geschafft."}
+	],
+	"chests": [
+		{"loot": {"eisen": [9, 14],  "holz": [25, 50],   "kohle": [12, 25], "stein": [20, 40]},                          "guards": {"faulspross": 2}},
+		{"loot": {"eisen": [14, 24], "kupfer": [10, 25], "kohle": [20, 40], "gold": [3, 7]},                             "guards": {"faulspross": 2, "faulspucker": 1}},
+		{"loot": {"eisen": [20, 40], "gold": [10, 20],   "manakristall": [8, 16], "kupfer": [20, 40]},                   "guards": {"faulspross": 2, "faulspucker": 1, "faulbrocken": 1}}
 	]
 }
