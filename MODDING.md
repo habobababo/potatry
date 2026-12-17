@@ -39,10 +39,10 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
   Höchstens 127 Materialien insgesamt.
 * **machines** – neuer Key = neue Maschine, vorhandener Key = Werte überschreiben.
   `behavior` muss eines der eingebauten Verhalten sein: `band`, `aufzug`, `sieb` (mit `sieve` und `side`), `trichter`, `verteiler`, `werfer`,
-  `prozessor`, `bohrer`, `ziel`. Dazu `w`/`h` (Zellen), `cost`, optional `buffer`, `fuel`, `fuel_ops`, `depth`, `desc`.
+  `prozessor`, `bohrer`, `lager`, `ziel`. Dazu `w`/`h` (Zellen), `cost`, optional `buffer`, `fuel`, `fuel_ops`, `depth`, `desc`.
 * **materials** zusätzlich: `food` (heilt so viel beim Essen), `icon` (eigenes Bild, Pfad im Mod-Ordner).
 * **machines** zusätzlich: `line` (`"h"` = als waagrechte Linie ziehen, `"hv"` = auch senkrecht), dann gelten
-  `cost` je `cost_cells` Zellen und `max_len`; Bänder haben `speed` (Zellen/Tick), Mauern `material`.
+  `cost` je `cost_cells` Zellen und `max_len`; Bänder haben `speed` (Zellen/Tick, Grundtempo vor der Forschung), Mauern `material`.
   Verhalten außerdem: `wand`, `tuer`, `bett`.
 * **weapons** – `name`, `kind` (`nah` oder `schuss`), `damage`, `cooldown` (s), `tier` (ab welcher Stufe
   herstellbar), `cost`, `color`, `icon`, `desc`. Nahkampf: `range`. Schuss: `ammo` (Material), `speed`, `pellets`,
@@ -53,6 +53,11 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **start_weapons** – Waffen, die jeder Spieler am Anfang hat.
 * **recipes** – `machine`, `in`, `out`, `time` (Ticks, 60 = 1 s). Prozessor-Maschinen nehmen
   automatisch alles an, was in einem ihrer Rezepte (oder als Brennstoff) vorkommt.
+* **tech** – Forschungen: `name`, `desc`, `branch` (Spalte), `tier` (nötige Mutterpotato-Stufe), `need` (Forschungen davor),
+  `cost`, `icon` (`k:`Maschine, `w:`Waffe, `m:`Material, `t:`Spitzhacke), `unlock` (Maschinen), `effect`. Wirkungen mit `mal_` werden
+  multipliziert, mit `plus_` addiert, z. B. `mal_band`, `mal_tempo_<maschine>`, `frei_<maschine>` (ohne Brennstoff), `plus_leben`.
+  Spalten: **tech_branches** (`name`, `color`).
+* **weapons** zusätzlich: `fx` (`feuer`, `glanz`, `staub`) und `kick` (Rückstoß).
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
 * **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).

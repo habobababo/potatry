@@ -1,6 +1,6 @@
 extends Node2D
 ## Spieler: eine Kartoffel, die durch Mana erwacht ist. Wurzeln dienen als Beine und Arme.
-## Position = Füße (unten Mitte), in Pixeln. Mit den Armen kann sie sich an bis zu drei Punkten
+## Position = Füße (unten Mitte), in Pixeln. Mit den Armen kann sie sich an mehreren Punkten
 ## festhalten und schwingen. Der lokale Spieler bewegt sich selbst; andere werden geglättet.
 
 const CELL := 2
@@ -13,7 +13,6 @@ const ACC_GROUND := 900.0
 const ACC_AIR := 330.0
 const ACC_SWING := 430.0
 const BRAKE := 1000.0
-const MAX_ROOTS := 3
 const ROOT_STIFF := 240.0      # Zugkraft je Pixel Dehnung
 const REEL := 115.0            # Einholen in Pixel/s
 const ROOT_SPEED := 900.0      # so schnell schießt eine Wurzel heraus
@@ -44,6 +43,9 @@ var weapon := ""         # gezogene Waffe (Anzeige)
 var pick := "holz"       # Spitzhacke (Anzeige)
 var roots: Array = []    # Wurzelarme: {p: Anker (Pixel), len: Länge, t: 0..1 ausgefahren}
 var hurt_t := 0.0
+var atk_t := 9.0          # Sekunden seit dem letzten Angriff
+var atk_key := ""
+var atk_side := 1.0      # Hiebe kommen abwechselnd von oben und unten
 var light: PointLight2D
 var aim := Vector2.ZERO  # Weltposition (Pixel)
 var spray_color := Color.WHITE
@@ -95,6 +97,7 @@ func set_hp(v: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	_t += dt
+	atk_t += dt
 	hurt_t = maxf(0.0, hurt_t - dt)
 	_squash = move_toward(_squash, 0.0, dt * 2.5)
 	_speed_x = lerpf(_speed_x, (position.x - _last_x) / maxf(dt, 0.001), 0.3)
@@ -125,14 +128,19 @@ func _physics_process(dt: float) -> void:
 		return
 	if world == null or world.cells.is_empty():
 		return
-	var ui_block := get_viewport().gui_get_focus_owner() is LineEdit
-	var dir := 0.0 if ui_block else Input.get_axis("links", "rechts")
+	var ui_block: bool = get_viewport().gui_get_focus_owner() is LineEdit or Defs.pad.blocks()
+	var dir := 0.0 if ui_block else signf(Input.get_axis("links", "rechts"))
 	var up := not ui_block and Input.is_action_pressed("hoch")
 	var down := not ui_block and Input.is_action_pressed("runter")
 	var jump_now := not ui_block and Input.is_action_just_pressed("springen")
 	var jump_held := not ui_block and (Input.is_action_pressed("springen") or (up and roots.is_empty()))
 	if up and roots.is_empty() and Input.is_action_just_pressed("hoch"):
 		jump_now = true
+	if not ui_block and not roots.is_empty():
+		# linker Stick: nur an Wurzeln hoch und runter, sonst würde Hochdrücken springen
+		var sy: float = Defs.pad.stick(false).y
+		up = up or sy < -0.5
+		down = down or sy > 0.5
 	_step(dt, dir, up, down, jump_now, jump_held)
 	queue_redraw()
 
@@ -197,7 +205,7 @@ func root_range() -> float:
 	return Defs.root_range(game.tier) * CELL
 
 
-## Wurzel auf einen Punkt schießen. Der vierte Griff löst den ältesten; ein Schuss
+## Wurzel auf einen Punkt schießen. Ein Griff zu viel löst den ältesten; ein Schuss
 ## auf einen vorhandenen Griff löst nur diesen. Ergebnis: Meldung für den Spieler oder ""
 func shoot_root(at: Vector2) -> String:
 	if sleeping_bed != 0:
@@ -216,7 +224,7 @@ func shoot_root(at: Vector2) -> String:
 		var p := o + d * s
 		var g: int = world.grip(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
 		if g == 1:
-			if roots.size() >= MAX_ROOTS:
+			if roots.size() >= int(game.fx("wurzeln", 3.0)):
 				roots.pop_front()
 			roots.append({"p": p, "len": maxf(10.0, s * 0.94), "t": 0.0})
 			return ""
@@ -275,7 +283,7 @@ func _ride_band(dt: float) -> void:
 	var m: Dictionary = world.machines.list.get(o, {})
 	if m.is_empty() or m.beh != "band":
 		return
-	var np := position + Vector2(m.dir * world.machines.band_speed(m) * 60.0 * CELL * dt, 0)
+	var np := position + Vector2(m.dir * minf(world.machines.band_speed(m) * 60.0 * CELL, SPEED * 0.75) * dt, 0)
 	if not _blocked(np):
 		position = np
 
@@ -428,7 +436,7 @@ func _draw() -> void:
 
 	# Arm vorn mit Werkzeug
 	if flags & 32 and weapon != "":
-		_hold(Icons.weapon(weapon), shoulder_f, to_aim, 0.0)
+		_draw_weapon(shoulder_b, shoulder_f, to_aim)
 	elif flags & 2:
 		_arm(shoulder_f, shoulder_f + to_aim * 6.5)
 		draw_circle(shoulder_f + to_aim * 7.5, 1.3, spray_color)
@@ -449,15 +457,102 @@ func _draw() -> void:
 	draw_string(_font, Vector2(-30, -HEIGHT - 7), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
 
 
-func _hold(tex: Texture2D, shoulder: Vector2, dir: Vector2, swing: float) -> void:
+## Angriff abspielen (eigener sofort, fremde über das Netz)
+func play_attack(key: String) -> void:
+	atk_key = key
+	atk_t = 0.0
+	atk_side = -atk_side
+	var w: Dictionary = Defs.weapons.get(key, {})
+	if str(w.get("kind", "")) == "nah" or game == null:
+		return
+	# Pulverdampf oder Staub an der Mündung
+	var d := (aim - hand_pos()).normalized()
+	game.mobs.muzzle((hand_pos() + d * 17.0) / CELL, d, str(w.get("fx", "feuer")))
+
+
+const HOLD_SCALE := 0.46
+
+
+## Waffe in der Hand mit Hieb oder Rückstoß
+func _draw_weapon(shoulder_b: Vector2, shoulder: Vector2, dir: Vector2) -> void:
+	var w: Dictionary = Defs.weapons.get(weapon, {})
+	var running := atk_key == weapon
+	if str(w.get("kind", "")) == "nah":
+		var dur := minf(0.2, float(w.get("cooldown", 0.35)) * 0.6)
+		var rest := -0.75
+		var swing := rest
+		if running and atk_t < dur:
+			var p := 1.0 - pow(1.0 - atk_t / dur, 3.0)
+			swing = lerpf(-1.9, 0.95, p) * atk_side
+			_slash(shoulder, dir, -1.9 * atk_side, swing, float(w.get("range", 16)) * CELL * 0.84, 1.0)
+		elif running and atk_t < dur + 0.16:
+			var q := (atk_t - dur) / 0.16
+			swing = lerpf(0.95 * atk_side, rest, q * q)
+			_slash(shoulder, dir, lerpf(-1.9, 0.8, q) * atk_side, 0.95 * atk_side, float(w.get("range", 16)) * CELL * 0.84, 1.0 - q)
+		var lunge := 2.5 * maxf(0.0, 1.0 - atk_t / (dur + 0.1)) if running else 0.0
+		_hold(Icons.weapon(weapon), shoulder + dir * lunge, dir, swing, -9.0, HOLD_SCALE)
+		return
+	var kick := float(w.get("kick", 1.0))
+	var k := exp(-atk_t * 11.0) * kick if running else 0.0
+	var tip := _hold(Icons.weapon(weapon), shoulder, dir, -0.32 * k, -8.0, HOLD_SCALE, 3.2 * k)
+	if roots.is_empty():
+		# zweite Hand stützt vorn
+		_arm(shoulder_b, shoulder + dir * (8.0 - 3.2 * k) + Vector2(0, 1.2))
+	if running and atk_t < 0.09:
+		_muzzle_flash(tip, dir, str(w.get("fx", "feuer")), 1.0 - atk_t / 0.09, kick)
+
+
+## Sichelförmige Spur des Hiebs, hinten ausgefranst und durchsichtig
+func _slash(c: Vector2, dir: Vector2, from: float, to: float, r: float, strength: float) -> void:
+	if absf(to - from) < 0.08 or strength <= 0.02:
+		return
+	var m := -1.0 if dir.x < 0.0 else 1.0
+	var base := dir.angle()
+	var n := 14
+	for i in n:
+		var f0 := float(i) / n
+		var f1 := float(i + 1) / n
+		var a0 := base + lerpf(from, to, f0) * m
+		var a1 := base + lerpf(from, to, f1) * m
+		var i0 := r * (1.0 - 0.42 * f0)
+		var i1 := r * (1.0 - 0.42 * f1)
+		var d0 := Vector2.from_angle(a0)
+		var d1 := Vector2.from_angle(a1)
+		draw_colored_polygon(PackedVector2Array([c + d0 * (r + 0.1), c + d1 * (r + 0.1), c + d1 * (i1 - 0.1), c + d0 * (i0 - 0.2)]), Color(mana_color.lerp(Color.WHITE, 0.35 + 0.5 * f1), 0.62 * f1 * f1 * strength))
+		draw_line(c + d0 * r, c + d1 * r, Color(1, 1, 1, 0.9 * f1 * strength), 1.0)
+
+
+func _muzzle_flash(at: Vector2, dir: Vector2, kind: String, f: float, size_f: float) -> void:
+	if kind == "feuer":
+		# gezackter Feuerstoß: lange Flamme in Schussrichtung, kurze zur Seite
+		var l := (6.0 + 2.5 * size_f) * (0.55 + 0.45 * f)
+		for q in [[1.0, Color("#ff6a1e")], [0.68, Color("#ffb52e")], [0.38, Color("#fff3c4")]]:
+			var pts := PackedVector2Array()
+			for s in [[-1.5, 0.3], [-1.0, 0.55], [-0.6, 0.25], [-0.32, 0.7], [-0.14, 0.4], [0.0, 1.0], [0.14, 0.4], [0.32, 0.7], [0.6, 0.25], [1.0, 0.55], [1.5, 0.3]]:
+				pts.append(at + dir.rotated(s[0]) * l * s[1] * q[0])
+			pts.append(at - dir * 1.2)
+			draw_colored_polygon(pts, Color(q[1], 0.35 + 0.65 * f))
+	elif kind == "glanz":
+		for s in [-0.5, 0.0, 0.5]:
+			draw_line(at + dir * 1.5, at + dir.rotated(s) * (8.0 if s == 0.0 else 5.0), Color(MANA_LIGHT, f), 0.9)
+	else:
+		for s in [-0.6, 0.0, 0.6]:
+			draw_circle(at + dir.rotated(s) * 3.0 * (1.5 - f), 1.5 * f, Color("#a98662", 0.8 * f))
+
+
+## Hält ein Werkzeug so, dass die Hand am Griff liegt (grip = Stelle auf der Längsachse des Icons).
+## back = Rückstoß in Pixeln. Ergebnis: Lage der Spitze.
+func _hold(tex: Texture2D, shoulder: Vector2, dir: Vector2, swing: float, grip: float = -9.0, sc: float = 0.42, back: float = 0.0) -> Vector2:
 	var left := dir.x < 0.0
 	var a := dir.angle() + (swing if not left else -swing)
-	var hand := shoulder + Vector2.from_angle(a) * 5.0
-	_arm(shoulder, hand)
+	var along := Vector2.from_angle(a)
+	var hand := shoulder + along * (5.0 - back)
 	# Icons zeigen nach oben rechts; nach links gespiegelt halten
-	draw_set_transform(hand + Vector2.from_angle(a) * 2.5, a + (PI * 0.25 if not left else -PI * 0.25), Vector2(0.4, 0.4 if not left else -0.4))
-	draw_texture(tex, -tex.get_size() * 0.5)
+	draw_set_transform(hand, a + (PI * 0.25 if not left else -PI * 0.25), Vector2(sc, sc if not left else -sc))
+	draw_texture(tex, -(tex.get_size() * 0.5 + Vector2(grip, -grip) * 0.70711))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_arm(shoulder, hand)
+	return hand + along * (20.0 - grip) * sc
 
 
 ## kurzer Wurzelarm mit drei Fingerchen

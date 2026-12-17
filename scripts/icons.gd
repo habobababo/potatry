@@ -1,13 +1,14 @@
 extends Node
-## Icons – erzeugt Pixel-Icons (16×16, doppelt skaliert) für Materialien, Maschinen und Waffen.
+## Icons – erzeugt Pixel-Icons (16×16 doppelt skaliert, Waffen und Werkzeuge fein in 32×32) für Materialien, Maschinen und Waffen.
 ## Nichts davon liegt als Bild im Spiel: Alles wird beim Start gezeichnet, darum bekommen auch
 ## Mod-Materialien automatisch ein passendes Icon (nach Art und Farbe). Eigene Bilder: "icon" im
 ## Eintrag (Pfad relativ zum Mod-Ordner oder res://...).
 ##
 ## Export als PNG:  godot --headless --path . -- --export-icons=icons
 
-const N := 16
-const SCALE := 2
+const SIZE := 32
+
+var _n := 16          # Raster des gerade gezeichneten Bilds: 16 (doppelt skaliert) oder 32
 
 var _cache := {}      # "m:key" / "k:key" / "w:key" -> Texture2D
 var _img: Image
@@ -39,8 +40,13 @@ func ui(key: String) -> Texture2D:
 	return _tex("u:" + key)
 
 
+## Beliebiges Icon mit Vorsatz: m: k: w: t: s: u: oder b:0–3 (Bandstufe)
+func any(ck: String) -> Texture2D:
+	return _tex(ck)
+
+
 const SPRITES := ["truhe_0", "truhe_1", "truhe_2", "truhe_offen"]
-const UI := ["abriss", "kopieren", "einfuegen", "zurueck", "vor"]
+const UI := ["abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor"]
 
 
 func clear() -> void:
@@ -63,12 +69,18 @@ func image_for(ck: String) -> Image:
 	var custom := _custom_icon(kind, key)
 	if custom:
 		return custom
-	_img = Image.create(N, N, false, Image.FORMAT_RGBA8)
+	_n = 32 if kind in ["w", "t"] or ck == "k:werfer" else 16
+	_img = Image.create(_n, _n, false, Image.FORMAT_RGBA8)
 	match kind:
 		"m":
 			_draw_material(key)
 		"k":
-			_draw_machine(key)
+			if key == "werfer":
+				_draw_catapult()
+			else:
+				_draw_machine(key)
+		"b":
+			_draw_band(BAND_COLORS[clampi(int(key), 0, BAND_COLORS.size() - 1)])
 		"w":
 			_draw_weapon(key)
 		"t":
@@ -79,7 +91,7 @@ func image_for(ck: String) -> Image:
 			_draw_ui(key)
 	_finish()
 	var out: Image = _img.duplicate()
-	out.resize(N * SCALE, N * SCALE, Image.INTERPOLATE_NEAREST)
+	out.resize(SIZE, SIZE, Image.INTERPOLATE_NEAREST)
 	return out
 
 
@@ -107,7 +119,7 @@ func _custom_icon(kind: String, key: String) -> Image:
 	var img := Image.load_from_file(p) if FileAccess.file_exists(p) else null
 	if img == null:
 		return null
-	img.resize(N * SCALE, N * SCALE, Image.INTERPOLATE_NEAREST)
+	img.resize(SIZE, SIZE, Image.INTERPOLATE_NEAREST)
 	return img
 
 
@@ -146,12 +158,14 @@ func export_all(dir: String) -> int:
 		all.append("w:" + k)
 	for k in Defs.tool_order:
 		all.append("t:" + k)
+	for k in BAND_COLORS.size():
+		all.append("b:%d" % k)
 	for k in SPRITES:
 		all.append("s:" + k)
 	for k in UI:
 		all.append("u:" + k)
 	var cols := 8
-	var cell := N * SCALE + 8
+	var cell := SIZE + 8
 	var sheet := Image.create(cols * cell, int(ceil(all.size() / float(cols))) * cell, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color("#1b2130"))
 	for i in all.size():
@@ -164,7 +178,7 @@ func export_all(dir: String) -> int:
 # ---------------------------------------------------------------- Zeichenhilfen
 
 func _p(x: int, y: int, c: Color) -> void:
-	if x >= 0 and y >= 0 and x < N and y < N:
+	if x >= 0 and y >= 0 and x < _n and y < _n:
 		_img.set_pixel(x, y, c)
 
 
@@ -175,8 +189,8 @@ func _rect(x: int, y: int, w: int, h: int, c: Color) -> void:
 
 
 func _ellipse(cx: float, cy: float, rx: float, ry: float, c: Color) -> void:
-	for y in N:
-		for x in N:
+	for y in _n:
+		for x in _n:
 			var dx := (x + 0.5 - cx) / rx
 			var dy := (y + 0.5 - cy) / ry
 			if dx * dx + dy * dy <= 1.0:
@@ -194,8 +208,8 @@ func _poly(pts: Array, c: Color) -> void:
 	var pv := PackedVector2Array()
 	for p in pts:
 		pv.append(Vector2(p[0], p[1]))
-	for y in N:
-		for x in N:
+	for y in _n:
+		for x in _n:
 			if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), pv):
 				_p(x, y, c)
 
@@ -204,8 +218,8 @@ func _poly(pts: Array, c: Color) -> void:
 func _speckle(c: Color, amount: float, seed_v: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
-	for y in N:
-		for x in N:
+	for y in _n:
+		for x in _n:
 			var p := _img.get_pixel(x, y)
 			if p.a < 0.5 or rng.randf() > amount:
 				continue
@@ -215,28 +229,28 @@ func _speckle(c: Color, amount: float, seed_v: int) -> void:
 ## Licht von oben links, Schatten unten rechts, dunkle Umrandung
 func _finish() -> void:
 	var src: Image = _img.duplicate()
-	for y in N:
-		for x in N:
+	for y in _n:
+		for x in _n:
 			var c := src.get_pixel(x, y)
 			if c.a < 0.5:
 				continue
 			var up_free := y == 0 or src.get_pixel(x, y - 1).a < 0.5
 			var left_free := x == 0 or src.get_pixel(x - 1, y).a < 0.5
-			var down_free := y == N - 1 or src.get_pixel(x, y + 1).a < 0.5
-			var right_free := x == N - 1 or src.get_pixel(x + 1, y).a < 0.5
+			var down_free := y == _n - 1 or src.get_pixel(x, y + 1).a < 0.5
+			var right_free := x == _n - 1 or src.get_pixel(x + 1, y).a < 0.5
 			if up_free or left_free:
 				_img.set_pixel(x, y, Color(c.lightened(0.22), c.a))
 			elif down_free or right_free:
 				_img.set_pixel(x, y, Color(c.darkened(0.22), c.a))
 	var shaded: Image = _img.duplicate()
-	for y in N:
-		for x in N:
+	for y in _n:
+		for x in _n:
 			if shaded.get_pixel(x, y).a >= 0.5:
 				continue
 			var nb := Color(0, 0, 0, 0)
 			for d in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:
 				var q: Vector2i = Vector2i(x, y) + d
-				if q.x < 0 or q.y < 0 or q.x >= N or q.y >= N:
+				if q.x < 0 or q.y < 0 or q.x >= _n or q.y >= _n:
 					continue
 				var qc := src.get_pixel(q.x, q.y)
 				if qc.a >= 0.5:
@@ -381,16 +395,30 @@ func _bricks(c: Color) -> void:
 
 # ---------------------------------------------------------------- Maschinen
 
+## [Kante, Pfeile, Rollen] je Bandstufe: Wurzel, Eisen, Kupfer, Mana
+const BAND_COLORS := [
+	[Color("#8d5f36"), Color("#c9a46a"), Color("#6b4a2c")],
+	[Color("#c3cad6"), Color("#e7b862"), Color("#7d8598")],
+	[Color("#e08a4a"), Color("#ffd9a0"), Color("#a85a2a")],
+	[Color("#1fd0de"), Color("#befffa"), Color("#186888")],
+]
+
+
+func _draw_band(c: Array) -> void:
+	_rect(1, 8, 14, 4, Color("#2b2636"))
+	_rect(1, 8, 14, 1, c[0])
+	for x in [3, 8, 13]:
+		_ellipse(x, 10.5, 1.6, 1.6, c[2])
+	_rect(3, 5, 3, 3, Color("#d9c27a"))
+	_rect(8, 5, 3, 3, Color("#7c7f86"))
+	_line(11, 3, 14, 3, c[1]); _p(13, 2, c[1]); _p(13, 4, c[1])
+
+
 func _draw_machine(key: String) -> void:
 	var beh := str(Defs.machines.get(key, {}).get("behavior", ""))
 	match beh:
 		"band":
-			_rect(1, 8, 14, 4, Color("#2c2f38"))
-			for x in [3, 8, 13]:
-				_ellipse(x, 10, 1.6, 1.6, Color("#6a7080"))
-			_rect(3, 5, 3, 3, Color("#d9c27a"))
-			_rect(8, 5, 3, 3, Color("#7c7f86"))
-			_line(11, 3, 14, 3, Color("#e0b440")); _p(13, 2, Color("#e0b440")); _p(13, 4, Color("#e0b440"))
+			_draw_band(BAND_COLORS[0])
 		"aufzug":
 			_rect(5, 1, 6, 14, Color("#2b2636"))
 			_line(5, 1, 5, 14, Color("#8d5f36")); _line(10, 1, 10, 14, Color("#8d5f36"))
@@ -407,6 +435,12 @@ func _draw_machine(key: String) -> void:
 			_ellipse(6.5, 11.5, 1.5, 1.3, Color("#e2b25c")); _ellipse(9.5, 13.5, 1.5, 1.3, Color("#c8964f"))
 		"truhe":
 			_draw_chest("truhe_0")
+		"lager":
+			_rect(1, 4, 14, 11, Color("#8d5f36"))
+			_rect(1, 4, 14, 3, Color("#a87446"))
+			_line(1, 7, 14, 7, Color("#5e3b1e")); _line(1, 11, 14, 11, Color("#5e3b1e"))
+			_rect(3, 4, 1, 11, Color("#7d8598")); _rect(12, 4, 1, 11, Color("#7d8598"))
+			_rect(6, 8, 4, 5, Color("#241f2e")); _rect(7, 9, 2, 3, Color("#e7b862"))
 		"wand":
 			_bricks(Color("#9a5b3f"))
 		"tuer":
@@ -426,11 +460,6 @@ func _draw_machine(key: String) -> void:
 		"verteiler":
 			_rect(3, 2, 10, 9, Color("#3d4a5c"))
 			_line(3, 12, 0, 14, Color("#7fd16b")); _line(8, 11, 8, 15, Color("#7fd16b")); _line(12, 12, 15, 14, Color("#7fd16b"))
-		"werfer":
-			_rect(2, 9, 9, 6, Color("#5a4a3a"))
-			_line(6, 10, 14, 2, Color("#c9c9c9"))
-			_line(7, 10, 15, 2, Color("#c9c9c9"))
-			_ellipse(6, 11, 2.5, 2.5, Color("#8c7a5a"))
 		"bohrer":
 			_rect(2, 2, 12, 7, Color("#4c4f2e"))
 			_poly([[4, 9], [12, 9], [8, 15]], Color("#d0d0d0"))
@@ -453,67 +482,160 @@ func _draw_machine(key: String) -> void:
 			_rect(2, 2, 12, 12, Color("#555b66"))
 
 
-# ---------------------------------------------------------------- Waffen
+# ---------------------------------------------------------------- Waffen und Werkzeuge (32×32)
+
+## Waffen liegen schräg im Bild: u läuft vom Griff (−20, unten links) zur Spitze (+20, oben rechts),
+## v quer dazu (negativ = Oberseite, positiv = Unterseite). So passen Icon und Haltung in der Hand zusammen.
+func _uv(u: float, v: float) -> Array:
+	return [16.0 + (u + v) * 0.70711, 16.0 + (v - u) * 0.70711]
+
+
+func _upoly(pts: Array, c: Color) -> void:
+	_poly(pts.map(func(p): return _uv(p[0], p[1])), c)
+
+
+## Balken mit Licht oben und Schatten unten; v0b/v1b = Breite am vorderen Ende (Verjüngung)
+func _ubar(u0: float, u1: float, v0: float, v1: float, c: Color, v0b: float = INF, v1b: float = INF) -> void:
+	if v0b == INF:
+		v0b = v0
+		v1b = v1
+	_upoly([[u0, v0], [u1, v0b], [u1, v1b], [u0, v1]], c)
+	_upoly([[u0, v0], [u1, v0b], [u1, lerpf(v0b, v1b, 0.34)], [u0, lerpf(v0, v1, 0.34)]], c.lightened(0.2))
+	_upoly([[u0, lerpf(v0, v1, 0.72)], [u1, lerpf(v0b, v1b, 0.72)], [u1, v1b], [u0, v1]], c.darkened(0.28))
+
+
+func _udot(u: float, v: float, r: float, c: Color) -> void:
+	var p := _uv(u, v)
+	_ellipse(p[0], p[1], r, r, c)
+
+
+const WOOD := Color("#8a5a2e")
+const WOOD_DARK := Color("#5e3b1e")
+const IRON := Color("#5b5f70")
+const STEEL := Color("#aab3c6")
+const BRASS := Color("#e0a83e")
+const LEATHER := Color("#b98a4e")
+
 
 func _draw_weapon(key: String) -> void:
 	var d: Dictionary = Defs.weapons.get(key, {})
 	var col := Color.from_string(str(d.get("color", "#9aa3b2")), Color("#9aa3b2"))
-	var wood := Color("#8a5a2e")
 	match key:
 		"spaten":
-			_line(3, 13, 10, 6, wood)
-			_line(4, 13, 11, 6, wood)
-			_rect(2, 13, 3, 2, wood.darkened(0.2))
-			_poly([[9, 5], [13, 1], [16, 0], [15, 3], [11, 7]], col)
+			_ubar(-17, 5, -1.5, 1.5, WOOD)
+			_ubar(-20, -17, -4.5, 4.5, WOOD_DARK)
+			_ubar(-9, -5, -1.9, 1.9, LEATHER)
+			# Blatt mit Grat und geschliffener Kante
+			_upoly([[5, -6], [13, -6.5], [17, -4.5], [21, 0], [17, 4.5], [13, 6.5], [5, 6]], STEEL)
+			_upoly([[5, 0.5], [21, 0.5], [17, 4.5], [13, 6.5], [5, 6]], STEEL.darkened(0.3))
+			_upoly([[6, -0.8], [16, -0.6], [16, 0.8], [6, 1]], STEEL.lightened(0.35))
+			_upoly([[16, -4.2], [21, 0], [16.5, 4.4], [17.5, 0]], Color("#eef4ff"))
+			_ubar(2, 6.5, -2.6, 2.6, IRON)
+			_udot(4.4, -0.4, 0.9, BRASS)
 		"schleuder":
-			_line(7, 15, 7, 9, wood); _line(8, 15, 8, 9, wood)
-			_line(7, 9, 3, 3, wood); _line(8, 9, 12, 3, wood)
-			_line(3, 3, 8, 7, Color("#c9a46a")); _line(12, 3, 8, 7, Color("#c9a46a"))
-			_ellipse(8, 6, 1.6, 1.6, col.lightened(0.2))
+			# gegabelte Wurzel, Lederband, Erdklumpen
+			_ubar(-18, 0, -2.2, 2.2, WOOD)
+			_upoly([[-3, -2], [0, 2], [11, -7], [12, -11], [8, -10]], WOOD)
+			_upoly([[-3, 2], [0, -2], [11, 7], [12, 11], [8, 10]], WOOD.darkened(0.2))
+			_ubar(-13, -7, -2.7, 2.7, LEATHER)
+			_ubar(-11.5, -10.7, -2.7, 2.7, LEATHER.darkened(0.4))
+			_ubar(-9.2, -8.4, -2.7, 2.7, LEATHER.darkened(0.4))
+			_upoly([[10, -10], [10.8, -8.6], [5, 0.5], [3.4, 0]], Color("#e6cf9a"))
+			_upoly([[10, 10], [10.8, 8.6], [5, -0.5], [3.4, 0]], Color("#cdb27a"))
+			_udot(5, 0, 3.4, col)
+			_udot(4.6, -1, 1.4, col.lightened(0.28))
+			_udot(-2, 0, 1.5, Color("#1fbecc"))
 		"schrot":
-			_rect(1, 9, 5, 4, wood)
-			_rect(5, 7, 10, 2, Color("#3a3a44"))
-			_rect(5, 9, 9, 1, Color("#2a2a30"))
-			_rect(6, 10, 2, 3, Color("#3a3a44"))
-			_ellipse(14, 12, 1.5, 1.5, col.lightened(0.3))
+			# Donnerbüchse: Holzschaft, Eisenlauf mit Trichtermündung, Messingringe
+			_upoly([[-21, 1], [-19, 8], [-11, 6], [-4, 3.5], [10, 3.5], [10, 0], [-10, -1]], WOOD)
+			_upoly([[-20, 4.5], [-19, 8], [-11, 6], [-4, 3.5], [10, 3.5], [10, 2.2], [-5, 2.2]], WOOD_DARK)
+			_ubar(-9, 12, -4, 1, IRON)
+			_ubar(12, 20, -4, 1, IRON.lightened(0.08), -7, 4)
+			_upoly([[19, -6.4], [21, -6.8], [21, 3.8], [19, 3.4]], BRASS)
+			_ubar(-4, -2.2, -4.6, 1.6, BRASS)
+			_ubar(6, 7.8, -4.6, 1.6, BRASS)
+			_upoly([[-9, -4], [-6, -4], [-8, -8], [-11, -7]], IRON.darkened(0.2))
+			_udot(-6, -4.5, 1.5, Color("#ff8a2a"))
+			_upoly([[-8, 4], [-5, 4], [-6, 8], [-9, 8]], BRASS.darkened(0.15))
 		"splitter":
-			_rect(2, 8, 9, 4, Color("#d9783b"))
-			_rect(3, 12, 3, 3, Color("#a85a2a"))
-			_poly([[10, 6], [15, 9], [10, 12]], col)
-			_poly([[11, 2], [13, 4], [11, 6]], col)
+			# Armbrust mit kupfernem Magazin voller Glas
+			_upoly([[-20, 0], [-18, 6], [-10, 4], [14, 2.5], [14, -1.5], [-10, -1.5]], WOOD)
+			_upoly([[-19, 3.5], [-18, 6], [-10, 4], [14, 2.5], [14, 1.2], [-10, 2]], WOOD_DARK)
+			_upoly([[12, 0], [15, 0], [12, -7], [6, -13], [5, -11.5], [9.5, -6.5]], IRON.lightened(0.15))
+			_upoly([[12, 0], [15, 0], [12, 7], [6, 13], [5, 11.5], [9.5, 6.5]], IRON.darkened(0.1))
+			_upoly([[5, -12.5], [6, -12], [-2.2, 0], [-3.4, 0]], Color("#f0e6cc"))
+			_upoly([[5, 12.5], [6, 12], [-2.2, 0], [-3.4, 0]], Color("#d8cba8"))
+			_ubar(-7, 4, -7.5, -1.5, Color("#d9783b"))
+			_ubar(-5, -3.6, -7.5, -1.5, Color("#8a4520"))
+			_ubar(0.8, 2.2, -7.5, -1.5, Color("#8a4520"))
+			_upoly([[-5, -7.5], [-3.5, -11], [-1.5, -7.5], [0.5, -10.5], [2.5, -7.5]], col)
+			_upoly([[10, -2], [20, 0], [10, 2]], col)
+			_upoly([[11, -1], [19, 0], [11, 0]], Color.WHITE)
+			_upoly([[-9, 4], [-6, 3.6], [-7.5, 8.5], [-10, 8]], WOOD_DARK)
 		"moerser":
-			_poly([[3, 14], [13, 14], [11, 10], [5, 10]], Color("#5a4a3a"))
-			_poly([[5, 10], [9, 10], [14, 3], [11, 1]], Color("#6a7080"))
-			_ellipse(13, 2, 2, 1.6, col)
+			# Handbombarde: dickes Eisenrohr an einer Holzstange, glühende Ofenkartoffel in der Mündung
+			_ubar(-21, -4, -2, 2, WOOD)
+			_ubar(-17, -12, -2.6, 2.6, LEATHER)
+			_ubar(-6, -1, -4, 4, IRON.darkened(0.15), -7, 7)
+			_ubar(-1, 15, -7, 7, IRON)
+			_ubar(-1, 1.5, -8, 8, BRASS.darkened(0.1))
+			_ubar(6, 8.5, -8, 8, IRON.darkened(0.25))
+			_ubar(13, 16.5, -8.5, 8.5, BRASS.darkened(0.1))
+			_udot(17, 0, 5.6, Color("#2a1a16"))
+			_udot(17.3, 0, 4.4, col)
+			_udot(16.6, -1.2, 1.9, Color("#ffcf6a"))
+			_upoly([[0, -8], [2, -8], [1.6, -12], [-0.4, -11.5]], LEATHER)
+			_udot(0.7, -12, 1.6, Color("#ff8a2a"))
 		_:
 			if str(d.get("kind", "")) == "nah":
-				_line(3, 13, 12, 4, col)
-				_line(4, 13, 13, 4, col)
-				_rect(2, 12, 3, 3, wood)
+				_ubar(-19, -8, -1.6, 1.6, WOOD)
+				_ubar(-8, -5.5, -6, 6, BRASS)
+				_upoly([[-5.5, -3], [15, -2.6], [21, 0], [15, 2.6], [-5.5, 3]], col)
+				_upoly([[-5.5, 0.4], [21, 0.4], [15, 2.6], [-5.5, 3]], col.darkened(0.3))
 			else:
-				_rect(2, 8, 11, 3, col)
-				_rect(3, 11, 3, 3, wood)
+				_upoly([[-20, 1], [-18, 7], [-9, 5], [4, 3], [4, 0], [-10, -1]], WOOD)
+				_ubar(-8, 18, -4, 1.5, col)
+				_ubar(15, 19, -5, 2.5, col.darkened(0.2))
+				_ubar(0, 2, -4.6, 2.1, BRASS)
 
 
-# ---------------------------------------------------------------- Werkzeuge, Truhen, Leiste
-
-## Spitzhacken: Holzstiel nach unten links, Kopf oben rechts. Mods: Farbe aus "color"
+## Spitzhacken: Stiel und geschwungener Kopf quer dazu. Mods: Farbe aus "color"
 func _draw_tool(key: String) -> void:
 	var d: Dictionary = Defs.tools.get(key, {})
 	var col := Color.from_string(str(d.get("color", "#9aa3b2")), Color("#9aa3b2"))
-	var wood := Color("#7a4d28")
-	_line(2, 14, 11, 5, wood)
-	_line(3, 14, 12, 5, wood)
-	# Kopf: Bogen quer zum Stiel
-	for q in [[5, 1], [6, 1], [7, 1], [8, 2], [9, 2], [10, 3], [11, 3], [12, 4], [12, 5], [13, 6], [13, 7], [14, 8], [14, 9], [14, 10],
-			[7, 2], [8, 3], [9, 3], [10, 4], [11, 4], [11, 5], [12, 6], [12, 7], [13, 8]]:
-		_p(q[0], q[1], col)
-	if key == "holz":
-		_rect(10, 3, 3, 3, Color("#5e3f24"))      # Bindung
-	elif int(d.get("level", 0)) >= 2:
-		_p(6, 1, Color.WHITE); _p(9, 2, Color("#befffa")); _p(14, 9, Color.WHITE); _p(12, 4, Color("#befffa"))
-		_p(6, 10, Color("#1fd0de")); _p(8, 8, Color("#1fd0de"))
+	_ubar(-20, 14, -1.6, 1.6, WOOD.darkened(0.08))
+	_ubar(-17, -11, -2.1, 2.1, LEATHER)
+	_upoly([[7, -15], [12, -10], [15, -4], [15.5, 0], [15, 4], [12, 10], [7, 15], [8.6, 8.5], [10, 3], [10, -3], [8.6, -8.5]], col)
+	_upoly([[10, 0], [15.5, 0], [15, 4], [12, 10], [7, 15], [8.6, 8.5], [10, 3]], col.darkened(0.22))
+	_upoly([[12.4, -9.4], [15, -4], [15.5, 0], [14.2, 0], [13.6, -4]], col.lightened(0.4))
+	_ubar(9, 14.5, -2.6, 2.6, WOOD_DARK if key == "holz" else IRON.darkened(0.25))
+	if int(d.get("level", 0)) >= 2:
+		for q in [[13, -7], [13, 7], [12, 0]]:
+			_udot(q[0], q[1], 1.1, Color.WHITE)
+		for q in [[4, 0], [-1, 0], [-6, 0]]:
+			_udot(q[0], q[1], 1.2, Color("#1fd0de"))
 
+
+## Katapult auf Rädern (Werfer)
+func _draw_catapult() -> void:
+	_line(8, 23, 15, 8, WOOD); _line(9, 23, 16, 8, WOOD)
+	_line(23, 23, 16, 8, WOOD_DARK); _line(22, 23, 15, 8, WOOD_DARK)
+	_rect(3, 21, 26, 4, WOOD)
+	_rect(3, 24, 26, 1, WOOD_DARK)
+	# Wurfarm mit Löffel und Last
+	for k in 2:
+		_line(4, 14 + k, 27, 4 + k, WOOD.lightened(0.12))
+	_poly([[1, 10], [8, 8], [9, 12], [6, 16], [2, 15]], LEATHER)
+	_ellipse(4.6, 9.2, 3.4, 3.2, Color("#8b8499"))
+	_rect(24, 4, 5, 6, IRON)
+	_ellipse(16, 9, 2.2, 2.2, BRASS)
+	for x in [8.0, 24.0]:
+		_ellipse(x, 26, 4.6, 4.6, WOOD_DARK)
+		_ellipse(x, 26, 3.1, 3.1, WOOD.lightened(0.1))
+		_ellipse(x, 26, 1.2, 1.2, IRON)
+
+
+# ---------------------------------------------------------------- Truhen, Leiste
 
 func _draw_chest(key: String) -> void:
 	var tier := 2 if key == "truhe_2" else (1 if key == "truhe_1" else 0)
@@ -545,6 +667,16 @@ func _draw_ui(key: String) -> void:
 		"abriss":
 			_line(2, 14, 9, 7, Color("#8d5f36")); _line(3, 14, 10, 7, Color("#8d5f36"))
 			_poly([[6, 3], [10, 0], [15, 5], [12, 9]], Color("#d05a48"))
+		"ausschneiden":
+			_line(4, 1, 10, 10, Color("#c3cad6")); _line(5, 1, 11, 10, Color("#c3cad6"))
+			_line(12, 1, 6, 10, Color("#e6ebf4")); _line(11, 1, 5, 10, Color("#e6ebf4"))
+			_ellipse(4, 12, 2.6, 2.6, Color("#d05a48")); _ellipse(12, 12, 2.6, 2.6, Color("#d05a48"))
+			_p(4, 12, Color("#3a1a16")); _p(12, 12, Color("#3a1a16"))
+		"wurzel":
+			_line(8, 15, 8, 7, Color("#b5854f")); _line(7, 15, 7, 8, Color("#8d5f36"))
+			_line(8, 8, 3, 1, Color("#b5854f")); _line(8, 8, 13, 1, Color("#b5854f"))
+			_line(7, 10, 1, 6, Color("#8d5f36")); _line(8, 10, 14, 6, Color("#8d5f36"))
+			_p(3, 1, Color("#1fd0de")); _p(13, 1, Color("#1fd0de")); _p(1, 6, Color("#1fd0de")); _p(14, 6, Color("#1fd0de"))
 		"kopieren":
 			_rect(2, 2, 8, 10, Color("#6a5f80"))
 			_rect(5, 5, 9, 10, Color("#f0e6cc"))

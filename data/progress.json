@@ -1,7 +1,7 @@
 {
 	"_info": "Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
 	"start_inventory": {"holz": 60, "erde": 20, "kohle": 10},
-	"start_unlocked": ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "tuer", "bett"],
+	"start_unlocked": ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "tuer", "bett", "lager"],
 	"start_weapons": ["spaten"],
 	"start_range": 45,
 	"day": {"length_sec": 600, "night_from": 0.62, "night_to": 0.96, "start": 0.04},

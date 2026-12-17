@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.5.0 – 17.12.2026
+
+* **Forschung (T):** Tech-Tree mit 20 Forschungen in fünf Zweigen (Transport, Verarbeitung, Abbau, Kartoffel, Kampf).
+  Das Team wählt eine Forschung und liefert das Material an die Mutterpotato; die Lieferung zählt zugleich für ihre
+  nächste Stufe. Alles steht in `data/tech.json` und lässt sich durch Mods erweitern.
+* **Förderbänder in vier Stufen:** Wurzel-, Eisen-, Kupfer- und Manaband mit bis zu 30, 60, 90 und 120 Teilen pro Sekunde.
+  Ist eine Stufe erforscht, steigen sofort alle vorhandenen Bänder und Aufzüge auf. Neue Welten beginnen mit 30,
+  alte Welten behalten ihr Tempo (Eisenband geschenkt).
+* **Bearbeiten-Menü (X):** Ausschneiden, Kopieren, Einfügen und Abreißen in einem Menü, umschaltbar mit 1–4.
+  Neu ist Ausschneiden (Strg+X). Entf öffnet direkt den Abriss.
+* **Gamepad und Steam Deck:** Das ganze Spiel samt Menüs lässt sich ohne Maus und Tastatur bedienen. LB/RB blättern durch
+  die Leiste, Y öffnet das Baumenü, A legt den Eintrag auf den markierten Platz. Hinweise passen sich dem Gerät an.
+* **Pipette (Mittelklick):** wählt die Maschine unter der Maus samt Filter, Winkel und Richtung zum Nachbauen.
+* **Einstellungen übertragen:** V merkt die Einstellungen einer Maschine, B (halten) gibt sie an gleiche Maschinen weiter.
+* **Warnzeichen** über Maschinen: Kohle fehlt, Ausgabe verstopft, Bohrloch leer, Lager voll.
+* **Lagertruhe** für 3000 Teile: per Band füllen, alles oder nur Gleiches einlagern, herausnehmen, seitlich ausgeben.
+* **Werfer ist jetzt ein Katapult** auf Rädern mit schwingendem Wurfarm, Gegengewicht und sichtbarer Ladung.
+* **Waffen neu gezeichnet:** Spaten, Astschleuder, Donnerbüchse, Armbrust und Handbombarde, dazu neue Spitzhacken.
+  Hiebe ziehen eine Sichel, Schusswaffen haben Rückstoß, Mündungsfeuer und Rauch, Geschosse eine Spur.
+
+* **Inventar (Tab):** Fenster mit allen Materialien, Maschinen, Waffen und Werkzeugen.
+* **Leiste selbst belegen:** Die Leiste unten hat 9 Plätze und ist am Anfang leer. Im Inventar etwas auf einen Platz
+  ziehen oder anklicken und 1–9 drücken. Plätze lassen sich tauschen, Rechtsklick leert sie. Gespeichert je Welt und Spieler.
+* Die Spielerliste liegt jetzt auf P statt Tab. Shift + 1–9 entfällt.
+* Oben links stehen nur noch Füllstand, gewähltes Material und das aktuelle Werkzeug.
+
 ## 0.4.0 – 17.12.2026
 
 **Neue Welt nötig:** Höhlen, Truhen und Bäume gibt es nur in neu angelegten Welten. Alte Spielstände laden weiter,

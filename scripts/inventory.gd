@@ -1,0 +1,497 @@
+extends PanelContainer
+## Inventarfenster (Tab) und die frei belegbare Leiste unten.
+## Plätze enthalten: Maschinen-Key, "w:<Waffe>", "mat:<Material>" oder eine Aktion ("*hacke", "*bearbeiten").
+## Die Belegung ist je Welt und Spieler lokal gespeichert, sie braucht also kein Netzwerk.
+
+const Style := preload("res://scripts/style.gd")
+const SLOTS := 9
+const FILE := "user://leiste.cfg"
+const ACTIONS := {
+	"*hacke": ["Spitzhacke", "0 / Esc", "", "Abbauen."],
+	"*bearbeiten": ["Bearbeiten", "X", "ausschneiden", "Menü zum Ausschneiden, Kopieren, Einfügen und Abreißen."],
+}
+
+var game: Node2D
+var hud: CanvasLayer
+var bar: HBoxContainer          # Leiste unten, liegt im HUD
+var bar_hint: Label
+var slots: Array = []
+var sel := 0                    # markierter Platz (LB/RB, zuletzt benutzte Taste)
+var _loaded := false
+var _marked := ""               # angeklickt, wartet auf einen Platz
+var _hover := ""                # unter der Maus
+var _bar_sig := ""
+var _sig := ""
+var _cells := {}                # Eintrag -> Button im Fenster
+var _counts: Array = []         # [Label, Material-ID]
+var _bar_counts: Array = []
+var _title: Label
+var _mat_grid: GridContainer
+var _mat_empty: Label
+var _build_grid: GridContainer
+var _weapon_grid: GridContainer
+var _action_grid: GridContainer
+var _info: Label
+
+
+func _ready() -> void:
+	slots.resize(SLOTS)
+	slots.fill("")
+	add_theme_stylebox_override("panel", Style.panel(0.95))
+	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	offset_top = -40          # Platz für die Leiste darunter
+	offset_bottom = -40
+	grow_horizontal = Control.GROW_DIRECTION_BOTH
+	grow_vertical = Control.GROW_DIRECTION_BOTH
+	visible = false
+	var m := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + side, 10)
+	add_child(m)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	m.add_child(v)
+	var head := HBoxContainer.new()
+	_title = Label.new()
+	_title.add_theme_font_size_override("font_size", 20)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_title)
+	for d in [["Werkbank (C)", func(): hud.toggle_craft()], ["Schließen (Tab)", toggle]]:
+		var b := Button.new()
+		b.text = d[0]
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(d[1])
+		head.add_child(b)
+	v.add_child(head)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	cols.add_child(left)
+	_mat_grid = _section(left, "Material", 6)
+	_mat_grid.custom_minimum_size = Vector2(6 * 54 - 4, 0)
+	_mat_empty = Label.new()
+	_mat_empty.text = "Noch nichts gesammelt."
+	left.add_child(_mat_empty)
+	cols.add_child(VSeparator.new())
+	var right := VBoxContainer.new()
+	cols.add_child(right)
+	_build_grid = _section(right, "Bauen", 7)
+	_weapon_grid = _section(right, "Waffen", 7)
+	_action_grid = _section(right, "Werkzeuge", 7)
+	v.add_child(HSeparator.new())
+	_info = Label.new()
+	_info.custom_minimum_size = Vector2(720, 76)
+	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info.add_theme_font_size_override("font_size", 13)
+	v.add_child(_info)
+
+
+func _section(parent: Control, text: String, columns: int) -> GridContainer:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override("font_color", Style.GOLD)
+	parent.add_child(l)
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
+	parent.add_child(g)
+	return g
+
+
+func toggle() -> void:
+	var on := not visible
+	hud.close_windows()
+	visible = on
+	_marked = ""
+	_hover = ""
+	_sig = ""
+	_bar_sig = ""
+	if not on and Defs.pad.active:
+		use_sel()              # gerade Belegtes liegt sofort in der Hand
+	refresh()
+
+
+# ---------------------------------------------------------------- Eingaben
+
+## Vor der Oberfläche, weil Tab sonst nur den Fokus zwischen Knöpfen weiterschiebt
+func _input(ev: InputEvent) -> void:
+	if not game.initialized or hud.is_paused():
+		return
+	if not (ev is InputEventKey and ev.pressed and not ev.echo):
+		return
+	var k := ev as InputEventKey
+	if k.ctrl_pressed or k.alt_pressed or k.meta_pressed:
+		return
+	if get_viewport().gui_get_focus_owner() is LineEdit:
+		return
+	if ev.is_action("inventar") or visible and k.physical_keycode == KEY_ESCAPE:
+		toggle()
+		get_viewport().set_input_as_handled()
+	elif visible and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + SLOTS:
+		var e := _hover if _hover != "" else _marked
+		if e == "":
+			hud.toast("Erst etwas anklicken oder die Maus darüber halten.", 2.0)
+		else:
+			sel = k.physical_keycode - KEY_1
+			assign(sel, e)
+		get_viewport().set_input_as_handled()
+
+
+## Platz n benutzen (Taste 1–9 oder Klick in die Leiste)
+func use_slot(n: int) -> void:
+	if n < 0 or n >= SLOTS:
+		return
+	sel = n
+	if slots[n] == "":
+		hud.toast("Platz %d ist leer. Tab öffnet das Inventar." % (n + 1), 2.0)
+		return
+	use(slots[n])
+
+
+func use(e: String) -> void:
+	if e.begins_with("w:"):
+		game.use_weapon(e.substr(2))
+	elif e.begins_with("mat:"):
+		var id := Defs.mid(e.substr(4))
+		if int(game.my_inv.get(id, 0)) <= 0:
+			hud.toast("Du hast kein Material „%s“." % Defs.mat_name(id), 2.0)
+		else:
+			game.spray_mat = id
+			if Defs.pad.active:
+				game.set_tool("")
+				game.pour_mode = true
+			hud.toast("%s gewählt · %s halten = ausschütten" % [Defs.mat_name(id), "RT" if Defs.pad.active else "G"], 2.0)
+	elif e == "*hacke":
+		game.set_tool("")
+	elif e == "*bearbeiten":
+		if not (Defs.pad.active and game.is_edit_tool(game.tool)):
+			game.toggle_edit()
+	else:
+		game.set_tool(e)
+	_bar_sig = ""
+
+
+# ---------------------------------------------------------------- Gamepad
+
+## LB/RB: Markierung verschieben. Bei offenem Baumenü nur markieren, sonst den Platz gleich benutzen.
+func move_sel(d: int) -> void:
+	sel = posmod(sel + d, SLOTS)
+	if not visible:
+		use_sel()
+	_bar_sig = ""
+	refresh()
+
+
+func use_sel() -> void:
+	if slots[sel] == "":
+		game.set_tool("")
+	else:
+		use(slots[sel])
+
+
+func first() -> Control:
+	return _build_grid.get_child(0) if _build_grid.get_child_count() > 0 else null
+
+
+## A im Baumenü: Eintrag ersetzt, was auf dem markierten Platz liegt
+func pad_accept(c: Control) -> bool:
+	for e in _cells:
+		if _cells[e] == c:
+			if _usable(e):
+				assign(sel, e)
+				hud.toast("%s liegt auf Platz %d." % [_text(e).get_slice("\n", 0), sel + 1], 1.5)
+			else:
+				hud.toast("Noch gesperrt.", 1.5)
+			return true
+	return false
+
+
+# ---------------------------------------------------------------- Belegung
+
+## Legt einen Eintrag auf Platz n. Lag er schon woanders, zieht er um; from >= 0 tauscht zwei Plätze.
+func assign(n: int, e: String, from: int = -1) -> void:
+	if from >= 0:
+		slots[from] = slots[n]
+	else:
+		var old := slots.find(e)
+		if old >= 0:
+			slots[old] = ""
+	slots[n] = e
+	_marked = ""
+	_changed()
+
+
+func clear_slot(n: int) -> void:
+	slots[n] = ""
+	_changed()
+
+
+func _changed() -> void:
+	_bar_sig = ""
+	_save()
+	refresh.call_deferred()
+
+
+func _section_key() -> String:
+	return ("%s|%d|%s" % [game.save_name, game.seed_value, game.local.pname]).md5_text()
+
+
+func _load() -> void:
+	_loaded = true
+	var c := ConfigFile.new()
+	c.load(FILE)
+	var saved: Array = c.get_value("leiste", _section_key(), [])
+	for i in mini(SLOTS, saved.size()):
+		slots[i] = str(saved[i]) if _valid(str(saved[i])) else ""
+
+
+func _save() -> void:
+	var c := ConfigFile.new()
+	c.load(FILE)
+	c.set_value("leiste", _section_key(), slots)
+	c.save(FILE)
+
+
+## Gibt es den Eintrag noch? (Mods können wegfallen)
+func _valid(e: String) -> bool:
+	if e.begins_with("w:"):
+		return Defs.weapons.has(e.substr(2))
+	if e.begins_with("mat:"):
+		return Defs.mid(e.substr(4)) > 0
+	return ACTIONS.has(e) or Defs.machines.has(e)
+
+
+# ---------------------------------------------------------------- Einträge beschreiben
+
+func _icon(e: String) -> Texture2D:
+	if e.begins_with("w:"):
+		return Icons.weapon(e.substr(2))
+	if e.begins_with("mat:"):
+		return Icons.mat(Defs.mid(e.substr(4)))
+	if e == "*hacke":
+		return Icons.tool(game.my_pick)
+	if ACTIONS.has(e):
+		return Icons.ui(ACTIONS[e][2])
+	return Icons.machine(e)
+
+
+func _text(e: String) -> String:
+	if e.begins_with("w:"):
+		var w: Dictionary = Defs.weapons[e.substr(2)]
+		return "%s\n%s" % [w.name, w.get("desc", "")]
+	if e.begins_with("mat:"):
+		return "%s\nAuswählen und mit G ausschütten." % Defs.mat_name(Defs.mid(e.substr(4)))
+	if e == "*hacke":
+		var t: Dictionary = Defs.tools[game.my_pick]
+		return "%s (0 / Esc)\n%s" % [t.name, t.get("desc", "")]
+	if ACTIONS.has(e):
+		return "%s (%s)\n%s" % [ACTIONS[e][0], ACTIONS[e][1], ACTIONS[e][3]]
+	var d: Dictionary = Defs.machines[e]
+	var s := "%s\n%s\nKosten: %s" % [d.name, d.get("desc", ""), Defs.cost_text(e)]
+	if str(d.get("line", "")) != "":
+		s += " je %d Zellen" % int(d.get("cost_cells", 1))
+	if not game.unlocked.has(e):
+		s += "\n(noch gesperrt)"
+	return s
+
+
+func _usable(e: String) -> bool:
+	if e.begins_with("w:"):
+		return game.my_weapons.has(e.substr(2))
+	if e.begins_with("mat:"):
+		return int(game.my_inv.get(Defs.mid(e.substr(4)), 0)) > 0
+	return ACTIONS.has(e) or game.unlocked.has(e)
+
+
+func _active(e: String) -> bool:
+	if e == "":
+		return false
+	if e.begins_with("w:"):
+		return game.tool == "*waffe" and game.weapon == e.substr(2)
+	if e.begins_with("mat:"):
+		return game.spray_mat == Defs.mid(e.substr(4))
+	if e == "*hacke":
+		return game.tool == ""
+	if e == "*bearbeiten":
+		return game.is_edit_tool(game.tool)
+	return game.tool == e
+
+
+# ---------------------------------------------------------------- Anzeige
+
+## Läuft mit dem HUD-Takt. Knöpfe werden nur neu gebaut, wenn sich ihre Auswahl ändert,
+## damit Klicken und Ziehen nicht unterbrochen wird; Mengen ändern sich an Ort und Stelle.
+func refresh() -> void:
+	if not game.initialized or game.local == null:
+		return
+	if not _loaded:
+		_load()
+	_update_bar()
+	if visible:
+		_update_window()
+
+
+func _update_bar() -> void:
+	var sig := "%s|%s|%s|%d|%s" % [str(slots), visible, game.my_pick, sel, Defs.pad.active]
+	for e in slots:
+		sig += "|%s%s" % [_active(e), e == "" or _usable(e)]
+	if sig != _bar_sig:
+		_bar_sig = sig
+		_bar_counts.clear()
+		for c in bar.get_children():
+			bar.remove_child(c)
+			c.queue_free()
+		if Defs.pad.active:
+			bar.add_child(_shoulder("LB"))
+		for i in SLOTS:
+			bar.add_child(_slot_button(i))
+		if Defs.pad.active:
+			bar.add_child(_shoulder("RB"))
+	_update_counts(_bar_counts)
+	bar_hint.visible = visible or slots.all(func(e): return e == "")
+	if Defs.pad.active:
+		bar_hint.text = "LB/RB Platz wählen · A belegen · X leeren · B schließen" if visible else "Leiste ist leer – Y öffnet das Baumenü zum Belegen"
+		return
+	bar_hint.text = "Auf einen Platz ziehen oder anklicken und 1–9 drücken · Rechtsklick leert einen Platz" if visible else "Leiste ist leer – Tab öffnet das Inventar zum Belegen"
+
+
+func _slot_button(i: int) -> Button:
+	var e: String = slots[i]
+	var tip := "Platz %d – leer\nTab: Inventar öffnen und belegen" % (i + 1)
+	if e != "":
+		tip = _text(e)
+	var b: Button = hud._hot_button(str(i + 1), _icon(e) if e != "" else null, tip, _active(e), func(): _slot_clicked(i))
+	if e.begins_with("mat:"):
+		_bar_counts.append([_count_label(b), Defs.mid(e.substr(4))])
+	if i == sel:
+		var mark := Panel.new()
+		var st := Style.box(Color.TRANSPARENT, Style.GOLD, 2, 5, 0)
+		st.draw_center = false
+		mark.add_theme_stylebox_override("panel", st)
+		mark.set_anchors_preset(Control.PRESET_FULL_RECT)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(mark)
+	if e != "" and not _usable(e):
+		b.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0.35))
+	b.gui_input.connect(func(ev: InputEvent):
+		if visible and ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and slots[i] != "":
+			clear_slot(i))
+	b.set_drag_forwarding(
+		func(_p): return _drag(slots[i], i, b) if visible and slots[i] != "" else null,
+		func(_p, data): return data is Dictionary and data.has("potatry_item"),
+		func(_p, data): assign(i, data.potatry_item, data.from))
+	return b
+
+
+func _shoulder(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size_flags_vertical = Control.SIZE_FILL
+	l.add_theme_color_override("font_color", Style.GOLD)
+	return l
+
+
+func _slot_clicked(i: int) -> void:
+	sel = i
+	_bar_sig = ""          # Knopfzustand danach wieder richtig setzen
+	if visible:
+		if _marked != "":
+			assign(i, _marked)
+	elif slots[i] == "":
+		toggle()
+	else:
+		use_slot(i)
+
+
+func _drag(e: String, from: int, b: Button) -> Dictionary:
+	var t := TextureRect.new()
+	t.texture = _icon(e)
+	t.custom_minimum_size = Vector2(36, 36)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	b.set_drag_preview(t)
+	return {"potatry_item": e, "from": from}
+
+
+func _update_window() -> void:
+	var mats: Array = []
+	for id in Defs.item_ids():
+		if int(game.my_inv.get(id, 0)) > 0:
+			mats.append("mat:" + Defs.mat_key(id))
+	var sig := "%s|%s|%s|%s" % [mats, game.unlocked.keys(), game.my_weapons, game.my_pick]
+	if sig != _sig:
+		_sig = sig
+		_cells.clear()
+		_counts.clear()
+		_hover = ""
+		_fill(_mat_grid, mats)
+		_mat_empty.visible = mats.is_empty()
+		_fill(_build_grid, game.build_list())
+		_fill(_weapon_grid, game.my_weapons.map(func(w): return "w:" + str(w)))
+		_fill(_action_grid, ACTIONS.keys())
+		if _marked != "" and not _cells.has(_marked):
+			_marked = ""
+	_update_counts(_counts)
+	_title.text = "Inventar   %d / %d" % [game._inv_total(game.my_inv), game.inv_cap()]
+	_update_marks()
+
+
+func _fill(grid: GridContainer, entries: Array) -> void:
+	for c in grid.get_children():
+		grid.remove_child(c)
+		c.queue_free()
+	for e in entries:
+		grid.add_child(_cell(e))
+
+
+func _cell(e: String) -> Button:
+	var b: Button = hud._hot_button("", _icon(e), "", false, func():
+		_marked = "" if _marked == e else e
+		_update_marks())
+	b.custom_minimum_size = Vector2(50, 50)
+	b.mouse_entered.connect(func(): _hover = e; _update_marks())
+	b.mouse_exited.connect(func():
+		if _hover == e:
+			_hover = ""
+			_update_marks())
+	if _usable(e):
+		b.set_drag_forwarding(func(_p): return _drag(e, -1, b), func(_p, _d): return false, func(_p, _d): pass)
+	else:
+		b.disabled = true
+		b.modulate = Color(1, 1, 1, 0.4)
+	if e.begins_with("mat:"):
+		_counts.append([_count_label(b), Defs.mid(e.substr(4))])
+	_cells[e] = b
+	return b
+
+
+func _update_marks() -> void:
+	for e in _cells:
+		_cells[e].set_pressed_no_signal(e == _marked)
+	var shown := _hover if _hover != "" else _marked
+	if shown != "":
+		_info.text = _text(shown)
+	else:
+		_info.text = "LB/RB wählt den Platz, A legt den markierten Eintrag dorthin und ersetzt, was da liegt." if Defs.pad.active else "Leiste belegen: etwas nach unten auf einen Platz ziehen, oder anklicken und 1–9 drücken.\nPlätze lassen sich untereinander tauschen, Rechtsklick leert einen Platz."
+
+
+func _count_label(b: Button) -> Label:
+	var l := Label.new()
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	l.offset_right = -3
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 4)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(l)
+	return l
+
+
+func _update_counts(list: Array) -> void:
+	for c in list:
+		c[0].text = str(int(game.my_inv.get(c[1], 0)))

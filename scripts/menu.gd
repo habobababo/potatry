@@ -116,7 +116,28 @@ func _ready() -> void:
 	Net.status.connect(_on_status)
 	Net.invited.connect(_on_invited)
 	Net.friends_changed.connect(_fill_friends)
+	Defs.pad.host = self
+	Defs.pad.cross = Vector2(-1, -1)
 	show_page("start")
+
+
+## Gamepad: das ganze Menü ist ein Fenster
+func pad_window() -> Control:
+	return self
+
+
+func pad_first() -> Control:
+	# auf den Unterseiten gleich auf den großen Knopf (Spielen, Hosten …) statt auf den ersten Reiter
+	for c in _content.get_children():
+		if c is Button and not c.disabled:
+			return c
+	return null
+
+
+func pad_back() -> void:
+	if _back != "":
+		Net.leave()
+		show_page(_back)
 
 
 func _process(dt: float) -> void:
@@ -141,6 +162,7 @@ func show_page(p: String) -> void:
 	if _page != "":
 		_status.text = ""
 	_page = p
+	Defs.pad.reset()
 	_friends = null
 	for c in _content.get_children():
 		_content.remove_child(c)
@@ -272,7 +294,7 @@ func _page_options() -> void:
 	n.max_length = 20
 	var fs := CheckBox.new()
 	fs.text = "Vollbild"
-	fs.button_pressed = bool(_cfg.get_value("anzeige", "vollbild", false))
+	fs.button_pressed = bool(_cfg.get_value("anzeige", "vollbild", Defs.pad.on_deck()))
 	fs.toggled.connect(func(on):
 		_store("anzeige", "vollbild", on)
 		_apply_fullscreen())
@@ -509,7 +531,7 @@ func _upnp() -> bool:
 
 
 func _apply_fullscreen() -> void:
-	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(_cfg.get_value("anzeige", "vollbild", false)) else DisplayServer.WINDOW_MODE_WINDOWED
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(_cfg.get_value("anzeige", "vollbild", Defs.pad.on_deck())) else DisplayServer.WINDOW_MODE_WINDOWED
 	var now := DisplayServer.window_get_mode()
 	if (now == DisplayServer.WINDOW_MODE_FULLSCREEN) != (want == DisplayServer.WINDOW_MODE_FULLSCREEN):
 		DisplayServer.window_set_mode(want)

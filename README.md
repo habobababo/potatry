@@ -17,24 +17,45 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | W / S | an den Wurzeln hochziehen / nachlassen |
 | G halten | ausgewähltes Material ausschütten |
 | Q / Shift + Mausrad | Material wechseln |
-| 1–9 | Maschine wählen (Bauen), Shift + 1–9 = Nr. 10–18 · 0 / Esc = zurück zur Spitzhacke |
+| Tab | Inventar: Material, Maschinen, Waffen und Werkzeuge auf die Leiste ziehen (oder anklicken und 1–9 drücken) · Rechtsklick leert einen Platz |
+| 1–9 | Platz der Leiste benutzen (am Anfang leer) · 0 / Esc = zurück zur Spitzhacke |
 | Klicken und ziehen | **Förderband**, **Aufzug** und **Mauer** als Linie bauen |
+| Mittelklick | Pipette: Maschine unter der Maus samt Einstellungen zum Bauen wählen |
+| V / B | Einstellungen einer Maschine merken / auf gleiche übertragen (B halten und darüberfahren) |
 | R | drehen (Richtung, Werfer-Winkel ±45°), beim Einfügen spiegeln · Strg + Rad = Werfer ±5° |
-| X | Abriss: anklicken oder Rahmen ziehen (volle Rückerstattung) |
+| X | Bearbeiten: Ausschneiden, Kopieren, Einfügen, Abreißen (1–4 schaltet um; anklicken oder Rahmen ziehen) · Entf = Abriss |
 | Strg + Z / Strg + Y | rückgängig / wiederholen |
-| Strg + C / Strg + V | Anlage kopieren (Rahmen ziehen) / einfügen |
+| Strg + X / C / V | ausschneiden / kopieren / einfügen |
+| T | Forschung (Tech-Tree) |
 | E | Maschine unter der Maus einstellen · Truhe öffnen · am Bett: schlafen |
 | F | Waffe ziehen, nochmal F = nächste Waffe · Linksklick = angreifen |
 | C | Werkbank (Spitzhacken und Waffen) |
 | H | essen (Ofenkartoffel +25, Tomate +10 Leben) |
 | Mausrad | zoomen |
 | F5 | speichern (Host) · Autosave alle 2 Minuten und beim Beenden |
-| Tab | Spielerliste · F1 Hilfe · Esc Pause |
+| P halten | Spielerliste · F1 Hilfe · Esc Pause |
+
+### Gamepad / Steam Deck
+
+| Knopf | Aktion |
+|---|---|
+| linker Stick · A | laufen, an Wurzeln hoch und runter · springen, loslassen, schweben |
+| rechter Stick (oder Trackpad) | zielen; beim Bauen wandert das Fadenkreuz |
+| RT / LT | abbauen, bauen, angreifen, ausschütten / Wurzel schießen |
+| LB / RB | Leiste durchblättern |
+| Y | Baumenü: LB/RB Platz wählen, A belegen (ersetzt), X leeren, B schließen |
+| X | benutzen: Truhe, Bett, Maschine einstellen · beim Bearbeiten: nächster Modus |
+| B | Spitzhacke / Fenster schließen |
+| Steuerkreuz | links drehen · rechts essen · hoch/runter zoomen |
+| L3 / R3 | rückgängig / Maschine nachbauen |
+| Ansicht / Menü | Forschung / Pause |
+
+In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 
 ## Maschinen
 
 * **Förderband** – wird als Linie gezogen (bis 240 Zellen, 1 Holz je 4 Zellen). Alles, was draufliegt oder
-  draufgeworfen wird, fährt bis ans Ende (60 Teile/s) und geht dort direkt in die nächste Maschine oder das
+  draufgeworfen wird, fährt bis ans Ende (30 Teile/s, erforscht bis 120) und geht dort direkt in die nächste Maschine oder das
   nächste Band; ohne Abnehmer fällt es herunter. Anfang und Ende eines neuen Bands rasten an Bandenden in der
   Nähe ein (grüner Rahmen) und übernehmen deren Laufrichtung. Frei gezogen läuft es in Zugrichtung, R kehrt um.
   Ein Klick in den Boden setzt es auf den Boden. Wer draufsteht, fährt mit.
@@ -52,6 +73,8 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
   * Modus **Reihum** (Aufteilung nach Gewicht, z. B. 2:1:1) oder **Überlauf** (höchstes Gewicht zuerst, bei Stau zum nächsten)
 * **Werfer** – schießt Material frei im Winkel 0–359° mit Kraft 1–24, Takt und Streuung einstellbar.
   Die Flugbahn wird beim Zielen und beim Darüberfahren angezeigt.
+* **Lagertruhe** – fasst 3000 Teile, nimmt Material von oben und von Bändern an. E: einlagern, herausnehmen,
+  Ausgabe zur Seite (alles oder ein Material).
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus.
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
@@ -176,5 +199,8 @@ Aufbau:
 | `scripts/game.gd` | Spielablauf, Tag/Nacht, Leben, Haus-Prüfung, Netz-RPCs, Speichern/Laden |
 | `scripts/net.gd` | ENet/UPnP/Steam-Verbindungsaufbau |
 | `scripts/hud.gd`, `scripts/menu.gd`, `scripts/style.gd` | Oberfläche und ihr Aussehen |
+| `scripts/inventory.gd` | Inventarfenster (Tab) und Belegung der Leiste |
+| `scripts/pad.gd` | Gamepad: Zielen, Fensterbedienung |
+| `scripts/techtree.gd` | Forschungsfenster (T), Daten in `data/tech.json` |
 
 Spielstände liegen unter `user://saves/` (Windows: `%APPDATA%\Godot\app_userdata\Potatry\saves`).

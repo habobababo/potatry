@@ -344,8 +344,8 @@ func melee(origin: Vector2, aim: Vector2, w: Dictionary) -> int:
 		if v.length() > 3.0 and dir.dot(v.normalized()) < 0.35:
 			continue
 		hurt(m, float(w.get("damage", 4)), dir.x * 1.6)
+		_event(["klirr", c.x, c.y])
 		hits += 1
-	_event(["hieb", origin.x, origin.y, dir.angle(), rng])
 	return hits
 
 
@@ -466,7 +466,7 @@ func encode() -> Array:
 		types.append(m.type)
 	var ss := PackedFloat32Array()
 	for s in shots:
-		ss.append_array([s.x, s.y, s.mat])
+		ss.append_array([s.x, s.y, s.mat, s.vx, s.vy])
 	var ev := _events
 	_events = []
 	return [ms, types, ss, ev]
@@ -493,8 +493,8 @@ func apply(data: Array) -> void:
 		list.append(m)
 	shots = []
 	var ss: PackedFloat32Array = data[2]
-	for i in range(0, ss.size(), 3):
-		shots.append({"x": ss[i], "y": ss[i + 1], "mat": int(ss[i + 2])})
+	for i in range(0, ss.size(), 5):
+		shots.append({"x": ss[i], "y": ss[i + 1], "mat": int(ss[i + 2]), "vx": ss[i + 3], "vy": ss[i + 4]})
 	for e in data[3]:
 		_play(e)
 
@@ -520,12 +520,32 @@ func _play(e: Array) -> void:
 			for k in 26:
 				var a := randf() * TAU
 				fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": cos(a) * randf_range(0.2, 0.9), "vy": sin(a) * 0.7 - 0.3, "t": randf_range(0.5, 1.1), "c": Color("#1fd0de")})
+		"mana_klein":
+			for k in 8:
+				var a := TAU * k / 8.0
+				fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": cos(a) * 0.5, "vy": sin(a) * 0.5, "t": 0.4, "c": Color("#befffa")})
 		"rauch":
 			fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": 0.0, "vy": -0.3, "t": 0.8, "c": Color(0.6, 0.6, 0.6, 0.6)})
-		"hieb":
-			fx.append({"k": "hieb", "x": e[1], "y": e[2], "a": e[3], "r": e[4], "t": 0.15})
+		"angriff":
+			# der eigene Angriff läuft schon, seit geklickt wurde
+			var p = game.players.get(int(e[1]))
+			if p != null and not p.is_local:
+				p.play_attack(str(e[2]))
 		"knall":
 			fx.append({"k": "knall", "x": e[1], "y": e[2], "r": e[3], "t": 0.35})
+			for k in 18:
+				var a := randf() * TAU
+				fx.append({"k": "tropfen", "x": e[1], "y": e[2], "vx": cos(a) * randf_range(0.6, 2.2), "vy": sin(a) * randf_range(0.6, 2.0) - 0.5, "t": randf_range(0.3, 0.6), "c": [Color("#ffcf6a"), Color("#ff8a2a"), Color("#a8642c")][k % 3]})
+			for k in 8:
+				fx.append({"k": "rauch", "x": e[1] + randf_range(-4, 4), "y": e[2] + randf_range(-3, 3), "vx": randf_range(-0.3, 0.3), "vy": randf_range(-0.6, -0.2), "t": randf_range(0.5, 1.0), "c": Color(0.45, 0.4, 0.42, 0.6)})
+
+
+## Rauch, Staub oder Splitter beim Abschuss (nur Anzeige)
+func muzzle(at: Vector2, dir: Vector2, kind: String) -> void:
+	var cols: Array = {"feuer": [Color(0.75, 0.72, 0.7, 0.7), Color(0.5, 0.47, 0.48, 0.7)], "glanz": [Color("#befffa"), Color("#bfe9f2")]}.get(kind, [Color("#a98662"), Color("#7b5236")])
+	for k in {"feuer": 8, "glanz": 2}.get(kind, 4):
+		var v := dir.rotated(randf_range(-0.5, 0.5)) * randf_range(0.2, 0.9)
+		fx.append({"k": "rauch" if kind == "feuer" else "tropfen", "x": at.x, "y": at.y, "vx": v.x, "vy": v.y - (0.15 if kind == "feuer" else 0.0), "t": randf_range(0.25, 0.7), "c": cols[k % cols.size()]})
 
 
 func _process(dt: float) -> void:
@@ -571,17 +591,17 @@ func _draw() -> void:
 			draw_circle(Vector2(s.x - 0.2, s.y - 0.2) * CELL, 1.3, Color("#b9dc4a"))
 			continue
 		var c: Color = Defs.colors[int(s.mat)] if int(s.mat) >= 0 else Color.WHITE
-		draw_rect(Rect2((s.x - 0.75) * CELL, (s.y - 0.75) * CELL, 1.5 * CELL, 1.5 * CELL), c)
+		_draw_shot(s, c, t)
 	for e in fx:
 		match e.k:
 			"tropfen", "rauch":
 				draw_rect(Rect2(e.x * CELL, e.y * CELL, CELL, CELL), Color(e.c, clampf(e.t * 2.0, 0.0, 1.0) * e.c.a))
-			"hieb":
-				var a: float = e.a
-				draw_arc(Vector2(e.x, e.y) * CELL, e.r * CELL * 0.8, a - 0.9, a + 0.9, 10, Color(1, 1, 1, e.t * 5.0), 2.0)
 			"knall":
 				var k: float = 1.0 - e.t / 0.35
-				draw_circle(Vector2(e.x, e.y) * CELL, e.r * CELL * k, Color(1.0, 0.6, 0.2, 0.5 * (1.0 - k)))
+				var kp := Vector2(e.x, e.y) * CELL
+				draw_circle(kp, e.r * CELL * sqrt(k), Color(1.0, 0.5, 0.15, 0.45 * (1.0 - k)))
+				draw_circle(kp, e.r * CELL * 0.55 * (1.0 - k), Color(1.0, 0.92, 0.65, 0.9 * (1.0 - k)))
+				draw_arc(kp, maxf(1.0, e.r * CELL * sqrt(k)), 0, TAU, 28, Color(1.0, 0.85, 0.5, 1.0 - k), 2.0)
 	for mk in markers:
 		var p := Vector2(mk.x, mk.y) * CELL
 		var pulse := 6.0 + 3.0 * sin(t * 8.0)
@@ -589,6 +609,35 @@ func _draw() -> void:
 		draw_line(p + Vector2(-pulse, -pulse), p + Vector2(pulse, pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
 		draw_line(p + Vector2(-pulse, pulse), p + Vector2(pulse, -pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
 		draw_string(_font, p + Vector2(-60, -pulse - 4), mk.text, HORIZONTAL_ALIGNMENT_CENTER, 120, 7, Color(1, 0.9, 0.85))
+
+
+## Geschosse: Spur in Flugrichtung, Form nach Munition
+func _draw_shot(s: Dictionary, c: Color, t: float) -> void:
+	var p := Vector2(s.x, s.y) * CELL
+	var v := Vector2(float(s.get("vx", 1.0)), float(s.get("vy", 0.0)))
+	var d := v.normalized()
+	var side := d.orthogonal()
+	var key := Defs.mat_key(int(s.mat))
+	var trail: Color = {"kohle": Color("#ff8a2a"), "ofenkartoffel": Color("#ffb52e"), "glas": Color("#befffa")}.get(key, c)
+	var wd := 2.6 if key == "ofenkartoffel" else 1.2
+	draw_colored_polygon(PackedVector2Array([p + side * wd, p - side * wd, p - d * (5.0 + v.length() * 1.6)]), Color(trail, 0.45))
+	match key:
+		"glas":
+			draw_colored_polygon(PackedVector2Array([p + d * 4.0, p + side * 1.4, p - d * 2.5, p - side * 1.4]), c)
+			draw_line(p - d * 1.5, p + d * 3.5, Color.WHITE, 0.7)
+		"kohle":
+			draw_circle(p, 1.7, Color("#ff6a1e"))
+			draw_circle(p, 1.0, Color("#ffe08a"))
+		"ofenkartoffel":
+			var a := t * 14.0
+			draw_set_transform(p, a, Vector2(1.35, 1.0))
+			draw_circle(Vector2.ZERO, 3.4, c.darkened(0.45))
+			draw_circle(Vector2.ZERO, 2.7, c)
+			draw_circle(Vector2(0.8, -0.6), 1.2, Color("#ffcf6a"))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_:
+			draw_circle(p, 2.0, c.darkened(0.35))
+			draw_circle(p - Vector2(0.3, 0.4), 1.3, c.lightened(0.12))
 
 
 ## Faulige: verdorbene Kartoffel mit Schimmelflecken und glühend grünen Augen (wie „the Rot“ in POTATUM)

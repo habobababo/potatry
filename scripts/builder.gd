@@ -1,5 +1,5 @@
 extends Node
-## Bau-Werkzeuge: Abriss (auch als Rahmen), Kopieren, Einfügen, Rückgängig und Wiederholen.
+## Bau-Werkzeuge: Abriss (auch als Rahmen), Ausschneiden, Kopieren, Einfügen, Rückgängig und Wiederholen.
 ## Auswahl und Zwischenablage liegen beim Spieler; gebaut und abgerissen wird nur beim Host.
 ##
 ## Eine Änderung ist {add, addw, del, delw}: hinzugefügte/entfernte Maschinen (Kopien) und
@@ -63,12 +63,22 @@ func handle(tool: String, mc: Vector2i, edge: bool, held: bool, released: bool) 
 		else:
 			game._send("req_demolish", [rect, filter])
 	else:
+		var cut := tool == "*ausschneiden"
+		if cut and ids_in(rect, "alles", false).size() > MAX_ITEMS:
+			game.hud.toast("Zu viel auf einmal: höchstens %d Maschinen." % MAX_ITEMS, 3.0)
+			return
 		make_clip(rect)
 		if clip.is_empty():
-			game.hud.toast("Im Rahmen liegt nichts zum Kopieren.", 2.0)
+			game.hud.toast("Im Rahmen liegt keine Maschine oder Mauer.", 2.0)
 		else:
+			if cut:
+				# Material kommt ins Inventar zurück und bezahlt so das Einfügen
+				game._send("req_demolish", [rect, "alles"])
 			game.set_tool("*einfuegen")
-			game.hud.toast("%d Maschinen kopiert – klicken zum Einfügen, R spiegelt." % clip.items.size() if clip.walls.is_empty() else "%d Maschinen und %d Mauerzellen kopiert – klicken zum Einfügen, R spiegelt." % [clip.items.size(), clip.walls.size()], 3.0)
+			var what := "%d Maschinen" % clip.items.size()
+			if not clip.walls.is_empty():
+				what += " und %d Mauerzellen" % clip.walls.size()
+			game.hud.toast("%s %s – klicken zum Einfügen, R spiegelt." % [what, "ausgeschnitten" if cut else "kopiert"], 3.0)
 
 
 func ids_in(rect: Rect2i, f: String, demolish: bool) -> Array:

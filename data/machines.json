@@ -1,8 +1,8 @@
 {
-	"_info": "Maschinen. behavior: band | aufzug | sieb | trichter | verteiler | werfer | prozessor | bohrer | ziel | wand | tuer | bett | truhe. Größe w/h in Zellen. cost in Material-Keys. line: \"h\" = als waagrechte Linie ziehen, \"v\" = senkrecht, \"hv\" = beides; cost gilt dann je cost_cells Zellen Länge. sieve (nur sieb) = je Material die Funde, die unten herausfallen, mit Wahrscheinlichkeit; side = was seitlich abrutscht.",
+	"_info": "Maschinen. behavior: band | aufzug | sieb | trichter | verteiler | werfer | prozessor | bohrer | ziel | wand | tuer | bett | truhe | lager. Größe w/h in Zellen. cost in Material-Keys. line: \"h\" = als waagrechte Linie ziehen, \"v\" = senkrecht, \"hv\" = beides; cost gilt dann je cost_cells Zellen Länge. sieve (nur sieb) = je Material die Funde, die unten herausfallen, mit Wahrscheinlichkeit; side = was seitlich abrutscht.",
 	"machines": {
-		"band":      {"name": "Förderband", "behavior": "band",      "w": 12, "h": 2,  "line": "h", "cost": {"holz": 1}, "cost_cells": 4, "max_len": 240, "speed": 0.5, "desc": "Trägt alles, was draufliegt, bis ans Ende und gibt es dort an die nächste Maschine oder das nächste Band weiter. Klicken und ziehen = ganze Linie. R dreht."},
-		"aufzug":    {"name": "Aufzug",     "behavior": "aufzug",    "w": 3,  "h": 12, "line": "v", "cost": {"holz": 1}, "cost_cells": 2, "max_len": 240, "speed": 0.5, "desc": "Bringt Material nach oben. Klicken und nach oben ziehen. Nimmt an, was seitlich ankommt, schaufelt loses Material am Fuß selbst auf und gibt oben zur Seite ab. R wechselt die Seite."},
+		"band":      {"name": "Förderband", "behavior": "band",      "w": 12, "h": 2,  "line": "h", "cost": {"holz": 1}, "cost_cells": 4, "max_len": 240, "speed": 0.25, "desc": "Trägt alles, was draufliegt, bis ans Ende und gibt es dort an die nächste Maschine oder das nächste Band weiter. Klicken und ziehen = ganze Linie. R dreht."},
+		"aufzug":    {"name": "Aufzug",     "behavior": "aufzug",    "w": 3,  "h": 12, "line": "v", "cost": {"holz": 1}, "cost_cells": 2, "max_len": 240, "speed": 0.25, "desc": "Bringt Material nach oben. Klicken und nach oben ziehen. Nimmt an, was seitlich ankommt, schaufelt loses Material am Fuß selbst auf und gibt oben zur Seite ab. R wechselt die Seite."},
 		"sieb":      {"name": "Rüttelsieb", "behavior": "sieb",      "w": 12, "h": 5,  "cost": {"holz": 20}, "buffer": 160, "interval": 2,
 			"sieve": {
 				"erde":  {"knolle": 0.28, "stein": 0.06, "kohle": 0.04},
@@ -20,6 +20,7 @@
 		"ofen":      {"name": "Schmelzofen","behavior": "prozessor", "w": 10, "h": 10, "cost": {"erde": 40, "stein": 20},   "fuel": "kohle", "fuel_ops": 6, "desc": "Braucht Kohle. Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle."},
 		"bohrer":    {"name": "Bohrer",     "behavior": "bohrer",    "w": 8,  "h": 6,  "cost": {"holz": 20, "eisen": 6},    "buffer": 60, "depth": 96, "level": 1, "desc": "Bohrt automatisch nach unten und gibt seitlich aus. R wechselt die Seite. Basalt schafft er nicht."},
 		"stampfer":  {"name": "Knollenstampfer", "behavior": "prozessor", "w": 10, "h": 8, "cost": {"holz": 20, "eisen": 8, "kupfer": 10}, "desc": "2 Wildknollen + 1 Wasser → Stärke. Stein → Sand. Kraut → Erde. 2 Tomaten → Ketchup."},
+		"lager":     {"name": "Lagertruhe", "behavior": "lager",     "w": 10, "h": 8,  "cost": {"holz": 40},                "buffer": 3000, "desc": "Lagert alles, was von oben oder per Band ankommt. E öffnet sie: einlagern, herausnehmen und auf Wunsch seitlich auf ein Band ausgeben (R wechselt die Seite)."},
 		"truhe":     {"name": "Truhe",      "behavior": "truhe",     "w": 8,  "h": 6,  "cost": {}, "buildable": false, "desc": "Wird bewacht. Erst die Wächter besiegen, dann mit E öffnen."},
 		"mutterknolle": {"name": "Mutterpotato", "behavior": "ziel", "w": 28, "h": 22, "cost": {}, "buildable": false, "desc": "Will gefüttert werden. Alles, was hineinfällt, zählt für die nächste Stufe."}
 	}

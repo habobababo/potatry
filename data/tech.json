@@ -1,0 +1,36 @@
+{
+	"_info": "Forschung (Taste T). branch = Spalte, tier = nötige Mutterpotato-Stufe (0 = Start) und zugleich Zeile, need = Forschungen davor, cost = Lieferungen an die Mutterpotato, unlock = Maschinen. effect: Namen mit mal_ werden multipliziert, mit plus_ addiert, sonst zählt der höchste Wert. Wirkungen gelten sofort für alles, was schon steht.",
+	"tech_branches": {
+		"transport":    {"name": "Transport",    "color": "#e7b862"},
+		"verarbeitung": {"name": "Verarbeitung", "color": "#ff8a4a"},
+		"abbau":        {"name": "Abbau",        "color": "#c3cad6"},
+		"kartoffel":    {"name": "Kartoffel",    "color": "#8abe56"},
+		"kampf":        {"name": "Kampf",        "color": "#e24838"}
+	},
+	"tech": {
+		"puffer":     {"branch": "transport", "tier": 0, "name": "Tiefe Trichter",  "icon": "k:trichter", "cost": {"erde": 100, "holz": 40}, "effect": {"mal_puffer": 2}, "desc": "Trichter, Verteiler, Werfer und Lagertruhen fassen doppelt so viel."},
+		"band2":      {"branch": "transport", "tier": 1, "name": "Eisenband",       "icon": "b:1", "cost": {"holz": 100, "eisen": 40}, "effect": {"mal_band": 2, "plus_bandstufe": 1}, "desc": "Alle Förderbänder und Aufzüge schaffen 60 statt 30 Teile pro Sekunde. Auch die, die schon stehen."},
+		"band3":      {"branch": "transport", "tier": 2, "name": "Kupferband",      "icon": "b:2", "need": ["band2"], "cost": {"kupfer": 120, "glas": 60}, "effect": {"mal_band": 1.5, "plus_bandstufe": 1}, "desc": "Alle Förderbänder und Aufzüge schaffen 90 Teile pro Sekunde."},
+		"band4":      {"branch": "transport", "tier": 3, "name": "Manaband",        "icon": "b:3", "need": ["band3"], "cost": {"manakristall": 60, "gold": 40}, "effect": {"mal_band": 1.3333333, "plus_bandstufe": 1}, "desc": "Alle Förderbänder und Aufzüge schaffen 120 Teile pro Sekunde."},
+
+		"siebfein":   {"branch": "verarbeitung", "tier": 0, "name": "Feines Geflecht", "icon": "k:sieb", "cost": {"sand": 100, "knolle": 60}, "effect": {"mal_siebfunde": 1.4}, "desc": "Das Rüttelsieb findet 40 % mehr."},
+		"ofen2":      {"branch": "verarbeitung", "tier": 1, "name": "Blasebalg",       "icon": "k:ofen", "cost": {"erde": 150, "kohle": 80}, "effect": {"mal_tempo_ofen": 2}, "desc": "Schmelzöfen arbeiten doppelt so schnell."},
+		"stampfer2":  {"branch": "verarbeitung", "tier": 2, "name": "Schweres Werk",   "icon": "k:stampfer", "need": ["ofen2"], "cost": {"eisen": 120, "kupfer": 60}, "effect": {"mal_tempo_ofen": 2, "mal_tempo_stampfer": 2}, "desc": "Knollenstampfer und Schmelzöfen arbeiten noch einmal doppelt so schnell."},
+		"manaofen":   {"branch": "verarbeitung", "tier": 3, "name": "Managlut",        "icon": "m:lava", "need": ["stampfer2"], "cost": {"manakristall": 80, "kohle": 300}, "effect": {"frei_ofen": 1}, "desc": "Schmelzöfen brauchen keine Kohle mehr."},
+
+		"sieb2":      {"branch": "abbau", "tier": 0, "name": "Rüttelwerk",     "icon": "k:sieb", "cost": {"holz": 80, "stein": 40}, "effect": {"mal_tempo_sieb": 2}, "desc": "Rüttelsiebe arbeiten doppelt so schnell."},
+		"bohrer2":    {"branch": "abbau", "tier": 1, "name": "Stahlkrone",     "icon": "k:bohrer", "cost": {"eisen": 50, "stein": 200}, "effect": {"mal_tempo_bohrer": 2, "bohrer_tiefe": 160}, "desc": "Bohrer graben doppelt so schnell und 160 statt 96 Zellen tief."},
+		"hacke":      {"branch": "abbau", "tier": 2, "name": "Weiter Schlag",  "icon": "t:eisen", "cost": {"eisen": 100, "kohle": 100}, "effect": {"plus_hacke": 1}, "desc": "Jeder Schlag mit der Spitzhacke räumt ein größeres Loch."},
+		"bohrer3":    {"branch": "abbau", "tier": 3, "name": "Manakrone",      "icon": "t:mana", "need": ["bohrer2"], "cost": {"manakristall": 60, "eisen": 200}, "effect": {"mal_tempo_bohrer": 2, "bohrer_level": 2}, "desc": "Bohrer brechen auch Basalt und graben noch einmal doppelt so schnell."},
+
+		"rucksack":   {"branch": "kartoffel", "tier": 0, "name": "Große Taschen",  "icon": "s:truhe_0", "cost": {"holz": 60, "knolle": 80}, "effect": {"plus_inventar": 2000}, "desc": "Jeder Spieler trägt 6000 statt 4000 Teile."},
+		"schale":     {"branch": "kartoffel", "tier": 1, "name": "Dicke Schale",   "icon": "m:knolle", "cost": {"knolle": 200, "laub": 80}, "effect": {"plus_leben": 50}, "desc": "Jeder Spieler hat 150 statt 100 Leben."},
+		"wurzel4":    {"branch": "kartoffel", "tier": 2, "name": "Vierte Wurzel",  "icon": "u:wurzel", "cost": {"staerke": 60, "holz": 200}, "effect": {"wurzeln": 4}, "desc": "Du kannst dich an vier Punkten zugleich festhalten."},
+		"manaherz":   {"branch": "kartoffel", "tier": 3, "name": "Manaherz",       "icon": "m:manakristall", "need": ["schale"], "cost": {"manakristall": 50, "staerke": 150}, "effect": {"mal_heilung": 4, "plus_inventar": 4000}, "desc": "Leben wächst viermal so schnell nach, und du trägst 4000 Teile mehr."},
+
+		"klinge":     {"branch": "kampf", "tier": 0, "name": "Scharfe Klinge",   "icon": "w:spaten", "cost": {"holz": 30, "stein": 40}, "effect": {"mal_nahkampf": 1.5}, "desc": "Nahkampf macht 50 % mehr Schaden."},
+		"munition":   {"branch": "kampf", "tier": 1, "name": "Sparsame Ladung",  "icon": "w:schrot", "cost": {"kohle": 60, "holz": 80}, "effect": {"munition_sparen": 0.4}, "desc": "Vier von zehn Schüssen verbrauchen keine Munition."},
+		"tempo":      {"branch": "kampf", "tier": 2, "name": "Flinke Wurzeln",   "icon": "w:splitter", "cost": {"glas": 120, "kupfer": 40}, "effect": {"mal_waffentempo": 1.3}, "desc": "Alle Waffen greifen 30 % schneller an."},
+		"manaladung": {"branch": "kampf", "tier": 3, "name": "Manaladung",       "icon": "w:moerser", "need": ["tempo"], "cost": {"manakristall": 50, "ofenkartoffel": 200}, "effect": {"mal_schaden": 1.5}, "desc": "Alle Waffen machen 50 % mehr Schaden."}
+	}
+}

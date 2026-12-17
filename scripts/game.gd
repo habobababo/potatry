@@ -20,9 +20,9 @@ const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
 const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
 const DIG_R := 10               # größter Radius einer Spitzhacke
 const OPEN_RANGE := 26.0
-const INV_CAP := 4000
+const BASE_INV := 4000
 const AUTOSAVE_SEC := 120.0
-const MAX_HP := 100.0
+const BASE_HP := 100.0
 const HOUSE_LIMIT := 7000       # größter Innenraum (Zellen), der noch als Haus zählt
 
 var world: Node2D
@@ -64,7 +64,11 @@ var my_inv := {}
 var delivered := {}        # mat_id -> anzahl
 var tier := 0
 var unlocked := {}
-var tool := ""             # "" = Spitzhacke, "*waffe", "*abriss", "*kopieren", "*einfuegen", sonst Maschinen-Key
+var tech_done := {}        # Forschung -> true
+var tech_active := ""      # woran gerade geforscht wird
+var tech_prog := {}        # Forschung -> {mat_id: geliefert}
+var _fx := {}              # zusammengerechnete Wirkungen (siehe data/tech.json)
+var tool := ""             # "" = Spitzhacke, "*waffe", "*ausschneiden", "*kopieren", "*einfuegen", "*abriss", sonst Maschinen-Key
 var build_dir := 1
 var build_angle := 45
 var spray_mat := -1
@@ -196,6 +200,9 @@ func _new_world(s: int) -> void:
 		_fill_chest(machines.create("truhe", c.x, c.y, 1, 0), int(c.tier), rng)
 	delivered = {}
 	tier = 0
+	tech_done = {}
+	tech_active = ""
+	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
 
@@ -291,6 +298,7 @@ func _add_player(pid: int, pname: String) -> Node2D:
 	p.name = "P%d" % pid
 	p.position = Vector2(spawn.x * CELL, spawn.y * CELL - 1)
 	p.target = p.position
+	p.max_hp = max_hp()
 	players_node.add_child(p)
 	players[pid] = p
 	return p
@@ -349,6 +357,7 @@ func _physics_process(_dt: float) -> void:
 			_send("req_eat", [])
 		if _frame > 70 and _frame < 120 and _frame % 2 == 0:
 			_send("req_dig", [spawn.x + 4, spawn.y + 3])
+	_poll_pad(_dt)
 	_handle_tools()
 	_lmb_edge = false
 	_rmb_edge = false
@@ -432,6 +441,8 @@ func _feature_step() -> void:
 			my_inv[Defs.mid("knolle")] = 50
 			my_inv[Defs.mid("holz")] = 1000
 			my_inv[Defs.mid("laub")] = 50
+			tech_done = {"band2": true}
+			_recompute_unlocks()
 			# Band 1 endet direkt an der Mutterknolle (rechte Kante x=447), Band 2 speist Band 1
 			req_build_line("band", 520, 100, 448, 100, -1)
 			# Einrasten: vom rechten Ende von Band 1 aus nach rechts ziehen (Maus 2 Zellen daneben, 3 Zellen tiefer)
@@ -488,7 +499,7 @@ func _feature_step() -> void:
 			var m: Dictionary = {"id": 9999, "type": "tomate", "x": local.position.x / CELL + 6, "y": local.position.y / CELL, "vx": 0.0, "vy": 0.0, "hp": 16.0, "cd": 0, "jt": 5, "ground": false, "face": -1}
 			mobs.list.append(m)
 		1260:
-			_check("Tomate trifft den Spieler", local.hp < MAX_HP, local.hp)
+			_check("Tomate trifft den Spieler", local.hp < max_hp(), local.hp)
 			local.position = Vector2(482, 116) * CELL
 		1265:
 			# Steinschleuder bauen und auf eine Tomate schießen
@@ -514,11 +525,11 @@ func _feature_step() -> void:
 			req_sleep(_ft_bed)
 			_check("im Bett eingeschlafen", local.sleeping_bed == _ft_bed)
 		1303:
-			_check("Nacht übersprungen, Tomaten weg, Leben voll", not is_night() and mobs.list.filter(func(m): return not m.has("home")).is_empty() and local.hp >= MAX_HP, [day_t, mobs.list.size(), local.hp])
+			_check("Nacht übersprungen, Tomaten weg, Leben voll", not is_night() and mobs.list.filter(func(m): return not m.has("home")).is_empty() and local.hp >= max_hp(), [day_t, mobs.list.size(), local.hp])
 			_check("aufgewacht", local.sleeping_bed == 0)
 			var h0 := float(hp[peer_names[1]])
 			damage_player(1, 500.0, 0.0)
-			_check("Tod: Neustart am Bett", local.position.distance_to(Vector2(beds[peer_names[1]]) * CELL) < 4.0 and float(hp[peer_names[1]]) == MAX_HP, [local.position / CELL, h0])
+			_check("Tod: Neustart am Bett", local.position.distance_to(Vector2(beds[peer_names[1]]) * CELL) < 4.0 and float(hp[peer_names[1]]) == max_hp(), [local.position / CELL, h0])
 		1310:
 			save_game(true)
 			var bands_before: Array = machines.list.values().filter(func(m): return m.beh == "band").map(func(m): return m.w)
@@ -545,6 +556,7 @@ func _process(dt: float) -> void:
 	if local:
 		local.pick = my_pick
 		cam.position = local.position + Vector2(0, -10)
+		Defs.pad.cross = get_viewport().get_canvas_transform() * aim_pos()
 	if is_host:
 		_autosave += dt
 		if _autosave >= AUTOSAVE_SEC:
@@ -555,7 +567,10 @@ func _process(dt: float) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if not initialized:
 		return
-	if ev is InputEventMouseButton:
+	if ev is InputEventJoypadButton:
+		if ev.pressed:
+			_pad_button(ev.button_index)
+	elif ev is InputEventMouseButton:
 		var mb := ev as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if _lmb and not mb.pressed:
@@ -567,6 +582,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_rmb = mb.pressed
 			if mb.pressed:
 				_rmb_edge = true
+		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
+			if mb.pressed:
+				pipette()
 		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var up := mb.button_index == MOUSE_BUTTON_WHEEL_UP
 			if mb.shift_pressed:
@@ -585,16 +603,17 @@ func _unhandled_input(ev: InputEvent) -> void:
 					_send("req_undo", [k.shift_pressed])
 				KEY_Y:
 					_send("req_undo", [true])
+				KEY_X:
+					set_tool("*ausschneiden")
 				KEY_C:
 					set_tool("*kopieren")
 				KEY_V:
 					set_tool("*einfuegen")
 			return
-		if k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
-			var list := build_list()
-			var n := k.physical_keycode - KEY_1 + (9 if k.shift_pressed else 0)
-			if n < list.size():
-				set_tool(list[n])
+		if is_edit_tool(tool) and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + hud.EDIT_MODES.size():
+			set_tool(hud.EDIT_MODES[k.physical_keycode - KEY_1][0])
+		elif k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
+			hud.inventory.use_slot(k.physical_keycode - KEY_1)
 		elif k.physical_keycode == KEY_0 or k.physical_keycode == KEY_ESCAPE and tool != "":
 			set_tool("")
 			get_viewport().set_input_as_handled()
@@ -602,29 +621,168 @@ func _unhandled_input(ev: InputEvent) -> void:
 			_cycle_weapon()
 		elif ev.is_action("werkbank"):
 			hud.toggle_craft()
+		elif ev.is_action("cfg_nehmen"):
+			_take_cfg()
+		elif ev.is_action("cfg_geben") and _cfg_clip.is_empty():
+			hud.toast("Erst mit V die Einstellungen einer Maschine aufnehmen.", 2.0)
 		elif ev.is_action("essen"):
 			_send("req_eat", [])
 		elif ev.is_action("drehen"):
-			if tool == "*einfuegen":
-				builder.mirror()
-			elif tool_beh() == "werfer":
-				build_angle = posmod(build_angle + (-45 if k.shift_pressed else 45), 360)
-			else:
-				build_dir = -build_dir
+			rotate_build(-45 if k.shift_pressed else 45)
 		elif ev.is_action("material"):
 			cycle_spray(1)
 		elif ev.is_action("benutzen"):
-			var m: Dictionary = machines.at_cell(_mouse_cell().x, _mouse_cell().y)
-			if not m.is_empty() and m.beh == "bett":
-				_send("req_sleep", [m.id])
-			elif not m.is_empty() and m.beh == "truhe":
-				_send("req_open", [m.id])
-			elif not m.is_empty() and m.beh not in ["tuer"]:
-				hud.open_config(m.id)
+			use_machine(machines.at_cell(_mouse_cell().x, _mouse_cell().y))
 		elif ev.is_action("abreissen"):
-			set_tool("" if tool == "*abriss" else "*abriss")
+			toggle_edit()
+		elif k.physical_keycode == KEY_DELETE:
+			set_tool("*abriss")
 		elif ev.is_action("speichern") and is_host:
 			save_game()
+
+
+## Drehen: Richtung, Werfer-Winkel oder beim Einfügen spiegeln
+func rotate_build(step: int) -> void:
+	if tool == "*einfuegen":
+		builder.mirror()
+	elif tool_beh() == "werfer":
+		build_angle = posmod(build_angle + step, 360)
+	else:
+		build_dir = -build_dir
+
+
+func use_machine(m: Dictionary) -> void:
+	if m.is_empty() or m.beh == "tuer":
+		return
+	if m.beh == "bett":
+		_send("req_sleep", [m.id])
+	elif m.beh == "truhe":
+		_send("req_open", [m.id])
+	else:
+		hud.open_config(m.id)
+
+
+# ---------------------------------------------------------------- Gamepad
+
+var _pad_rt := false
+var _pad_lt := false
+var _pad_pour := false     # rechter Trigger schüttet gerade aus
+var pour_mode := false     # Material aus der Leiste gewählt: rechter Trigger schüttet
+
+
+## Weltposition, auf die gezielt wird: Maus oder rechter Stick
+func aim_pos() -> Vector2:
+	if Defs.pad.stick_aim and local:
+		return local.hand_pos() + Defs.pad.aim_at
+	return get_global_mouse_position()
+
+
+## Sticks und Trigger: rechter Trigger = linke Maustaste, linker Trigger = Wurzel schießen
+func _poll_pad(dt: float) -> void:
+	var pad: CanvasLayer = Defs.pad
+	var blocked: bool = pad.window() != null
+	var rt: bool = not blocked and pad.trigger(true)
+	var lt: bool = not blocked and pad.trigger(false)
+	if rt or lt:
+		pad.active = true
+	if not blocked:
+		var half := get_viewport_rect().size / zoom * 0.5 - Vector2(8, 8)
+		var reach := 110.0
+		if tool == "":
+			reach = (float(Defs.tools.get(my_pick, {}).get("reach", 30)) + 2.0) * CELL
+		pad.move_aim(dt, tool != "" and tool != "*waffe", reach, half)
+	_pad_pour = rt and pour_mode
+	if pour_mode:
+		rt = false
+	if rt != _pad_rt:
+		_pad_rt = rt
+		_lmb = rt
+		if rt:
+			_lmb_edge = true
+		else:
+			_lmb_release = not blocked
+	if lt and not _pad_lt:
+		_rmb_edge = true
+	_pad_lt = lt
+
+
+func _pad_button(b: int) -> void:
+	match b:
+		JOY_BUTTON_LEFT_SHOULDER:
+			hud.inventory.move_sel(-1)
+		JOY_BUTTON_RIGHT_SHOULDER:
+			hud.inventory.move_sel(1)
+		JOY_BUTTON_Y:
+			hud.inventory.toggle()
+		JOY_BUTTON_X:
+			if is_edit_tool(tool):
+				_next_edit()
+			else:
+				_pad_use()
+		JOY_BUTTON_B:
+			set_tool("")
+		JOY_BUTTON_LEFT_STICK:
+			_send("req_undo", [false])
+		JOY_BUTTON_RIGHT_STICK:
+			pipette()
+		JOY_BUTTON_DPAD_LEFT:
+			rotate_build(15)
+		JOY_BUTTON_DPAD_RIGHT:
+			_send("req_eat", [])
+		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
+			zoom = clampf(zoom * (1.15 if b == JOY_BUTTON_DPAD_UP else 1.0 / 1.15), 1.0, 6.0)
+			cam.zoom = Vector2(zoom, zoom)
+		JOY_BUTTON_BACK:
+			hud.techtree.toggle()
+		JOY_BUTTON_START:
+			hud.toggle_pause()
+
+
+## Maschine unter dem Fadenkreuz, sonst die nächste neben der Figur
+func _pad_use() -> void:
+	var c := _mouse_cell()
+	var m: Dictionary = machines.at_cell(c.x, c.y)
+	if m.is_empty() or m.beh == "tuer":
+		var best := 26.0
+		var at: Vector2 = local.position / CELL - Vector2(0, 4)
+		for q in machines.list.values():
+			if q.beh in ["tuer", "ziel"] or q.beh == "truhe" and q.cfg.get("open", false):
+				continue
+			# Abstand zur Kante, damit lange Bänder und große Maschinen gleich behandelt werden
+			var near := Vector2(clampf(at.x, q.x, q.x + q.w), clampf(at.y, q.y, q.y + q.h))
+			var d := near.distance_to(at)
+			if d < best:
+				best = d
+				m = q
+	if m.is_empty() or m.beh == "tuer":
+		hud.toast("Keine Maschine in der Nähe.", 1.5)
+	else:
+		use_machine(m)
+
+
+func _next_edit() -> void:
+	var modes: Array = hud.EDIT_MODES.map(func(e): return e[0])
+	var i := modes.find(tool)
+	for k in modes.size():
+		i = (i + 1) % modes.size()
+		if modes[i] != "*einfuegen" or not builder.clip.is_empty():
+			set_tool(modes[i])
+			return
+
+
+func is_edit_tool(t: String) -> bool:
+	return t in ["*ausschneiden", "*kopieren", "*einfuegen", "*abriss"]
+
+
+## X: Menü zum Bearbeiten öffnen (mit dem zuletzt benutzten Punkt) oder schließen
+func toggle_edit() -> void:
+	if is_edit_tool(tool):
+		set_tool("")
+	else:
+		set_tool(_edit_last)
+
+
+var _edit_last := "*ausschneiden"
 
 
 func set_tool(t: String) -> void:
@@ -635,9 +793,111 @@ func set_tool(t: String) -> void:
 		hud.toast("%s ist noch nicht freigeschaltet." % Defs.machines[t].name)
 		return
 	tool = t
+	pour_mode = false
+	_pick_cfg = {}
+	if is_edit_tool(t) and t != "*einfuegen":
+		_edit_last = t
 	_line_start = Vector2i(-1, -1)
 	machines.ghost = {}
 	builder.reset()
+
+
+# ---------------------------------------------------------------- Pipette, Einstellungen übertragen
+
+var _pick_cfg := {}        # Pipette: {type, cfg}
+var _cfg_clip := {}        # V: {type, cfg, dir}
+var _cfg_done := {}        # bei diesem Tastendruck schon übertragen
+
+
+## Mittelklick: Maschine unter der Maus samt Einstellungen zum Bauen wählen, ins Leere = Spitzhacke
+func pipette() -> void:
+	var c := _mouse_cell()
+	var m: Dictionary = machines.at_cell(c.x, c.y)
+	var type := ""
+	if not m.is_empty():
+		type = str(m.type)
+	elif world.inside(c.x, c.y) and world.get_mat(c.x, c.y) == Defs.mid("mauer"):
+		type = "wand"
+	if type == "" or not Defs.machines[type].get("buildable", true):
+		set_tool("")
+		return
+	set_tool(type)
+	if tool != type:
+		return                 # noch nicht freigeschaltet
+	build_dir = 1
+	if not m.is_empty() and m.beh != "band":
+		# beim Band bestimmt die Zugrichtung, wohin es läuft
+		build_dir = int(m.dir)
+		_pick_cfg = {"type": type, "cfg": m.cfg.duplicate(true)}
+		build_angle = int(m.cfg.get("angle", build_angle))
+
+
+## V: Einstellungen der Maschine unter der Maus merken
+func _take_cfg() -> void:
+	var c := _mouse_cell()
+	var m: Dictionary = machines.at_cell(c.x, c.y)
+	if m.is_empty() or not (CFG_KEYS.has(m.beh) or m.beh in ["band", "aufzug", "sieb", "bohrer"]):
+		hud.toast("Zeig auf eine Maschine mit Einstellungen.", 2.0)
+		return
+	_cfg_clip = {"type": m.type, "cfg": m.cfg.duplicate(true), "dir": int(m.dir)}
+	hud.toast("Einstellungen von %s gemerkt. B halten und über andere fahren." % Defs.machines[m.type].name, 2.5)
+
+
+## B halten: auf jede gleiche Maschine unter der Maus übertragen
+func _give_cfg(m: Dictionary) -> void:
+	if not Input.is_action_pressed("cfg_geben") or get_viewport().gui_get_focus_owner() is LineEdit:
+		_cfg_done.clear()
+		return
+	if _cfg_clip.is_empty() or m.is_empty() or _cfg_done.has(m.id):
+		return
+	_cfg_done[m.id] = true
+	if m.type != _cfg_clip.type:
+		hud.toast("Gemerkt ist %s, das passt hier nicht." % Defs.machines[_cfg_clip.type].name, 2.0)
+		return
+	_send("req_config", [m.id, _cfg_clip.cfg.duplicate(true), _cfg_clip.dir])
+	mobs._play(["mana_klein", m.x + m.w * 0.5, m.y + m.h * 0.5])
+	hud.toast("Einstellungen übertragen.", 1.2)
+
+
+# ---------------------------------------------------------------- Lagertruhe
+
+const STORE_RANGE := 60.0
+
+
+## how: "alles" | "gleiches" (nur was schon drin liegt) | "raus" (mat) | "raus_alles"
+@rpc("any_peer", "call_remote", "reliable")
+func req_store(id: int, how: String, mat: int) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	var m: Dictionary = machines.list.get(id, {})
+	if inv == null or p == null or m.is_empty() or m.beh != "lager":
+		return
+	if p.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) > STORE_RANGE * CELL:
+		_toast_to(pid, "Geh näher an die Lagertruhe.")
+		return
+	var into := how in ["alles", "gleiches"]
+	var from: Dictionary = inv if into else m.buf
+	var to: Dictionary = m.buf if into else inv
+	var room: int = machines.buffer(m, 3000) - int(m.n) if into else inv_cap() - _inv_total(inv)
+	var moved := 0
+	for k in from.keys():
+		if how == "gleiches" and not m.buf.has(k) or how == "raus" and k != mat:
+			continue
+		var n := mini(int(from[k]), room - moved)
+		if n <= 0:
+			continue
+		to[k] = int(to.get(k, 0)) + n
+		_pay(from, {k: n})
+		moved += n
+	if moved == 0:
+		_toast_to(pid, "Hier passt nichts mehr hinein." if room <= 0 and into else ("Dein Inventar ist voll." if room <= 0 else "Nichts Passendes da."))
+		return
+	m.n = int(m.n) + (moved if into else -moved)
+	_machine_dirty[id] = true
+	_mark_inv(pid)
 
 
 ## Verhalten der gewählten Maschine, "" wenn gerade nichts gebaut wird
@@ -689,6 +949,15 @@ func _cycle_weapon() -> void:
 	hud.toast(Defs.weapons[weapon].name, 1.2)
 
 
+## Eine bestimmte Waffe ziehen (Leiste)
+func use_weapon(key: String) -> void:
+	if not my_weapons.has(key):
+		hud.toast("%s hast du noch nicht. C öffnet die Werkbank." % Defs.weapons[key].name)
+		return
+	weapon = key
+	set_tool("*waffe")
+
+
 func build_list() -> Array:
 	var out: Array = []
 	for k in Defs.machine_order:
@@ -710,14 +979,14 @@ func cycle_spray(d: int) -> void:
 
 
 func _mouse_cell() -> Vector2i:
-	var p := get_global_mouse_position()
+	var p := aim_pos()
 	return Vector2i(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
 
 
 func _handle_tools() -> void:
 	if local == null:
 		return
-	var mp := get_global_mouse_position()
+	var mp := aim_pos()
 	var mc := _mouse_cell()
 	local.aim = mp
 	local.flags &= ~(3 | 32)
@@ -725,6 +994,7 @@ func _handle_tools() -> void:
 	machines.hover_id = hover.get("id", 0)
 	var in_range := local.position.distance_to(mp) <= DIG_RANGE * CELL
 	machines.dig_mark = {}
+	_give_cfg({} if hud.blocks_mouse() else hover)
 	if hud.blocks_mouse():
 		machines.ghost = {}
 		return
@@ -733,7 +1003,7 @@ func _handle_tools() -> void:
 		var msg: String = local.shoot_root(mp)
 		if msg != "":
 			hud.toast(msg, 2.0)
-	if Input.is_action_pressed("schuetten") and not get_viewport().gui_get_focus_owner() is LineEdit:
+	if (_pad_pour or Input.is_action_pressed("schuetten")) and not get_viewport().gui_get_focus_owner() is LineEdit:
 		if spray_mat < 0 or int(my_inv.get(spray_mat, 0)) <= 0:
 			cycle_spray(1)
 		if spray_mat >= 0:
@@ -741,7 +1011,7 @@ func _handle_tools() -> void:
 			local.spray_color = Defs.colors[spray_mat]
 			if _frame % 2 == 0:
 				_send("req_spray", [local.hand_pos(), mp, spray_mat])
-	if tool in ["*abriss", "*kopieren", "*einfuegen"]:
+	if is_edit_tool(tool):
 		if tool != "*einfuegen":
 			machines.ghost = {}
 		builder.handle(tool, mc, _lmb_edge, _lmb, _lmb_release)
@@ -754,7 +1024,7 @@ func _handle_tools() -> void:
 			cycle_spray(1)
 		var t: Dictionary = Defs.tools.get(my_pick, {})
 		var dt := dig_target(mp)
-		machines.dig_mark = {"x": dt.x, "y": dt.y, "r": int(t.get("radius", 4)), "ok": dt.hard == 0}
+		machines.dig_mark = {"x": dt.x, "y": dt.y, "r": mini(dig_radius(t), DIG_R), "ok": dt.hard == 0}
 		if _lmb and not (local.flags & 2):
 			local.flags |= 1
 			if _dig_cd <= 0.0:
@@ -766,7 +1036,10 @@ func _handle_tools() -> void:
 		local.flags |= 32
 		local.weapon = weapon
 		if _lmb and _attack_cd <= 0.0 and Defs.weapons.has(weapon):
-			_attack_cd = float(Defs.weapons[weapon].get("cooldown", 0.4))
+			_attack_cd = float(Defs.weapons[weapon].get("cooldown", 0.4)) / fx("mal_waffentempo", 1.0)
+			var ammo := Defs.mid(str(Defs.weapons[weapon].get("ammo", "")))
+			if ammo < 0 or int(my_inv.get(ammo, 0)) > 0:
+				local.play_attack(weapon)
 			_send("req_attack", [weapon, mp])
 		return
 	# Baumodus
@@ -779,7 +1052,13 @@ func _handle_tools() -> void:
 	var ok: bool = in_range and machines.can_place(tool, gx, gy) and _can_afford(my_inv, tool)
 	machines.ghost = {"type": tool, "x": gx, "y": gy, "dir": build_dir, "angle": build_angle, "ok": ok}
 	if _lmb_edge and ok:
-		_send("req_build", [tool, gx, gy, build_dir, build_angle])
+		var cfg := {}
+		if _pick_cfg.get("type", "") == tool:
+			# mit der Pipette aufgenommen: Einstellungen mitgeben, der Winkel bleibt drehbar
+			cfg = _pick_cfg.cfg.duplicate(true)
+			if cfg.has("angle"):
+				cfg.angle = build_angle
+		_send("req_build", [tool, gx, gy, build_dir, build_angle, cfg])
 
 
 ## Linien bauen: Taste drücken = Anfang, ziehen, loslassen = bauen
@@ -866,7 +1145,7 @@ func _ensure_inv(pname: String) -> void:
 	if not picks.has(pname) or not Defs.tools.has(picks[pname]):
 		picks[pname] = Defs.tool_order[0]
 	if not hp.has(pname):
-		hp[pname] = MAX_HP
+		hp[pname] = max_hp()
 
 
 func _inv_for(pid: int):
@@ -912,6 +1191,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version,
+		"tech": [tech_done, tech_active, tech_prog],
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -936,7 +1216,7 @@ func req_dig(cx: int, cy: int) -> void:
 	if p.position.distance_to(Vector2(cx, cy) * CELL) > (float(t.get("reach", 30)) + 14.0) * CELL:
 		return
 	_dig_at[pid] = now
-	var r := mini(int(t.get("radius", 4)), DIG_R)
+	var r := mini(dig_radius(t), DIG_R)
 	var lvl := int(t.get("level", 0))
 	var power := float(t.get("power", 1))
 	var scoop: bool = world.is_liquid(cx, cy)
@@ -948,7 +1228,7 @@ func req_dig(cx: int, cy: int) -> void:
 	for o in _dig_offsets:
 		if o.length_squared() > r * r:
 			break
-		if total >= INV_CAP:
+		if total >= inv_cap():
 			_hint(pid, "Dein Inventar ist voll.")
 			break
 		var x: int = cx + o.x
@@ -1122,7 +1402,7 @@ func req_spray(from: Vector2, to: Vector2, mat: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func req_build(type: String, x: int, y: int, dir: int, angle: int) -> void:
+func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictionary = {}) -> void:
 	if not is_host:
 		return
 	var pid := _sid()
@@ -1139,6 +1419,8 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int) -> void:
 		if inv[id] <= 0:
 			inv.erase(id)
 	var m: Dictionary = machines.create(type, x, y, dir, angle)
+	if not cfg.is_empty():
+		apply_cfg(m, cfg)
 	_machine_dirty[m.id] = true
 	builder.record(peer_names[pid], {"add": [builder.copy_of(m.id)]})
 	_mark_inv(pid)
@@ -1196,13 +1478,15 @@ func req_attack(key: String, aim: Vector2) -> void:
 		return
 	if not weapons_owned.get(peer_names[pid], []).has(key):
 		return
-	var w: Dictionary = Defs.weapons[key]
+	var w: Dictionary = Defs.weapons[key].duplicate()
+	w.damage = float(w.get("damage", 3)) * fx("mal_schaden", 1.0) * (fx("mal_nahkampf", 1.0) if str(w.get("kind", "")) == "nah" else 1.0)
 	var now := Time.get_ticks_msec()
-	if now - int(_attack_at.get(pid, 0)) < int(float(w.get("cooldown", 0.4)) * 900.0):
+	if now - int(_attack_at.get(pid, 0)) < int(float(w.get("cooldown", 0.4)) * 900.0 / fx("mal_waffentempo", 1.0)):
 		return
 	_attack_at[pid] = now
 	var origin: Vector2 = p.hand_pos() / CELL
 	if str(w.get("kind", "schuss")) == "nah":
+		mobs._event(["angriff", pid, key])
 		mobs.melee(origin, aim / CELL, w)
 		return
 	var ammo := Defs.mid(str(w.get("ammo", "")))
@@ -1210,8 +1494,10 @@ func req_attack(key: String, aim: Vector2) -> void:
 		if int(inv.get(ammo, 0)) <= 0:
 			_toast_to(pid, "Keine Munition: %s" % Defs.mat_name(ammo))
 			return
-		_pay(inv, {ammo: 1})
-		_mark_inv(pid)
+		if randf() >= fx("munition_sparen", 0.0):
+			_pay(inv, {ammo: 1})
+			_mark_inv(pid)
+	mobs._event(["angriff", pid, key])
 	mobs.shoot(origin, aim / CELL, w, ammo)
 
 
@@ -1247,7 +1533,7 @@ func req_eat() -> void:
 	if inv == null:
 		return
 	var pname: String = peer_names[pid]
-	if float(hp[pname]) >= MAX_HP - 0.5:
+	if float(hp[pname]) >= max_hp() - 0.5:
 		_toast_to(pid, "Du bist satt.")
 		return
 	var best := -1
@@ -1259,7 +1545,7 @@ func req_eat() -> void:
 		return
 	_pay(inv, {best: 1})
 	_mark_inv(pid)
-	_set_hp(pid, minf(MAX_HP, float(hp[pname]) + Defs.food[best]))
+	_set_hp(pid, minf(max_hp(), float(hp[pname]) + Defs.food[best]))
 	_toast_to(pid, "Mmh, %s (+%d)" % [Defs.mat_name(best), Defs.food[best]])
 
 
@@ -1443,7 +1729,7 @@ func _check_sleep() -> void:
 	mobs.clear_all()
 	for pid in players.keys():
 		_set_sleep(pid, 0)
-		_set_hp(pid, MAX_HP)
+		_set_hp(pid, max_hp())
 	for peer in ready_peers:
 		rpc_id(peer, "rx_time", day_t, nights)
 	_broadcast_toast("Guten Morgen! Ihr habt die Nacht verschlafen.")
@@ -1461,10 +1747,10 @@ func _tick_health() -> void:
 			damage_player(pid, 14.0, pc.x)
 	for pid in players:
 		var pname: String = peer_names.get(pid, "")
-		if pname == "" or float(hp.get(pname, MAX_HP)) >= MAX_HP:
+		if pname == "" or float(hp.get(pname, max_hp())) >= max_hp():
 			continue
 		if now - float(_hurt_at.get(pname, -100.0)) > 6.0:
-			_set_hp(pid, minf(MAX_HP, float(hp[pname]) + 1.0))
+			_set_hp(pid, minf(max_hp(), float(hp[pname]) + fx("mal_heilung", 1.0)))
 
 
 func _set_hp(pid: int, v: float) -> void:
@@ -1482,7 +1768,7 @@ func damage_player(pid: int, dmg: float, _from_x: float) -> void:
 	if pname == "":
 		return
 	_hurt_at[pname] = Time.get_ticks_msec() / 1000.0
-	var v := float(hp.get(pname, MAX_HP)) - dmg
+	var v := float(hp.get(pname, max_hp())) - dmg
 	if v > 0.0:
 		_set_hp(pid, v)
 		return
@@ -1514,7 +1800,7 @@ func _die(pid: int) -> void:
 			pos = Vector2(b) * CELL
 		else:
 			beds.erase(pname)
-	_set_hp(pid, MAX_HP)
+	_set_hp(pid, max_hp())
 	if pid == 1:
 		rx_respawn(pos)
 	else:
@@ -1553,6 +1839,7 @@ const CFG_KEYS := {
 	"trichter": ["filter", "interval"],
 	"verteiler": ["mode", "outs"],
 	"werfer": ["angle", "power", "interval", "spread"],
+	"lager": ["out"],
 }
 
 
@@ -1591,6 +1878,8 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 		m.cfg.power = clampi(int(m.cfg.power), 1, 24)
 		m.cfg.interval = clampi(int(m.cfg.interval), 1, 30)
 		m.cfg.spread = clampi(int(m.cfg.spread), 0, 10)
+	if m.beh == "lager":
+		m.cfg.out = str(m.cfg.out)
 	if m.beh == "trichter":
 		m.cfg.interval = clampi(int(m.cfg.interval), 1, 30)
 	if m.beh == "verteiler":
@@ -1604,6 +1893,7 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 ## Lieferung an die Mutterknolle (Host)
 func deliver(mat: int) -> void:
 	delivered[mat] = int(delivered.get(mat, 0)) + 1
+	_research(mat)
 	_progress_dirty = true
 	if tier < Defs.tiers.size():
 		var goal: Dictionary = Defs.tiers[tier].get("goal", {})
@@ -1623,6 +1913,106 @@ func _recompute_unlocks() -> void:
 	for i in mini(tier, Defs.tiers.size()):
 		for k in Defs.tiers[i].get("unlock", []):
 			unlocked[k] = true
+	_fx = {}
+	for key in tech_done:
+		var d: Dictionary = Defs.tech.get(key, {})
+		for k in d.get("unlock", []):
+			unlocked[k] = true
+		var e: Dictionary = d.get("effect", {})
+		for k in e:
+			var v := float(e[k])
+			if str(k).begins_with("mal_"):
+				_fx[k] = float(_fx.get(k, 1.0)) * v
+			elif str(k).begins_with("plus_"):
+				_fx[k] = float(_fx.get(k, 0.0)) + v
+			else:
+				_fx[k] = maxf(float(_fx.get(k, v)), v)
+	for p in players.values():
+		p.max_hp = max_hp()
+
+
+# ---------------------------------------------------------------- Forschung
+
+## Wirkung der Forschung; ohne passende Forschung der Grundwert
+func fx(key: String, base: float) -> float:
+	return float(_fx.get(key, base))
+
+
+func max_hp() -> float:
+	return BASE_HP + fx("plus_leben", 0.0)
+
+
+func inv_cap() -> int:
+	return BASE_INV + int(fx("plus_inventar", 0.0))
+
+
+func dig_radius(t: Dictionary) -> int:
+	return int(t.get("radius", 4)) + int(fx("plus_hacke", 0.0))
+
+
+## Förderband-Stufe 0–3 (Aussehen)
+func band_level() -> int:
+	return int(fx("plus_bandstufe", 0.0))
+
+
+## Warum geht die Forschung noch nicht? "" = sie geht
+func tech_locked(key: String) -> String:
+	var d: Dictionary = Defs.tech.get(key, {})
+	if d.is_empty():
+		return "unbekannt"
+	if tier < int(d.get("tier", 0)):
+		return "ab Mutterpotato-Stufe %d" % int(d.tier)
+	for n in d.get("need", []):
+		if not tech_done.has(n) and Defs.tech.has(n):
+			return "braucht %s" % Defs.tech[n].name
+	return ""
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_research(key: String) -> void:
+	if not is_host or tech_done.has(key) or key == tech_active:
+		return
+	var pid := _sid()
+	var why := tech_locked(key)
+	if why != "":
+		_toast_to(pid, "Noch gesperrt: %s." % why)
+		return
+	tech_active = key
+	_progress_dirty = true
+	_broadcast_toast("%s wählt die Forschung „%s“." % [peer_names.get(pid, "?"), Defs.tech[key].name])
+	_check_research()
+
+
+## Eine Lieferung zählt auch für die laufende Forschung (Host)
+func _research(mat: int) -> void:
+	if tech_active == "":
+		return
+	var need := int(Defs.tech_cost_ids(tech_active).get(mat, 0))
+	if need <= 0:
+		return
+	if not tech_prog.has(tech_active):
+		tech_prog[tech_active] = {}
+	var have := int(tech_prog[tech_active].get(mat, 0))
+	if have < need:
+		tech_prog[tech_active][mat] = have + 1
+		if have + 1 == need:
+			_check_research()
+
+
+func _check_research() -> void:
+	var cost := Defs.tech_cost_ids(tech_active)
+	if not _has(tech_prog.get(tech_active, {}), cost):
+		return
+	var key := tech_active
+	tech_active = ""
+	tech_prog.erase(key)
+	var before := band_level()
+	tech_done[key] = true
+	_progress_dirty = true
+	_recompute_unlocks()
+	if band_level() > before:
+		machines.start_wave()
+	_broadcast_toast("Erforscht: %s!\n%s" % [Defs.tech[key].name, Defs.tech[key].get("desc", "")])
 
 
 func _broadcast_toast(msg: String) -> void:
@@ -1669,7 +2059,7 @@ func _net_sync() -> void:
 		if _inv_dirty.has(peer):
 			rpc_id(peer, "rx_inv", _inv_for(peer))
 		if _progress_dirty:
-			rpc_id(peer, "rx_progress", delivered, tier)
+			rpc_id(peer, "rx_progress", delivered, tier, [tech_done, tech_active, tech_prog])
 	_inv_dirty.clear()
 	_machine_dirty.clear()
 	_progress_dirty = false
@@ -1712,6 +2102,9 @@ func rx_init(data: Dictionary) -> void:
 	world.mark_all_dirty()
 	delivered = data.delivered
 	tier = data.tier
+	tech_done = data.tech[0]
+	tech_active = data.tech[1]
+	tech_prog = data.tech[2]
 	my_inv = data.inv
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
@@ -1725,7 +2118,7 @@ func rx_init(data: Dictionary) -> void:
 		if pid != multiplayer.get_unique_id():
 			_add_player(pid, names[pid])
 	_spawn_local(multiplayer.get_unique_id(), data.you)
-	local.set_hp(float(data.get("hp", MAX_HP)))
+	local.set_hp(float(data.get("hp", max_hp())))
 	if data.get("bed") != null:
 		local.position = Vector2(data.bed) * CELL
 		cam.position = local.position
@@ -1782,7 +2175,7 @@ func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String, roots: Packe
 		p.flags = flags
 		p.aim = aim
 		p.weapon = wpn
-		p.set_root_points(roots.slice(0, 3))
+		p.set_root_points(roots.slice(0, 8))
 		p.pick = picks.get(p.pname, "holz")
 
 
@@ -1860,10 +2253,16 @@ func rx_inv(inv: Dictionary) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func rx_progress(d: Dictionary, t: int) -> void:
+func rx_progress(d: Dictionary, t: int, tech: Array) -> void:
 	delivered = d
 	tier = t
+	tech_done = tech[0]
+	tech_active = tech[1]
+	tech_prog = tech[2]
+	var before := band_level()
 	_recompute_unlocks()
+	if band_level() > before:
+		machines.start_wave()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1917,7 +2316,11 @@ func save_game(quiet: bool = false) -> void:
 	var invs := {}
 	for n in inventories:
 		invs[n] = _ids_to_keys(inventories[n])
+	var research := {}
+	for k in tech_prog:
+		research[k] = _ids_to_keys(tech_prog[k])
 	var data := {
+		"tech_done": tech_done.keys(), "tech_active": tech_active, "tech_prog": research,
 		"format": 2, "map": map_version, "picks": picks, "version": Defs.VERSION, "seed": seed_value, "spawn": spawn,
 		"mats": keys, "size": world.cells.size(),
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD),
@@ -1985,6 +2388,18 @@ func load_game(n: String) -> bool:
 		inventories[k] = _keys_to_ids(data.inventories[k])
 	delivered = _keys_to_ids(data.delivered)
 	tier = int(data.tier)
+	# bis 0.4 liefen alle Bänder mit dem Tempo der zweiten Stufe – das bleibt alten Welten erhalten
+	tech_done = {}
+	for k in data.get("tech_done", ["band2"]):
+		if Defs.tech.has(k):
+			tech_done[k] = true
+	tech_active = str(data.get("tech_active", ""))
+	if not Defs.tech.has(tech_active):
+		tech_active = ""
+	tech_prog = {}
+	for k in data.get("tech_prog", {}):
+		if Defs.tech.has(k):
+			tech_prog[k] = _keys_to_ids(data.tech_prog[k])
 	day_t = float(data.get("day_t", Defs.day.start))
 	nights = int(data.get("nights", 0))
 	weapons_owned = {}

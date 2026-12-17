@@ -1,14 +1,17 @@
 extends CanvasLayer
-## HUD: Inventar, Ziele der Mutterknolle, Bauleiste, Maschinen-Einstellungen, Pausenmenü.
+## HUD: Status, Ziele der Mutterknolle, Bauleiste, Maschinen-Einstellungen, Pausenmenü.
 
 const Style := preload("res://scripts/style.gd")
+const InventoryScript := preload("res://scripts/inventory.gd")
+const TechScript := preload("res://scripts/techtree.gd")
 
 var game: Node2D
 var config_id := 0
 
 var _inv_label: RichTextLabel
 var _goal_label: RichTextLabel
-var _hotbar: HBoxContainer
+var techtree: PanelContainer    # Forschung (T)
+var inventory: PanelContainer   # Inventarfenster + Belegung der Leiste
 var _toast: Label
 var _toast_t := 0.0
 var _help: Label
@@ -19,7 +22,6 @@ var _pause: PanelContainer
 var _pause_info: Label
 var _invite_box: VBoxContainer
 var _plist: Label
-var _hot_sig := ""
 var _clock: Label
 var _hp_bar: ProgressBar
 var _hp_label: Label
@@ -34,6 +36,10 @@ var _refresh := 0.0
 var _help_t := 45.0
 
 
+const HELP_KEYS := "A/D laufen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nT Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX benutzen: Truhe, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke\nSteuerkreuz: links drehen, rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste Forschung · Menü-Taste Pause"
+
+
 func _ready() -> void:
 	layer = 10
 	var root := Control.new()
@@ -42,7 +48,7 @@ func _ready() -> void:
 	root.theme = Style.theme()
 	add_child(root)
 
-	# Inventar oben links
+	# Füllstand und aktuelles Werkzeug oben links
 	var inv_panel := _panel(Vector2(10, 10))
 	_inv_label = _rich(Vector2(230, 10))
 	inv_panel.add_child(_inv_label)
@@ -59,16 +65,24 @@ func _ready() -> void:
 	goal_panel.add_child(_goal_label)
 	root.add_child(goal_panel)
 
-	# Bauleiste unten
+	# Frei belegbare Leiste unten (Inhalt: inventory.gd)
 	var hb_panel := PanelContainer.new()
 	hb_panel.add_theme_stylebox_override("panel", _style(0.55))
 	hb_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hb_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hb_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hb_panel.position.y = -10
-	_hotbar = HBoxContainer.new()
-	_hotbar.add_theme_constant_override("separation", 4)
-	hb_panel.add_child(_hotbar)
+	var hb_box := VBoxContainer.new()
+	hb_panel.add_child(hb_box)
+	var bar_hint := Label.new()
+	bar_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bar_hint.add_theme_font_size_override("font_size", 12)
+	bar_hint.visible = false
+	hb_box.add_child(bar_hint)
+	var bar := HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 4)
+	hb_box.add_child(bar)
 	root.add_child(hb_panel)
 
 	# Abriss / Kopieren / Einfügen: kleines Menü über der Bauleiste
@@ -77,7 +91,7 @@ func _ready() -> void:
 	_build_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_build_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_build_panel.position.y = -84
+	_build_panel.position.y = -104
 	_build_panel.visible = false
 	_build_box = VBoxContainer.new()
 	_build_panel.add_child(_build_box)
@@ -141,6 +155,18 @@ func _ready() -> void:
 	_craft_panel.add_child(cm)
 	root.add_child(_craft_panel)
 
+	# Inventar (Tab)
+	inventory = InventoryScript.new()
+	inventory.game = game
+	inventory.hud = self
+	inventory.bar = bar
+	inventory.bar_hint = bar_hint
+	root.add_child(inventory)
+	techtree = TechScript.new()
+	techtree.game = game
+	techtree.hud = self
+	root.add_child(techtree)
+
 	# Meldungen
 	_toast = Label.new()
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -162,7 +188,7 @@ func _ready() -> void:
 	_help.add_theme_color_override("font_outline_color", Color.BLACK)
 	_help.add_theme_constant_override("outline_size", 4)
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_help.text = "A/D laufen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\n1–9 bauen (Shift = 10+) · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nX Abriss · Strg+Z rückgängig · Strg+Y wiederholen · Strg+C kopieren · Strg+V einfügen\nF Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · Tab Spieler · F1 Hilfe"
+	_help.text = HELP_KEYS
 	root.add_child(_help)
 
 	# Spielerliste
@@ -223,6 +249,7 @@ func _ready() -> void:
 	_pause.add_child(pm)
 	root.add_child(_pause)
 	Net.invited.connect(_on_invited)
+	Defs.pad.host = self
 
 
 func _on_invited(from_name: String, _lobby: int) -> void:
@@ -267,8 +294,101 @@ func toast(msg: String, dur: float = 4.0) -> void:
 	_toast_t = dur
 
 
-func blocks_mouse() -> bool:
+func is_paused() -> bool:
+	return _pause.visible
+
+
+# ---------------------------------------------------------------- Gamepad (siehe pad.gd)
+
+var _pad_shown := false
+
+
+func pad_window() -> Control:
+	for w in [_pause, _craft_panel, techtree, inventory, _cfg_panel]:
+		if w != null and w.visible:
+			return w
+	return null
+
+
+func pad_back() -> void:
+	match pad_window():
+		_pause:
+			_pause.visible = false
+		_craft_panel:
+			toggle_craft()
+		techtree:
+			techtree.toggle()
+		inventory:
+			inventory.toggle()
+		_cfg_panel:
+			close_config()
+
+
+func pad_button(b: int) -> bool:
+	var w := pad_window()
+	if b == JOY_BUTTON_START:
+		if w == _pause:
+			_pause.visible = false
+		else:
+			close_windows()
+			toggle_pause()
+		return true
+	if w == inventory:
+		match b:
+			JOY_BUTTON_LEFT_SHOULDER:
+				inventory.move_sel(-1)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				inventory.move_sel(1)
+			JOY_BUTTON_X:
+				inventory.clear_slot(inventory.sel)
+			JOY_BUTTON_Y:
+				inventory.toggle()
+			JOY_BUTTON_BACK:
+				techtree.toggle()
+	elif w == techtree and b == JOY_BUTTON_BACK:
+		techtree.toggle()
+	elif w != _pause and b == JOY_BUTTON_Y:
+		inventory.toggle()
+	return true
+
+
+func pad_accept(c: Control) -> bool:
+	return inventory.visible and not _pause.visible and inventory.pad_accept(c)
+
+
+func pad_first() -> Control:
 	if _pause.visible:
+		return null
+	if techtree.visible:
+		return techtree.first()
+	return inventory.first() if inventory.visible else null
+
+
+func toggle_pause() -> void:
+	_pause.visible = not _pause.visible
+	if _pause.visible:
+		_build_invites()
+	var sv := _pause.find_child("save", true, false)
+	if sv:
+		sv.visible = game.is_host
+
+
+## Hinweise passend zum Eingabegerät; beim ersten Griff zum Gamepad kurz die Belegung zeigen
+func _update_hints() -> void:
+	var text := HELP_PAD if Defs.pad.active else HELP_KEYS
+	if _help.text != text:
+		_help.text = text
+	if Defs.pad.active and not _pad_shown:
+		_pad_shown = true
+		if pad_window() == null:
+			_help.visible = true
+			_help_t = 30.0
+
+
+func blocks_mouse() -> bool:
+	if Defs.pad.active and Defs.pad.stick_aim:
+		return pad_window() != null
+	if _pause.visible or inventory.visible or techtree.visible:
 		return true
 	if _craft_panel.visible and _craft_panel.get_global_rect().has_point(get_viewport().get_mouse_position()):
 		return true
@@ -282,6 +402,8 @@ func _process(dt: float) -> void:
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
+		# über dem Forschungsfenster unten anzeigen, damit nichts verdeckt wird
+		_toast.position.y = 538.0 if techtree.visible else 80.0
 	if _help_t > 0.0:
 		_help_t -= dt
 		if _help_t <= 0.0:
@@ -295,7 +417,9 @@ func _process(dt: float) -> void:
 		return
 	_update_inv()
 	_update_goal()
-	_update_hotbar()
+	inventory.refresh()
+	techtree.refresh()
+	_update_hints()
 	_update_top()
 	_update_build_panel()
 	if _craft_panel.visible:
@@ -318,26 +442,15 @@ func _hex(id: int) -> String:
 func _update_inv() -> void:
 	var r := _inv_label
 	r.clear()
+	r.add_text("Inventar (%s)  " % ("Y" if Defs.pad.active else "Tab"))
 	r.push_bold()
-	r.add_text("Inventar")
+	r.add_text("%d / %d" % [game._inv_total(game.my_inv), game.inv_cap()])
 	r.pop()
-	r.newline()
-	var total := 0
-	for id in Defs.item_ids():
-		var n := int(game.my_inv.get(id, 0))
-		if n <= 0:
-			continue
-		total += n
-		r.add_text("▶ " if id == game.spray_mat else "   ")
-		r.add_image(Icons.mat(id), 18, 18)
-		r.add_text(" %s  " % Defs.mat_name(id))
-		r.push_bold()
-		r.add_text(str(n))
-		r.pop()
+	if int(game.my_inv.get(game.spray_mat, 0)) > 0:
 		r.newline()
-	r.push_color(Color(0.6, 0.6, 0.6))
-	r.add_text("%d / %d" % [total, game.INV_CAP])
-	r.pop()
+		r.add_text("Ausschütten: " if Defs.pad.active else "Ausschütten (G): ")
+		r.add_image(Icons.mat(game.spray_mat), 18, 18)
+		r.add_text(" %s %d" % [Defs.mat_name(game.spray_mat), int(game.my_inv[game.spray_mat])])
 	if game.tool == "*waffe" and Defs.weapons.has(game.weapon):
 		var w: Dictionary = Defs.weapons[game.weapon]
 		r.newline()
@@ -354,7 +467,7 @@ func _update_inv() -> void:
 			r.add_text(" %s %d" % [Defs.mat_name(ammo), int(game.my_inv.get(ammo, 0))])
 		r.newline()
 		r.push_color(Color(0.75, 0.75, 0.75))
-		r.add_text("F = nächste Waffe · 0/Esc = Spitzhacke")
+		r.add_text("LB/RB = Leiste · B = Spitzhacke" if Defs.pad.active else "F = nächste Waffe · 0/Esc = Spitzhacke")
 		r.pop()
 	elif Defs.machines.has(game.tool):
 		var d: Dictionary = Defs.machines[game.tool]
@@ -381,13 +494,18 @@ func _update_inv() -> void:
 				r.add_text(str(g.why))
 				r.pop()
 			r.newline()
-			r.add_text("Klicken und ziehen = Linie" + (" · R dreht" if str(d.behavior) != "wand" else ""))
+			r.add_text(("RT halten und ziehen = Linie" if Defs.pad.active else "Klicken und ziehen = Linie") + ((" · Steuerkreuz links dreht" if Defs.pad.active else " · R dreht") if str(d.behavior) != "wand" else ""))
 		else:
-			r.add_text(Defs.cost_text(game.tool))
+			r.add_text("Kosten: " + Defs.cost_text(game.tool))
 		r.pop()
+		# was davon da ist – die volle Liste steht im Inventar
+		for id in Defs.cost_ids(game.tool):
+			r.newline()
+			r.add_image(Icons.mat(id), 16, 16)
+			r.add_text(" %s: %d da" % [Defs.mat_name(id), int(game.my_inv.get(id, 0))])
 		if d.behavior == "werfer":
 			r.newline()
-			r.add_text("Winkel %d° (R / Strg+Rad)" % game.build_angle)
+			r.add_text(("Winkel %d° (Steuerkreuz links)" if Defs.pad.active else "Winkel %d° (R / Strg+Rad)") % game.build_angle)
 
 
 func _update_top() -> void:
@@ -402,8 +520,9 @@ func _update_top() -> void:
 	_clock.text = t
 	_clock.add_theme_color_override("font_color", Color("#c9d4ff") if night else Color("#fff3c4"))
 	if game.local:
+		_hp_bar.max_value = game.max_hp()
 		_hp_bar.value = game.local.hp
-		_hp_label.text = "%d / %d" % [int(ceil(game.local.hp)), int(game.MAX_HP)]
+		_hp_label.text = "%d / %d" % [int(ceil(game.local.hp)), int(game.max_hp())]
 
 
 func _update_goal() -> void:
@@ -429,63 +548,66 @@ func _update_goal() -> void:
 			t += "[color=#bbb]Schaltet frei: %s[/color]" % ", ".join(names)
 	else:
 		t = "[b]Die Mutterpotato ist erwacht![/b]\nAlle Stufen geschafft."
+	if game.tech_active != "" and Defs.tech.has(game.tech_active):
+		t += "\n\n[b]Forschung: %s[/b]" % Defs.tech[game.tech_active].name
+		var cost := Defs.tech_cost_ids(game.tech_active)
+		for id in cost:
+			var have := mini(int(game.tech_prog.get(game.tech_active, {}).get(id, 0)), int(cost[id]))
+			t += "\n[color=#%s]■[/color] [color=%s]%s %d / %d[/color]" % [_hex(id), "#7fd16b" if have >= int(cost[id]) else "#ffffff", Defs.mat_name(id), have, cost[id]]
+	elif game.tech_done.size() < Defs.tech.size():
+		t += "\n\n[color=#1fbecc]%s: Forschung wählen[/color]" % ("Ansicht-Taste" if Defs.pad.active else "T")
 	_goal_label.text = t
 
 
-func _update_hotbar() -> void:
-	var list: Array = game.build_list()
-	var sig := "%s|%s|%s|%s" % [game.tool, str(game.unlocked.keys()), str(list), str(game.my_weapons) + game.my_pick]
-	if sig == _hot_sig:
-		return
-	_hot_sig = sig
-	for c in _hotbar.get_children():
-		c.queue_free()
-	var b0 := _hot_button("0", Icons.tool(game.my_pick), "%s (0 / Esc)\n%s\nBessere Spitzhacken gibt es an der Werkbank (C)." % [Defs.tools[game.my_pick].name, Defs.tools[game.my_pick].get("desc", "")], game.tool == "", func(): game.set_tool(""))
-	_hotbar.add_child(b0)
-	var wk: String = game.weapon if game.weapon != "" else (game.my_weapons[0] if not game.my_weapons.is_empty() else "")
-	if wk != "":
-		var bw := _hot_button("F", Icons.weapon(wk), "Waffe ziehen (F)\nNochmal F = nächste Waffe · C = Werkbank", game.tool == "*waffe", func(): game._cycle_weapon())
-		_hotbar.add_child(bw)
-	_hotbar.add_child(VSeparator.new())
-	for i in list.size():
-		var k: String = list[i]
-		var d: Dictionary = Defs.machines[k]
-		var key := str(i + 1)
-		var key_name := key if i < 9 else "Shift+%d" % (i - 8)
-		var tip := "%s (%s)\n%s\nKosten: %s" % [d.name, key_name, d.get("desc", ""), Defs.cost_text(k)]
-		if str(d.get("line", "")) != "":
-			tip += " je %d Zellen" % int(d.get("cost_cells", 1))
-		var b := _hot_button(key, Icons.machine(k), tip, game.tool == k, func(): game.set_tool(k))
-		if not game.unlocked.has(k):
-			b.disabled = true
-			b.modulate = Color(1, 1, 1, 0.4)
-			b.tooltip_text += "\n(noch gesperrt)"
-		_hotbar.add_child(b)
-	_hotbar.add_child(VSeparator.new())
-	_hotbar.add_child(_hot_button("X", Icons.ui("abriss"), "Abreißen (X)\nKlicken oder einen Rahmen ziehen. Du bekommst alles zurück.", game.tool == "*abriss", func(): game.set_tool("*abriss")))
-	_hotbar.add_child(_hot_button("^C", Icons.ui("kopieren"), "Kopieren (Strg+C)\nRahmen um eine Anlage ziehen – mit allen Einstellungen.", game.tool == "*kopieren", func(): game.set_tool("*kopieren")))
-	_hotbar.add_child(_hot_button("^V", Icons.ui("einfuegen"), "Einfügen (Strg+V)\nR spiegelt die Anlage.", game.tool == "*einfuegen", func(): game.set_tool("*einfuegen")))
-	_hotbar.add_child(_hot_button("^Z", Icons.ui("zurueck"), "Rückgängig (Strg+Z)", false, func(): game._send("req_undo", [false]); _hot_sig = ""))
-	_hotbar.add_child(_hot_button("^Y", Icons.ui("vor"), "Wiederholen (Strg+Y)", false, func(): game._send("req_undo", [true]); _hot_sig = ""))
+const EDIT_MODES := [
+	["*ausschneiden", "ausschneiden", "Ausschneiden", "Strg+X"],
+	["*kopieren", "kopieren", "Kopieren", "Strg+C"],
+	["*einfuegen", "einfuegen", "Einfügen", "Strg+V"],
+	["*abriss", "abriss", "Abreißen", "Entf"],
+]
 
 
-## Menü zu Abriss, Kopieren und Einfügen
+## Menü zum Bearbeiten (X): Ausschneiden, Kopieren, Einfügen, Abreißen
 func _update_build_panel() -> void:
 	var tool: String = game.tool
-	_build_panel.visible = tool in ["*abriss", "*kopieren", "*einfuegen"]
+	var b: Node = game.builder
+	_build_panel.visible = game.is_edit_tool(tool)
 	if not _build_panel.visible:
 		_build_sig = ""
 		return
-	var b: Node = game.builder
-	var sig: String = tool + b.filter
+	var sig: String = "%s|%s|%s|%s" % [tool, b.filter, b.clip.is_empty(), Defs.pad.active]
 	if sig != _build_sig:
 		_build_sig = sig
 		for c in _build_box.get_children():
+			_build_box.remove_child(c)
 			c.queue_free()
+		var modes := HBoxContainer.new()
+		modes.alignment = BoxContainer.ALIGNMENT_CENTER
+		for i in EDIT_MODES.size():
+			var e: Array = EDIT_MODES[i]
+			var mb := _button(e[2] if Defs.pad.active else "%d  %s" % [i + 1, e[2]], func(): _build_sig = ""; game.set_tool(e[0]); _update_build_panel())
+			mb.icon = Icons.ui(e[1])
+			mb.add_theme_constant_override("icon_max_width", 24)
+			mb.toggle_mode = true
+			mb.button_pressed = tool == e[0]
+			mb.focus_mode = Control.FOCUS_NONE
+			mb.tooltip_text = "%s (%s)" % [e[2], e[3]]
+			mb.disabled = e[0] == "*einfuegen" and b.clip.is_empty()
+			modes.add_child(mb)
+		modes.add_child(VSeparator.new())
+		for u in [["zurueck", "Rückgängig (Strg+Z)", false], ["vor", "Wiederholen (Strg+Y)", true]]:
+			var ub := _button("", func(): game._send("req_undo", [u[2]]))
+			ub.icon = Icons.ui(u[0])
+			ub.add_theme_constant_override("icon_max_width", 24)
+			ub.focus_mode = Control.FOCUS_NONE
+			ub.tooltip_text = u[1]
+			modes.add_child(ub)
+		_build_box.add_child(modes)
 		if tool == "*abriss":
 			var row := HBoxContainer.new()
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
 			for f in b.FILTERS:
-				var fb := _button(f[1], func(): b.filter = f[0]; _update_build_panel())
+				var fb := _button(f[1], func(): _build_sig = ""; b.filter = f[0]; _update_build_panel())
 				fb.toggle_mode = true
 				fb.button_pressed = b.filter == f[0]
 				fb.focus_mode = Control.FOCUS_NONE
@@ -494,6 +616,7 @@ func _update_build_panel() -> void:
 		_build_label = Label.new()
 		_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_build_box.add_child(_build_label)
+	var close_hint := "X nächster Modus · B schließt" if Defs.pad.active else "X schließt"
 	match tool:
 		"*abriss":
 			var ids: Array = b.info.get("ids", [])
@@ -503,8 +626,10 @@ func _update_build_panel() -> void:
 				_build_label.text = "Abreißen: %d Maschinen" % ids.size()
 			else:
 				_build_label.text = "Anklicken oder Rahmen ziehen · alles kommt ins Inventar zurück"
+		"*ausschneiden":
+			_build_label.text = "Anklicken oder Rahmen ziehen, danach an neuer Stelle einfügen · " + close_hint
 		"*kopieren":
-			_build_label.text = "Rahmen um die Anlage ziehen"
+			_build_label.text = "Anklicken oder Rahmen um die Anlage ziehen · " + close_hint
 		"*einfuegen":
 			var cost: Dictionary = b.clip_cost()
 			var text := "Kosten: %s · R spiegelt" % Defs.ids_text(cost)
@@ -543,12 +668,27 @@ func _hot_button(key: String, icon: Texture2D, tip: String, on: bool, cb: Callab
 
 # ---------------------------------------------------------------- Werkbank
 
+func hide_help() -> void:
+	_help.visible = false
+	_help_t = 0.0
+
+
+## Es ist immer nur eins der großen Fenster offen
+func close_windows() -> void:
+	_craft_panel.visible = false
+	inventory.visible = false
+	inventory.refresh()
+	techtree.visible = false
+	close_config()
+	hide_help()
+
+
 func toggle_craft() -> void:
-	_craft_panel.visible = not _craft_panel.visible
+	var on := not _craft_panel.visible
+	close_windows()
+	_craft_panel.visible = on
 	_craft_sig = ""
 	if _craft_panel.visible:
-		_help.visible = false
-		_help_t = 0.0
 		_update_craft()
 
 
@@ -650,12 +790,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				close_config()
 				get_viewport().set_input_as_handled()
 			elif game.tool == "":
-				_pause.visible = not _pause.visible
-				if _pause.visible:
-					_build_invites()
-				var sv := _pause.find_child("save", true, false)
-				if sv:
-					sv.visible = game.is_host
+				toggle_pause()
 				get_viewport().set_input_as_handled()
 		elif ev.is_action("hilfe"):
 			_help.visible = not _help.visible
@@ -793,6 +928,30 @@ func open_config(id: int) -> void:
 			_cfg_box.add_child(_slider(1, 24, int(cfg.power), func(v): cfg.power = int(v); pl.text = "Kraft: %d" % int(v); _send_cfg(cfg, 0)))
 			_cfg_box.add_child(_row("Schuss alle … Ticks:", _spin(1, 30, int(cfg.get("interval", 3)), func(v): cfg.interval = int(v); _send_cfg(cfg, 0))))
 			_cfg_box.add_child(_row("Streuung (0 = exakt):", _spin(0, 10, int(cfg.get("spread", 1)), func(v): cfg.spread = int(v); _send_cfg(cfg, 0))))
+		"lager":
+			var hb := HBoxContainer.new()
+			for q in [["Alles einlagern", "alles"], ["Nur Gleiches", "gleiches"], ["Alles nehmen", "raus_alles"]]:
+				var sb := _button(q[0], func(): game._send("req_store", [id, q[1], 0]))
+				sb.focus_mode = Control.FOCUS_NONE
+				hb.add_child(sb)
+			_cfg_box.add_child(hb)
+			var ob := _filter_option(str(cfg.get("out", "-")) if str(cfg.get("out", "-")) != "-" else "", false, func(v): cfg.out = v; _send_cfg(cfg, 0); _reopen())
+			var on := CheckBox.new()
+			on.text = "Ausgabe"
+			on.focus_mode = Control.FOCUS_NONE
+			on.button_pressed = str(cfg.get("out", "-")) != "-"
+			on.toggled.connect(func(v): cfg.out = "" if v else "-"; _send_cfg(cfg, 0); _reopen())
+			var row := HBoxContainer.new()
+			row.add_child(on)
+			if on.button_pressed:
+				row.add_child(ob)
+				row.add_child(_button("▶" if m.dir > 0 else "◀", func(): _send_cfg({}, -m.dir); _reopen()))
+			else:
+				ob.free()
+			_cfg_box.add_child(row)
+			_store_box = VBoxContainer.new()
+			_store_sig = ""
+			_cfg_box.add_child(_store_box)
 		"prozessor":
 			var rl := Label.new()
 			var lines: Array = []
@@ -810,6 +969,12 @@ func open_config(id: int) -> void:
 				lines.append("Brennstoff: %s (reicht für %d Vorgänge)" % [Defs.mat_name(Defs.mid(d.fuel)), int(d.get("fuel_ops", 6))])
 			rl.text = "\n".join(lines)
 			_cfg_box.add_child(rl)
+	if game.CFG_KEYS.has(m.beh):
+		var tip := Label.new()
+		tip.text = "V merkt Einstellungen, B überträgt sie auf andere."
+		tip.add_theme_font_size_override("font_size", 12)
+		tip.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+		_cfg_box.add_child(tip)
 	_cfg_live = _rich(Vector2(310, 10))
 	_cfg_box.add_child(_cfg_live)
 	_cfg_box.add_child(_button("Schließen (Esc)", close_config))
@@ -833,7 +998,13 @@ func _update_cfg_live() -> void:
 	if m.is_empty():
 		close_config()
 		return
-	var t := "[b]Inhalt[/b] (%d)\n" % int(m.n)
+	var warn: int = int(m.get("warn", 0))
+	var alarm := "[color=#ff8a7a]⚠ %s[/color]\n" % game.machines.WARN_TEXT[warn] if warn > 0 else ""
+	if m.beh == "lager":
+		_update_store(m)
+		_cfg_live.text = alarm + "[b]%d / %d[/b]" % [int(m.n), game.machines.buffer(m, 3000)]
+		return
+	var t := alarm + "[b]Inhalt[/b] (%d)\n" % int(m.n)
 	for k in m.buf:
 		t += "[color=#%s]■[/color] %s %d\n" % [_hex(k), Defs.mat_name(k), int(m.buf[k])]
 	if not m.out.is_empty():
@@ -847,6 +1018,38 @@ func _update_cfg_live() -> void:
 	if m.beh == "ziel":
 		t = "Alles, was hineinfällt, zählt (oben rechts)."
 	_cfg_live.text = t
+
+
+var _store_box: VBoxContainer
+var _store_sig := ""
+var _store_counts := {}
+
+
+## Inhalt der Lagertruhe: ein Knopf je Material, Klick = herausnehmen
+func _update_store(m: Dictionary) -> void:
+	var keys: Array = m.buf.keys()
+	keys.sort()
+	var sig := str(keys)
+	if sig != _store_sig:
+		_store_sig = sig
+		_store_counts.clear()
+		for c in _store_box.get_children():
+			_store_box.remove_child(c)
+			c.queue_free()
+		var l := Label.new()
+		l.text = "Klicken = herausnehmen" if not keys.is_empty() else "Leer"
+		_store_box.add_child(l)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		_store_box.add_child(grid)
+		var id := config_id
+		for k in keys:
+			var b := _hot_button("", Icons.mat(k), Defs.mat_name(k), false, func(): game._send("req_store", [id, "raus", k]))
+			b.toggle_mode = false
+			_store_counts[k] = inventory._count_label(b)
+			grid.add_child(b)
+	for k in _store_counts:
+		_store_counts[k].text = str(int(m.buf.get(k, 0)))
 
 
 func _row(label: String, c: Control) -> HBoxContainer:

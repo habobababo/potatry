@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.4.0"
+const VERSION := "0.5.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -35,6 +35,9 @@ var weapons := {}              # key -> def
 var weapon_order: Array = []
 var mobs := {}                 # key -> def
 var start_weapons: Array = []
+var tech := {}                 # key -> def (Forschung)
+var tech_order: Array = []
+var tech_branches := {}
 var tools := {}                # key -> def (Spitzhacken)
 var tool_order: Array = []
 var start_range := 45.0        # Wurzelarme in Zellen
@@ -45,8 +48,13 @@ var mods: Array = []           # geladene Mods {id, name, version, path}
 var mod_signature := ""
 
 
+var pad: CanvasLayer           # Gamepad (scripts/pad.gd)
+
+
 func _ready() -> void:
 	_setup_input()
+	pad = preload("res://scripts/pad.gd").new()
+	add_child(pad)
 	reload()
 
 
@@ -55,6 +63,7 @@ func reload() -> void:
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
 	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
 	tools.clear(); tool_order.clear()
+	tech.clear(); tech_order.clear(); tech_branches.clear()
 	var raw_recipes: Array = []
 	var prog := {}
 	_merge(_read_json("res://data/materials.json"), raw_recipes, prog)
@@ -64,6 +73,7 @@ func reload() -> void:
 	_merge(_read_json("res://data/weapons.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/mobs.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/tools.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/tech.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -135,6 +145,15 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 		else:
 			tools[key] = d.tools[key].duplicate()
 			tool_order.append(key)
+	for key in d.get("tech", {}):
+		if tech.has(key):
+			for k in d.tech[key]:
+				tech[key][k] = d.tech[key][k]
+		else:
+			tech[key] = d.tech[key].duplicate()
+			tech_order.append(key)
+	for key in d.get("tech_branches", {}):
+		tech_branches[key] = d.tech_branches[key]
 	for key in d.get("mobs", {}):
 		if mobs.has(key):
 			for k in d.mobs[key]:
@@ -307,6 +326,10 @@ func hover_time(t: int) -> float:
 	return r
 
 
+func tech_cost_ids(key: String) -> Dictionary:
+	return _ids(tech.get(key, {}).get("cost", {}), 1)
+
+
 func weapon_cost_ids(key: String) -> Dictionary:
 	return _ids(weapons.get(key, {}).get("cost", {}), 1)
 
@@ -343,10 +366,37 @@ func _setup_input() -> void:
 	_key("abreissen", [KEY_X])
 	_key("speichern", [KEY_F5])
 	_key("hilfe", [KEY_F1])
-	_key("spielerliste", [KEY_TAB])
+	_key("inventar", [KEY_TAB])
+	_key("spielerliste", [KEY_P])
 	_key("waffe", [KEY_F])
 	_key("werkbank", [KEY_C])
 	_key("essen", [KEY_H])
+	_key("forschung", [KEY_T])
+	_key("cfg_nehmen", [KEY_V])
+	_key("cfg_geben", [KEY_B])
+	# Gamepad: alles Übrige steht in game.gd (_pad_button)
+	_pad_axis("links", JOY_AXIS_LEFT_X, -1.0)
+	_pad_axis("rechts", JOY_AXIS_LEFT_X, 1.0)
+	var a := InputEventJoypadButton.new()
+	a.button_index = JOY_BUTTON_A
+	a.device = -1
+	InputMap.action_add_event("springen", a)
+	# Auswahllisten (OptionButton) kennen von Haus aus nicht überall die Gamepad-Knöpfe
+	for q in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B]]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = q[1]
+		e.device = -1
+		if not InputMap.action_has_event(q[0], e):
+			InputMap.action_add_event(q[0], e)
+
+
+func _pad_axis(action: String, axis: JoyAxis, v: float) -> void:
+	var ev := InputEventJoypadMotion.new()
+	ev.axis = axis
+	ev.axis_value = v
+	ev.device = -1
+	InputMap.action_add_event(action, ev)
+	InputMap.action_set_deadzone(action, 0.4)
 
 
 func _key(action: String, keys: Array) -> void:
