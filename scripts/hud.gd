@@ -15,6 +15,7 @@ var _cfg_box: VBoxContainer
 var _cfg_live: RichTextLabel
 var _pause: PanelContainer
 var _pause_info: Label
+var _invite_box: VBoxContainer
 var _plist: Label
 var _hot_sig := ""
 var _refresh := 0.0
@@ -37,7 +38,9 @@ func _ready() -> void:
 	# Ziel oben rechts
 	var goal_panel := _panel(Vector2(0, 10))
 	goal_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	goal_panel.position = Vector2(-280, 10)
+	goal_panel.offset_left = -10
+	goal_panel.offset_right = -10
+	goal_panel.offset_top = 10
 	goal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_goal_label = _rich(Vector2(260, 10))
 	goal_panel.add_child(_goal_label)
@@ -129,13 +132,18 @@ func _ready() -> void:
 	var b_save := _button("Speichern (F5)", func(): game.save_game())
 	b_save.name = "save"
 	pv.add_child(b_save)
-	var b_inv := _button("Steam-Freunde einladen", func(): Net.invite_steam_friends())
-	b_inv.name = "invite"
-	pv.add_child(b_inv)
+	_invite_box = VBoxContainer.new()
+	_invite_box.visible = false
+	pv.add_child(_invite_box)
 	pv.add_child(_button("Zum Hauptmenü", func(): game.quit_to_menu()))
 	pm.add_child(pv)
 	_pause.add_child(pm)
 	root.add_child(_pause)
+	Net.invited.connect(_on_invited)
+
+
+func _on_invited(from_name: String, _lobby: int) -> void:
+	toast("%s lädt dich ein – annehmen im Hauptmenü oder im Steam-Chat." % from_name, 8.0)
 
 
 func _style(alpha: float) -> StyleBoxFlat:
@@ -303,9 +311,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 			elif game.tool == "":
 				_pause.visible = not _pause.visible
-				var inv := _pause.find_child("invite", true, false)
-				if inv:
-					inv.visible = Net.steam_available() and Net.session.mode == "host"
+				if _pause.visible:
+					_build_invites()
 				var sv := _pause.find_child("save", true, false)
 				if sv:
 					sv.visible = game.is_host
@@ -313,6 +320,42 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif ev.is_action("hilfe"):
 			_help.visible = not _help.visible
 			_help_t = 0.0
+
+
+## Steam-Freunde direkt im Pausenmenü einladen (geht auch ohne Overlay)
+func _build_invites() -> void:
+	for c in _invite_box.get_children():
+		c.queue_free()
+	_invite_box.visible = Net.in_steam_lobby()
+	if not _invite_box.visible:
+		return
+	_invite_box.add_child(_button("Lobby-Code kopieren", func():
+		DisplayServer.clipboard_set(Net.lobby_code())
+		toast("Code kopiert: %s" % Net.lobby_code())))
+	var l := Label.new()
+	l.text = "Steam-Freunde einladen:"
+	_invite_box.add_child(l)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(0, 170)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(list)
+	_invite_box.add_child(sc)
+	var friends := Net.steam_friends()
+	if friends.is_empty():
+		l.text = "Gerade ist kein Steam-Freund online."
+		sc.visible = false
+	for f in friends:
+		var b := Button.new()
+		b.text = f.name
+		b.pressed.connect(func():
+			if Net.invite_friend(f.id):
+				b.text = "%s – eingeladen" % f.name
+				b.disabled = true
+			else:
+				toast("Einladung an %s fehlgeschlagen." % f.name))
+		list.add_child(b)
 
 
 # ---------------------------------------------------------------- Maschinen-Einstellungen

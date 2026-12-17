@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 – 17.12.2026
+
+* Steam-Mehrspieler: Das GodotSteam-Plugin (4.24) wird jetzt mitgeliefert – vorher fehlte es, Steam war deshalb immer „nicht aktiv“.
+* Freunde im Pausenmenü einladen, Einladungen im Hauptmenü annehmen, hostende Freunde in der Beitreten-Liste, Lobby-Code.
+* Verständliche Meldung, wenn Steam nicht läuft, und „Steam erneut prüfen“ ohne Neustart.
+* Verbindungsversuche brechen nach 20 Sekunden mit einer Meldung ab.
+* Neues Startmenü: Einzelspieler, Mehrspieler (hosten / beitreten), Mods, Optionen (Name, Vollbild).
+* Zielanzeige sitzt wieder am rechten Rand.
+
 ## 0.1.0 – 17.12.2026
 
 Erste spielbare Fassung.

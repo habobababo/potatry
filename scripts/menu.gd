@@ -1,18 +1,23 @@
 extends Control
-## Hauptmenü: Einzelspieler, Hosten (IP/UPnP oder Steam), Beitreten, Laden, Mods.
+## Hauptmenü mit Unterseiten: Einzelspieler, Mehrspieler (hosten / beitreten), Mods, Optionen.
 
-const SETTINGS := "user://settings.cfg"
 const GameScript := preload("res://scripts/game.gd")
 
-var _name: LineEdit
-var _seed: LineEdit
-var _wname: LineEdit
-var _saves: OptionButton
-var _addr: LineEdit
-var _port: SpinBox
-var _upnp: CheckBox
-var _status: Label
+# Auswahl bleibt beim Blättern zwischen den Seiten erhalten
 var _cfg := ConfigFile.new()
+var _page := ""
+var _back := ""                # Seite für Zurück/Esc ("" = keine)
+var _use_save := false
+var _world_name := ""
+var _seed_text := ""
+var _save := ""
+var _via := "steam"            # Hosten über "steam" oder "enet"
+var _code := ""
+
+var _content: VBoxContainer
+var _status: Label
+var _friends: VBoxContainer
+var _refresh := 0.0
 
 
 func _ready() -> void:
@@ -30,7 +35,8 @@ func _ready() -> void:
 		Net.session = {"mode": "offline", "seed": 4242, "save": "", "name": "Smoke", "save_name": "smoke"}
 		Net.start_offline.call_deferred()
 		return
-	_cfg.load(SETTINGS)
+	_cfg.load(Net.SETTINGS)
+	_apply_fullscreen()
 	var bg := ColorRect.new()
 	bg.color = Color("#1b2130")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -44,201 +50,376 @@ func _ready() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	v.custom_minimum_size = Vector2(560, 0)
+	v.add_theme_constant_override("separation", 14)
+	v.custom_minimum_size = Vector2(460, 0)
 	center.add_child(v)
 
-	var title := Label.new()
-	title.text = "POTATRY"
+	var title := _label(v, "POTATRY", 64, Color("#e7b862"))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
-	title.add_theme_color_override("font_color", Color("#e7b862"))
 	title.add_theme_color_override("font_outline_color", Color("#3a2410"))
 	title.add_theme_constant_override("outline_size", 12)
-	v.add_child(title)
-	var sub := Label.new()
-	sub.text = "Kartoffel-Fabrik im Fallsand · v%s" % Defs.VERSION
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
-	v.add_child(sub)
-
-	_name = _line(v, "Dein Name", _cfg.get_value("spieler", "name", _default_name()))
-
-	# Neue Welt
-	var nw := _section(v, "Neue Welt")
-	var hb := HBoxContainer.new()
-	_wname = LineEdit.new()
-	_wname.placeholder_text = "Weltname (optional)"
-	_wname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(_wname)
-	_seed = LineEdit.new()
-	_seed.placeholder_text = "Seed (leer = zufällig)"
-	_seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(_seed)
-	nw.add_child(hb)
-	var nb := HBoxContainer.new()
-	nb.add_child(_btn("Allein spielen", func(): _start(false, "offline")))
-	nb.add_child(_btn("Hosten (IP)", func(): _start(false, "enet")))
-	var st := _btn("Hosten (Steam)", func(): _start(false, "steam"))
-	st.disabled = not Net.steam_available()
-	nb.add_child(st)
-	nw.add_child(nb)
-
-	# Laden
-	var lw := _section(v, "Gespeicherte Welt")
-	_saves = OptionButton.new()
-	for s in GameScript.list_saves():
-		_saves.add_item(s)
-	if _saves.item_count == 0:
-		_saves.add_item("(noch keine)")
-		_saves.disabled = true
-	lw.add_child(_saves)
-	var lb := HBoxContainer.new()
-	lb.add_child(_btn("Allein laden", func(): _start(true, "offline")))
-	lb.add_child(_btn("Laden + hosten (IP)", func(): _start(true, "enet")))
-	var st2 := _btn("Laden + hosten (Steam)", func(): _start(true, "steam"))
-	st2.disabled = not Net.steam_available()
-	lb.add_child(st2)
-	lw.add_child(lb)
-
-	# Beitreten
-	var jw := _section(v, "Beitreten")
-	var jb := HBoxContainer.new()
-	_addr = LineEdit.new()
-	_addr.text = _cfg.get_value("netz", "adresse", "127.0.0.1:%d" % Net.DEFAULT_PORT)
-	_addr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	jb.add_child(_addr)
-	jb.add_child(_btn("Beitreten", _join))
-	jw.add_child(jb)
-	var steam_hint := Label.new()
-	steam_hint.text = "Steam: Einladung im Steam-Overlay annehmen – du wirst automatisch verbunden." if Net.steam_available() else "Steam: nicht aktiv (GodotSteam fehlt oder Steam läuft nicht) – IP/P2P geht immer."
-	steam_hint.add_theme_font_size_override("font_size", 12)
-	steam_hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	jw.add_child(steam_hint)
-
-	# Netz-Optionen
-	var ob := HBoxContainer.new()
-	var pl := Label.new()
-	pl.text = "Port:"
-	ob.add_child(pl)
-	_port = SpinBox.new()
-	_port.min_value = 1024
-	_port.max_value = 65535
-	_port.value = int(_cfg.get_value("netz", "port", Net.DEFAULT_PORT))
-	ob.add_child(_port)
-	_upnp = CheckBox.new()
-	_upnp.text = "Port per UPnP freigeben"
-	_upnp.button_pressed = bool(_cfg.get_value("netz", "upnp", true))
-	ob.add_child(_upnp)
-	v.add_child(ob)
-
-	# Mods
-	var mb := HBoxContainer.new()
-	var ml := Label.new()
-	var names: Array = []
-	for m in Defs.mods:
-		names.append(m.name)
-	ml.text = "Mods: %s" % (", ".join(names) if not names.is_empty() else "keine")
-	ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ml.clip_text = true
-	mb.add_child(ml)
-	mb.add_child(_btn("Mod-Ordner öffnen", _open_mods))
-	v.add_child(mb)
-
-	_status = Label.new()
+	_content = VBoxContainer.new()
+	_content.add_theme_constant_override("separation", 10)
+	v.add_child(_content)
+	_status = _label(v, Net.last_error, 15, Color("#ffb36b"))
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.add_theme_color_override("font_color", Color("#ffb36b"))
-	_status.text = Net.last_error
-	v.add_child(_status)
-	v.add_child(_btn("Beenden", func(): get_tree().quit()))
-	Net.status.connect(_on_status)
 
+	var ver := Label.new()
+	ver.text = "v" + Defs.VERSION
+	ver.position = Vector2(12, 8)
+	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
+	add_child(ver)
+
+	Net.status.connect(_on_status)
+	Net.invited.connect(_on_invited)
+	Net.friends_changed.connect(_fill_friends)
+	show_page("start")
+
+
+func _process(dt: float) -> void:
+	if _page != "beitreten" or not Net.steam_available():
+		return
+	_refresh -= dt
+	if _refresh <= 0.0:
+		_refresh = 5.0
+		_fill_friends()
+
+
+func _unhandled_key_input(ev: InputEvent) -> void:
+	if ev.is_action_pressed("ui_cancel") and _back != "":
+		Net.leave()  # laufenden Verbindungsversuch abbrechen
+		show_page(_back)
+		get_viewport().set_input_as_handled()
+
+
+# ---------------------------------------------------------------- Seiten
+
+func show_page(p: String) -> void:
+	if _page != "":
+		_status.text = ""
+	_page = p
+	_friends = null
+	for c in _content.get_children():
+		_content.remove_child(c)
+		c.queue_free()
+	if not Net.last_invite.is_empty():
+		_invite_banner()
+	match p:
+		"start":
+			_page_start()
+		"einzel":
+			_page_single()
+		"mehr":
+			_page_multi()
+		"hosten":
+			_page_host()
+		"beitreten":
+			_page_join()
+		"mods":
+			_page_mods()
+		"optionen":
+			_page_options()
+
+
+func _page_start() -> void:
+	_back = ""
+	_big("Einzelspieler", func(): show_page("einzel")).grab_focus()
+	_big("Mehrspieler", func(): show_page("mehr"))
+	_big("Mods", func(): show_page("mods"))
+	_big("Optionen", func(): show_page("optionen"))
+	_big("Beenden", func(): get_tree().quit())
+
+
+func _page_single() -> void:
+	_heading("Einzelspieler", "start")
+	_world_picker()
+	_big("Spielen", func(): _start("offline"))
+	_back_button()
+
+
+func _page_multi() -> void:
+	_heading("Mehrspieler", "start")
+	_big("Spiel hosten", func(): show_page("hosten")).grab_focus()
+	_big("Spiel beitreten", func(): show_page("beitreten"))
+	_back_button()
+
+
+func _page_host() -> void:
+	_heading("Spiel hosten", "mehr")
+	_world_picker()
+	_label(_content, "Mitspieler verbinden sich über", 14, Color(0.75, 0.75, 0.75))
+	_tabs(["Steam", "IP-Adresse"], 0 if _via == "steam" else 1, func(i):
+		_via = "steam" if i == 0 else "enet"
+		show_page("hosten"))
+	var can := true
+	if _via == "steam":
+		can = Net.steam_available()
+		_steam_state()
+		if can:
+			_label(_content, "Im Spiel mit Esc Freunde einladen. Es ist keine Portfreigabe nötig.", 13, Color(0.7, 0.7, 0.7))
+	else:
+		var row := HBoxContainer.new()
+		_content.add_child(row)
+		var pl := Label.new()
+		pl.text = "Port"
+		row.add_child(pl)
+		var port := SpinBox.new()
+		port.min_value = 1024
+		port.max_value = 65535
+		port.value = _port()
+		port.value_changed.connect(func(x): _store("netz", "port", int(x)))
+		row.add_child(port)
+		var upnp := CheckBox.new()
+		upnp.text = "Am Router freigeben (UPnP)"
+		upnp.button_pressed = _upnp()
+		upnp.toggled.connect(func(on): _store("netz", "upnp", on))
+		row.add_child(upnp)
+	_big("Hosten", func(): _start(_via)).disabled = not can
+	_back_button()
+
+
+func _page_join() -> void:
+	_heading("Spiel beitreten", "mehr")
+	_label(_content, "Über Steam", 18, Color("#e7b862"))
+	_steam_state()
+	if Net.steam_available():
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size = Vector2(0, 130)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_content.add_child(sc)
+		_friends = VBoxContainer.new()
+		_friends.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(_friends)
+		Net.forget_lobby_cache()
+		_fill_friends()
+		var row := HBoxContainer.new()
+		_content.add_child(row)
+		var code := _edit(row, "Lobby-Code vom Host", _code, func(t): _code = t)
+		var go := func():
+			if _code.strip_edges().is_valid_int():
+				Net.join_steam(int(_code))
+			else:
+				_status.text = "Der Lobby-Code besteht nur aus Ziffern."
+		code.text_submitted.connect(func(_t): go.call())
+		_small(row, "Beitreten", go)
+	_label(_content, "Über IP-Adresse", 18, Color("#e7b862"))
+	var ir := HBoxContainer.new()
+	_content.add_child(ir)
+	var addr := _edit(ir, "IP oder IP:Port", str(_cfg.get_value("netz", "adresse", "")), func(t): _store("netz", "adresse", t.strip_edges()))
+	var join_ip := func(): _join_ip(addr.text)
+	addr.text_submitted.connect(func(_t): join_ip.call())
+	_small(ir, "Beitreten", join_ip)
+	_back_button()
+
+
+func _page_mods() -> void:
+	_heading("Mods", "start")
+	if Defs.mods.is_empty():
+		_label(_content, "Keine Mods geladen. Lege einen Mod-Ordner hinein und starte das Spiel neu.", 15, Color.WHITE)
+	for m in Defs.mods:
+		_label(_content, "%s  (Version %s)" % [m.name, m.version], 16, Color.WHITE)
+	_big("Mod-Ordner öffnen", _open_mods)
+	_back_button()
+
+
+func _page_options() -> void:
+	_heading("Optionen", "start")
+	_label(_content, "Spielername", 14, Color(0.75, 0.75, 0.75))
+	var n := _edit(_content, Net.player_name(), str(_cfg.get_value("spieler", "name", "")), func(t): _store("spieler", "name", t.strip_edges()))
+	n.max_length = 20
+	var fs := CheckBox.new()
+	fs.text = "Vollbild"
+	fs.button_pressed = bool(_cfg.get_value("anzeige", "vollbild", false))
+	fs.toggled.connect(func(on):
+		_store("anzeige", "vollbild", on)
+		_apply_fullscreen())
+	_content.add_child(fs)
+	_back_button()
+
+
+# ---------------------------------------------------------------- Teile
+
+func _heading(text: String, back: String) -> void:
+	_back = back
+	_label(_content, text, 26, Color.WHITE).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _back_button() -> void:
+	var to := _back
+	var b := _big("Zurück", func():
+		Net.leave()
+		show_page(to))
+	b.flat = true
+
+
+## Neue oder gespeicherte Welt wählen
+func _world_picker() -> void:
+	var saves: Array = GameScript.list_saves()
+	if saves.is_empty():
+		_use_save = false
+	else:
+		_tabs(["Neue Welt", "Gespeicherte Welt"], 1 if _use_save else 0, func(i):
+			_use_save = i == 1
+			show_page(_page))
+	if _use_save:
+		var ob := OptionButton.new()
+		for s in saves:
+			ob.add_item(s)
+		ob.selected = maxi(0, saves.find(_save))
+		_save = saves[ob.selected]
+		ob.item_selected.connect(func(i): _save = saves[i])
+		_content.add_child(ob)
+	else:
+		_edit(_content, "Weltname (optional)", _world_name, func(t): _world_name = t)
+		_edit(_content, "Seed (leer = zufällig)", _seed_text, func(t): _seed_text = t)
+
+
+func _steam_state() -> void:
+	var ok: bool = Net.steam_available()
+	_label(_content, Net.steam_message, 14, Color("#8fd47c") if ok else Color("#ffb36b"))
+	if not ok:
+		_big("Steam erneut prüfen", func():
+			Net.init_steam()
+			show_page(_page))
+
+
+func _fill_friends() -> void:
+	if _friends == null:
+		return
+	for c in _friends.get_children():
+		c.queue_free()
+	var n := 0
+	for f in Net.steam_friends():
+		if f.lobby == 0:
+			continue
+		n += 1
+		var b := Button.new()
+		b.text = "Bei %s mitspielen" % f.name
+		b.pressed.connect(func(): Net.join_steam(f.lobby))
+		_friends.add_child(b)
+	if n == 0:
+		_label(_friends, "Gerade hostet keiner deiner Steam-Freunde. Die Liste aktualisiert sich von selbst.", 14, Color(0.75, 0.75, 0.75))
+
+
+func _invite_banner() -> void:
+	var inv: Dictionary = Net.last_invite
+	_label(_content, "%s lädt dich ein" % inv.name, 18, Color("#8fd47c")).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var row := HBoxContainer.new()
+	_content.add_child(row)
+	var yes := _small(row, "Annehmen", func(): Net.join_steam(inv.lobby))
+	yes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var no := _small(row, "Ablehnen", func():
+		Net.last_invite = {}
+		show_page(_page))
+	no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+func _label(parent: Control, text: String, size_px: int, col: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", size_px)
+	l.add_theme_color_override("font_color", col)
+	parent.add_child(l)
+	return l
+
+
+func _edit(parent: Control, ph: String, val: String, changed: Callable) -> LineEdit:
+	var l := LineEdit.new()
+	l.placeholder_text = ph
+	l.text = val
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.text_changed.connect(changed)
+	parent.add_child(l)
+	return l
+
+
+func _small(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _big(text: String, cb: Callable) -> Button:
+	var b := _small(_content, text, cb)
+	b.custom_minimum_size.y = 46
+	b.add_theme_font_size_override("font_size", 20)
+	return b
+
+
+func _tabs(names: Array, current: int, cb: Callable) -> void:
+	var row := HBoxContainer.new()
+	_content.add_child(row)
+	var grp := ButtonGroup.new()
+	for i in names.size():
+		var b := Button.new()
+		b.text = names[i]
+		b.toggle_mode = true
+		b.button_group = grp
+		b.button_pressed = i == current
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_color_override("font_pressed_color", Color("#e7b862"))
+		b.pressed.connect(func(): cb.call(i))
+		row.add_child(b)
+
+
+# ---------------------------------------------------------------- Aktionen
 
 func _on_status(msg: String) -> void:
 	_status.text = msg
 
 
-func _default_name() -> String:
-	var s := Net.steam_name()
-	return s if s != "" else "Knolle%d" % (randi() % 900 + 100)
+func _on_invited(_from: String, _lobby: int) -> void:
+	show_page(_page)
 
 
-func _line(parent: Control, ph: String, val: String) -> LineEdit:
-	var l := LineEdit.new()
-	l.placeholder_text = ph
-	l.text = val
-	l.max_length = 20
-	parent.add_child(l)
-	return l
+func _store(section: String, key: String, val) -> void:
+	_cfg.set_value(section, key, val)
+	_cfg.save(Net.SETTINGS)
 
 
-func _section(parent: Control, title: String) -> VBoxContainer:
-	var p := PanelContainer.new()
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0, 0, 0, 0.3)
-	s.set_corner_radius_all(6)
-	s.set_content_margin_all(10)
-	p.add_theme_stylebox_override("panel", s)
-	var v := VBoxContainer.new()
-	var l := Label.new()
-	l.text = title
-	l.add_theme_font_size_override("font_size", 18)
-	l.add_theme_color_override("font_color", Color("#e7b862"))
-	v.add_child(l)
-	p.add_child(v)
-	parent.add_child(p)
-	return v
+func _port() -> int:
+	return int(_cfg.get_value("netz", "port", Net.DEFAULT_PORT))
 
 
-func _btn(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.pressed.connect(cb)
-	return b
+func _upnp() -> bool:
+	return bool(_cfg.get_value("netz", "upnp", true))
 
 
-func _store() -> void:
-	_cfg.set_value("spieler", "name", _name.text.strip_edges())
-	_cfg.set_value("netz", "adresse", _addr.text.strip_edges())
-	_cfg.set_value("netz", "port", int(_port.value))
-	_cfg.set_value("netz", "upnp", _upnp.button_pressed)
-	_cfg.save(SETTINGS)
+func _apply_fullscreen() -> void:
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if bool(_cfg.get_value("anzeige", "vollbild", false)) else DisplayServer.WINDOW_MODE_WINDOWED
+	var now := DisplayServer.window_get_mode()
+	if (now == DisplayServer.WINDOW_MODE_FULLSCREEN) != (want == DisplayServer.WINDOW_MODE_FULLSCREEN):
+		DisplayServer.window_set_mode(want)
 
 
-func _player_name() -> String:
-	var n := _name.text.strip_edges()
-	return n if n != "" else _default_name()
-
-
-func _start(from_save: bool, how: String) -> void:
-	_store()
-	Net.session = {"mode": "offline", "seed": 0, "save": "", "name": _player_name(), "save_name": ""}
-	if from_save:
-		if _saves.disabled:
-			return
-		Net.session.save = _saves.get_item_text(_saves.selected)
+func _start(how: String) -> void:
+	Net.session = {"mode": "offline", "seed": 0, "save": "", "name": Net.player_name(), "save_name": ""}
+	if _use_save:
+		Net.session.save = _save
 	else:
-		var s := _seed.text.strip_edges()
+		var s := _seed_text.strip_edges()
 		if s != "":
 			Net.session.seed = int(s) if s.is_valid_int() else absi(s.hash()) % 999999 + 1
-		var wn := _wname.text.strip_edges().validate_filename()
-		Net.session.save_name = wn
+		Net.session.save_name = _world_name.strip_edges().validate_filename()
 	match how:
 		"offline":
 			Net.start_offline()
 		"enet":
-			if Net.host_enet(int(_port.value), _upnp.button_pressed) != OK:
+			if Net.host_enet(_port(), _upnp()) != OK:
 				_status.text = Net.last_error
 		"steam":
 			Net.host_steam()
 
 
-func _join() -> void:
-	_store()
-	Net.session = {"mode": "client", "seed": 0, "save": "", "name": _player_name(), "save_name": ""}
-	if Net.join_enet(_addr.text) != OK:
+func _join_ip(address: String) -> void:
+	if address.strip_edges() == "":
+		_status.text = "Bitte die IP-Adresse des Hosts eintragen."
+		return
+	Net.session = {"mode": "client", "seed": 0, "save": "", "name": Net.player_name(), "save_name": ""}
+	if Net.join_enet(address) != OK:
 		_status.text = Net.last_error
 
 

@@ -3,13 +3,21 @@ extends Node
 ## darunter liegt wahlweise:
 ##  * ENet  – direkt per IP (P2P/LAN), optional automatische Portfreigabe per UPnP
 ##  * Steam – über GodotSteam (SteamMultiplayerPeer + Lobby, Einladen über das Steam-Overlay).
-##            Nur aktiv, wenn das GodotSteam-Plugin installiert ist (siehe README).
+##            Das Plugin liegt in addons/godotsteam; Steam muss laufen.
 ## Der Host ist immer die Autorität: Er simuliert die Welt, Clients schicken nur Eingaben.
 
 signal status(msg: String)
+signal invited(from_name: String, lobby_id: int)
+signal friends_changed
 
 const DEFAULT_PORT := 24570
 const MAX_PLAYERS := 8
+const STEAM_APP_ID := 480        # Valves Test-App; bei eigener Steam-Seite hier ersetzen
+const FRIEND_FLAG := 4           # k_EFriendFlagImmediate = bestätigte Freunde
+const LOBBY_FRIENDS_ONLY := 1
+const CONNECT_TIMEOUT := 20.0
+const SETTINGS := "user://settings.cfg"
+const LOBBY_ERRORS := {2: "Lobby existiert nicht mehr", 3: "kein Zugriff", 4: "Lobby ist voll", 5: "Steam-Fehler", 6: "gesperrt", 7: "eingeschränktes Steam-Konto", 10: "vom Spieler blockiert", 11: "vom Spieler blockiert"}
 const GAME_SCENE := "res://scenes/game.tscn"
 const MENU_SCENE := "res://scenes/menu.tscn"
 
@@ -25,12 +33,46 @@ var _steam: Object = null
 var _steam_ok := false
 var _lobby_id := 0
 var _pending_steam_host := false
+var _joining_lobby := 0
+var _asked_lobbies := {}
+var _attempt := 0              # zählt Verbindungsversuche, damit alte Zeitlimits nichts abbrechen
+var last_invite := {}          # {name, lobby} – bleibt stehen, bis angenommen oder abgelehnt
+var steam_message := ""        # Klartext zum Steam-Zustand für das Menü
 
 
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_failed)
-	_init_steam()
+	init_steam()
+	# Steam startet das Spiel nach angenommener Einladung mit "+connect_lobby <id>"
+	var args := OS.get_cmdline_args()
+	var i := args.find("+connect_lobby")
+	if i >= 0 and i + 1 < args.size():
+		join_steam.call_deferred(int(args[i + 1]))
+
+
+## Name aus den Einstellungen, sonst Steam-Name, sonst zufällig
+func player_name() -> String:
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	var n := str(c.get_value("spieler", "name", "")).strip_edges()
+	if n == "":
+		n = steam_name().substr(0, 20)
+	return n if n != "" else "Knolle%d" % (randi() % 900 + 100)
+
+
+func _fail(msg: String) -> void:
+	last_error = msg
+	leave()
+	status.emit(msg)
+
+
+func _start_timeout() -> void:
+	_attempt += 1
+	var mine := _attempt
+	await get_tree().create_timer(CONNECT_TIMEOUT).timeout
+	if mine == _attempt:
+		_fail("Keine Antwort vom Host.")
 
 
 func _process(_dt: float) -> void:
@@ -49,6 +91,9 @@ func start_offline() -> void:
 
 
 func leave() -> void:
+	_attempt += 1
+	_pending_steam_host = false
+	_joining_lobby = 0
 	if multiplayer.multiplayer_peer and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -105,18 +150,19 @@ func join_enet(address: String) -> Error:
 	session.mode = "client"
 	info = "Verbunden mit %s:%d" % [host, p]
 	status.emit("Verbinde mit %s:%d …" % [host, p])
+	_start_timeout()
 	return OK
 
 
 func _on_connected() -> void:
+	_attempt += 1
+	last_error = ""
 	status.emit("Verbunden – lade Welt …")
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
 func _on_failed() -> void:
-	last_error = "Verbindung fehlgeschlagen."
-	status.emit(last_error)
-	leave()
+	_fail("Verbindung fehlgeschlagen.")
 
 
 func _local_ips() -> Array:
@@ -159,95 +205,200 @@ func _remove_upnp() -> void:
 
 
 # ---------------------------------------------------------------- Steam (GodotSteam)
+# Läuft ohne eigene Steam-App über Valves Test-App 480 ("Spacewar"). Damit es auch ohne
+# Overlay klappt, gibt es eigene Wege: Freundesliste, Einladungen im Spiel, Lobby-Code.
 
 func steam_available() -> bool:
 	return _steam_ok and ClassDB.class_exists("SteamMultiplayerPeer")
 
 
-func _init_steam() -> void:
+func in_steam_lobby() -> bool:
+	return _steam_ok and _lobby_id != 0
+
+
+func lobby_code() -> String:
+	return str(_lobby_id) if _lobby_id != 0 else ""
+
+
+## Steam (erneut) verbinden – auch nutzbar, wenn Steam erst nach dem Spiel gestartet wurde
+func init_steam() -> void:
+	if _steam_ok:
+		return
 	if not Engine.has_singleton("Steam"):
+		steam_message = "Das Steam-Plugin konnte nicht geladen werden. Liegen die mitgelieferten DLL-Dateien neben der Potatry.exe?"
 		return
 	_steam = Engine.get_singleton("Steam")
-	var r = _steam.call("steamInitEx")
-	var st := -1
-	if typeof(r) == TYPE_DICTIONARY:
-		st = int(r.get("status", -1))
-	elif typeof(r) == TYPE_BOOL:
-		st = 0 if r else -1
+	var r: Dictionary = _steam.call("steamInitEx", STEAM_APP_ID, false)
+	var st := int(r.get("status", -1))
 	_steam_ok = st == 0
 	if not _steam_ok:
+		match st:
+			2:
+				steam_message = "Steam läuft nicht. Starte Steam, melde dich an und prüfe erneut."
+			3:
+				steam_message = "Dein Steam-Client ist veraltet. Bitte Steam aktualisieren."
+			_:
+				steam_message = "Steam antwortet nicht. Läuft Steam und bist du angemeldet?\n(%s)" % r.get("verbal", "?")
 		print("Steam nicht verfügbar: ", r)
 		return
-	_steam.connect("lobby_created", _on_lobby_created)
-	_steam.connect("lobby_joined", _on_lobby_joined)
-	_steam.connect("join_requested", _on_join_requested)
-	print("Steam aktiv als ", _steam.call("getPersonaName"))
+	steam_message = "Angemeldet als %s" % steam_name()
+	if not _steam.is_connected("lobby_created", _on_lobby_created):
+		_steam.connect("lobby_created", _on_lobby_created)
+		_steam.connect("lobby_joined", _on_lobby_joined)
+		_steam.connect("join_requested", _on_join_requested)
+		_steam.connect("lobby_invite", _on_lobby_invite)
+		_steam.connect("lobby_data_update", _on_lobby_data_update)
+	_steam.call("initRelayNetworkAccess")
+	print("Steam aktiv als ", steam_name())
 
 
 func steam_name() -> String:
 	return str(_steam.call("getPersonaName")) if _steam_ok else ""
 
 
+## Alle Online-Freunde: [{id, name, lobby}], lobby = 0, wenn keine Potatry-Lobby offen ist.
+## Lobbydaten kommen verzögert; dann meldet sich friends_changed.
+func steam_friends() -> Array:
+	var out: Array = []
+	if not _steam_ok:
+		return out
+	for i in int(_steam.call("getFriendCount", FRIEND_FLAG)):
+		var fid: int = _steam.call("getFriendByIndex", i, FRIEND_FLAG)
+		if int(_steam.call("getFriendPersonaState", fid)) == 0:
+			continue
+		var lobby := 0
+		var g: Dictionary = _steam.call("getFriendGamePlayed", fid)
+		if int(g.get("id", 0)) == STEAM_APP_ID:
+			lobby = int(g.get("lobby", 0))
+		if lobby != 0 and _steam.call("getLobbyData", lobby, "game") != "potatry":
+			# Daten noch unbekannt (oder anderes Spiel mit App 480): einmal je Lobby anfragen
+			if not _asked_lobbies.has(lobby):
+				_asked_lobbies[lobby] = true
+				_steam.call("requestLobbyData", lobby)
+			lobby = 0
+		out.append({"id": fid, "name": _friend_name(fid), "lobby": lobby})
+	out.sort_custom(func(a, b): return a.name.naturalnocasecmp_to(b.name) < 0 if (a.lobby != 0) == (b.lobby != 0) else a.lobby != 0)
+	return out
+
+
+## Der Name kann leer sein, solange Steam ihn noch lädt
+func _friend_name(fid: int) -> String:
+	var n := str(_steam.call("getFriendPersonaName", fid))
+	return n if n != "" else "Steam-Freund"
+
+
+func forget_lobby_cache() -> void:
+	_asked_lobbies.clear()
+
+
+func invite_friend(fid: int) -> bool:
+	return in_steam_lobby() and bool(_steam.call("inviteUserToLobby", _lobby_id, fid))
+
+
 func host_steam() -> void:
 	if not steam_available():
-		last_error = "Steam/GodotSteam nicht verfügbar."
-		status.emit(last_error)
+		_fail(steam_message)
 		return
 	leave()
 	_pending_steam_host = true
 	status.emit("Erstelle Steam-Lobby …")
-	_steam.call("createLobby", 1, MAX_PLAYERS)  # 1 = nur Freunde
+	_steam.call("createLobby", LOBBY_FRIENDS_ONLY, MAX_PLAYERS)
 
 
 func _on_lobby_created(result: int, lobby_id: int) -> void:
+	if not _pending_steam_host:
+		# Nutzer hat inzwischen etwas anderes gestartet
+		if result == 1:
+			_steam.call("leaveLobby", lobby_id)
+		return
+	_pending_steam_host = false
 	if result != 1:
-		last_error = "Steam-Lobby fehlgeschlagen (%d)." % result
-		status.emit(last_error)
+		_fail("Steam-Lobby fehlgeschlagen (Code %d). Ist Steam online?" % result)
 		return
 	_lobby_id = lobby_id
-	_steam.call("setLobbyJoinable", lobby_id, true)
 	_steam.call("setLobbyData", lobby_id, "game", "potatry")
 	_steam.call("setLobbyData", lobby_id, "version", Defs.mod_signature)
+	_steam.call("setLobbyJoinable", lobby_id, true)
 	var peer: MultiplayerPeer = ClassDB.instantiate("SteamMultiplayerPeer")
 	var err: int = peer.call("create_host", 0)
 	if err != OK:
-		last_error = "Steam-Host fehlgeschlagen (%d)." % err
-		status.emit(last_error)
+		_fail("Steam-Host fehlgeschlagen (%s)." % error_string(err))
 		return
 	multiplayer.multiplayer_peer = peer
 	session.mode = "host"
-	info = "Steam-Lobby offen – Freunde über das Steam-Overlay (Shift+Tab) einladen."
-	_pending_steam_host = false
+	info = "Steam-Lobby offen · Code: %d" % lobby_id
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
-func invite_steam_friends() -> void:
-	if _steam_ok and _lobby_id != 0:
-		_steam.call("activateGameOverlayInviteDialog", _lobby_id)
-
-
-func _on_join_requested(lobby_id: int, _friend_id: int) -> void:
+## Lobby beitreten – aus der Freundesliste, per Einladung oder per Code.
+func join_steam(lobby_id: int) -> void:
+	if not steam_available():
+		_fail(steam_message)
+		return
+	if lobby_id == 0 or lobby_id == _lobby_id:
+		return
+	var scene := get_tree().current_scene
+	if scene and scene.has_method("save_game"):
+		# mitten im Spiel angenommen: Welt sichern, dann über das Menü wechseln
+		scene.save_game(true)
+		back_to_menu()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	else:
+		leave()
+	session = {"mode": "client", "seed": 0, "save": "", "name": player_name(), "save_name": ""}
 	status.emit("Trete Steam-Lobby bei …")
+	_joining_lobby = lobby_id
+	last_invite = {}
+	_start_timeout()
 	_steam.call("joinLobby", lobby_id)
 
 
+func _on_join_requested(lobby_id: int, _friend_id: int) -> void:
+	join_steam(lobby_id)
+
+
+func _on_lobby_invite(inviter: int, lobby_id: int, game: int) -> void:
+	# Andere Spiele mit eigener App-ID ignorieren (game enthält ggf. Zusatzbits)
+	if (game & 0xFFFFFF) == STEAM_APP_ID:
+		var n := _friend_name(inviter)
+		last_invite = {"name": n, "lobby": lobby_id}
+		invited.emit(n, lobby_id)
+
+
+func _on_lobby_data_update(_success: int, _lobby: int, _member: int) -> void:
+	friends_changed.emit()
+
+
 func _on_lobby_joined(lobby_id: int, _perm: int, _locked: bool, response: int) -> void:
-	if _pending_steam_host:
+	if lobby_id == _lobby_id:
 		return  # eigene Lobby
-	if response != 1:
-		last_error = "Lobby-Beitritt fehlgeschlagen (%d)." % response
-		status.emit(last_error)
+	if lobby_id != _joining_lobby:
+		# abgebrochener oder abgelaufener Beitritt
+		if response == 1:
+			_steam.call("leaveLobby", lobby_id)
 		return
-	var owner_id: int = _steam.call("getLobbyOwner", lobby_id)
-	if owner_id == _steam.call("getSteamID"):
+	_joining_lobby = 0
+	if response != 1:
+		_fail("Lobby-Beitritt fehlgeschlagen: %s" % LOBBY_ERRORS.get(response, "Code %d" % response))
 		return
 	_lobby_id = lobby_id
+	if str(_steam.call("getLobbyData", lobby_id, "game")) != "potatry":
+		_fail("Das ist keine Potatry-Lobby.")
+		return
+	var ver := str(_steam.call("getLobbyData", lobby_id, "version"))
+	if ver != Defs.mod_signature:
+		_fail("Andere Spielversion oder Mods.\nHost: %s\nDu: %s" % [ver, Defs.mod_signature])
+		return
 	var peer: MultiplayerPeer = ClassDB.instantiate("SteamMultiplayerPeer")
-	var err: int = peer.call("create_client", owner_id, 0)
+	var err: int = peer.call("create_client", int(_steam.call("getLobbyOwner", lobby_id)), 0)
 	if err != OK:
-		last_error = "Steam-Verbindung fehlgeschlagen (%d)." % err
-		status.emit(last_error)
+		_fail("Steam-Verbindung fehlgeschlagen (%s)." % error_string(err))
 		return
 	multiplayer.multiplayer_peer = peer
-	session.mode = "client"
-	info = "Über Steam verbunden"
+	info = "Über Steam verbunden · Code: %d" % lobby_id
+	status.emit("Verbinde mit dem Host …")
+
+
+func _exit_tree() -> void:
+	leave()

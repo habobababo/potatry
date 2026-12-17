@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.1.0"
+const VERSION := "0.2.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2

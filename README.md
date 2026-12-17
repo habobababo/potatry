@@ -50,10 +50,12 @@ Der Host simuliert die Welt, alle anderen schicken nur ihre Eingaben. Bis zu 8 S
 
 * **IP / P2P (ENet):** „Hosten (IP)“, Port Standard 24570/UDP. Mit „Port per UPnP freigeben“
   versucht das Spiel die Freigabe am Router selbst. Mitspieler tragen `IP:Port` bei „Beitreten“ ein.
-* **Steam:** braucht das Plugin [GodotSteam](https://godotsteam.com) (GDExtension) in `addons/godotsteam/`
-  und eine `steam_appid.txt` (zum Testen `480`). Dann: „Hosten (Steam)“ → Freunde über das
-  Steam-Overlay einladen; wer die Einladung annimmt, wird automatisch verbunden.
-  Ohne Plugin sind die Steam-Knöpfe ausgegraut, IP geht immer.
+* **Steam:** Steam muss laufen, eine Portfreigabe ist nicht nötig. Hosten: „Mehrspieler“ → „Spiel hosten“ → Steam,
+  dann im Spiel mit Esc Freunde einladen oder den Lobby-Code kopieren. Beitreten: „Mehrspieler“ → „Spiel beitreten“;
+  dort stehen Freunde, die gerade hosten. Alle müssen Potatry schon geöffnet haben.
+  Bis es eine eigene Steam-App gibt, läuft das über Valves Test-App 480 – Steam zeigt deshalb „Spacewar“ an.
+  Eigene App-ID: `STEAM_APP_ID` in `scripts/net.gd`.
+* Beim Weitergeben gehören die DLL-/SO-Dateien neben der Programmdatei dazu, sonst fehlt Steam.
 * Host und Mitspieler müssen dieselbe Version und dieselben Mods haben (wird beim Beitritt geprüft).
 
 ## Mods
