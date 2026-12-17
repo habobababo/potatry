@@ -41,9 +41,11 @@ var _WATER := -1
 var _LAVA := -1
 var _STONE := -1
 var _r := 1234567
-var _images: Array = []
-var _textures: Array = []
-var _buf := PackedByteArray()
+var _cell_img: Image
+var _cell_tex: ImageTexture
+var _relief: Image
+var _relief_tex: ImageTexture
+var _ground: Sprite2D
 var _fly_node: Node2D
 
 
@@ -77,24 +79,47 @@ func init_empty() -> void:
 func _build_sprites() -> void:
 	for c in get_children():
 		c.queue_free()
-	_images.clear(); _textures.clear()
-	_buf.resize(CS * CS * 4)
-	for cy in CH:
-		for cx in CW:
-			var img := Image.create(CS, CS, false, Image.FORMAT_RGBA8)
-			var tex := ImageTexture.create_from_image(img)
-			var sp := Sprite2D.new()
-			sp.centered = false
-			sp.texture = tex
-			sp.scale = Vector2(CELL, CELL)
-			sp.position = Vector2(cx * CS * CELL, cy * CS * CELL)
-			add_child(sp)
-			_images.append(img)
-			_textures.append(tex)
+	# Das ganze Gelände ist eine Textur (1 Byte je Zelle); der Shader macht daraus 4 x 4 Bildpunkte je Zelle
+	_cell_img = Image.create_from_data(W, H, false, Image.FORMAT_R8, cells)
+	_cell_tex = ImageTexture.create_from_image(_cell_img)
+	var rel := PackedByteArray()
+	rel.resize(W * H * 3)
+	for i in W * H:
+		rel[i * 3] = shade[i]
+		rel[i * 3 + 1] = rock[i]
+	_relief = Image.create_from_data(W, H, false, Image.FORMAT_RGB8, rel)
+	_relief_tex = ImageTexture.create_from_image(_relief)
+	var sp := Sprite2D.new()
+	sp.centered = false
+	sp.texture = _cell_tex
+	sp.scale = Vector2(CELL, CELL)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://grafik/gelaende.gdshader")
+	mat.set_shader_parameter("zellen", _cell_tex)
+	mat.set_shader_parameter("relief", _relief_tex)
+	mat.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
+	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	sp.material = mat
+	add_child(sp)
+	_ground = sp
 	_fly_node = Node2D.new()
 	_fly_node.z_index = 5
 	add_child(_fly_node)
 	_fly_node.draw.connect(_draw_fly)
+
+
+## Spalten der Oberfläche: dort wächst Gras statt Moos
+func set_surface(surf: PackedInt32Array) -> void:
+	for x in mini(W, surf.size()):
+		for y in range(maxi(0, surf[x] - 40), mini(H, surf[x] + 10)):
+			_relief.set_pixel(x, y, Color8(shade[y * W + x], rock[y * W + x], 255))
+	_relief_tex.update(_relief)
+
+
+## Licht der Umgebung (CanvasModulate), damit Lava und Kristalle trotzdem leuchten
+func set_ambient(c: Color) -> void:
+	if _ground:
+		_ground.material.set_shader_parameter("umgebung", Vector3(c.r, c.g, c.b))
 
 
 func mark_all_dirty() -> void:
@@ -511,51 +536,20 @@ func _land(x: int, y: int, m: int) -> void:
 func _draw_fly() -> void:
 	var cols: Array = Defs.colors
 	for i in fm.size():
-		_fly_node.draw_rect(Rect2(floor(fx[i]) * CELL, floor(fy[i]) * CELL, CELL, CELL), cols[fm[i]])
+		var r := Rect2(floor(fx[i]) * CELL, floor(fy[i]) * CELL, CELL, CELL)
+		var c: Color = cols[fm[i]]
+		_fly_node.draw_rect(r, c.darkened(0.25))
+		_fly_node.draw_rect(Rect2(r.position, Vector2(1.5, 1.5)), c.lightened(0.12))
 
 
 # ---------------------------------------------------------------- Rendering
 
 func render_dirty() -> void:
-	var pal := Defs.pal
-	var n := 0
-	for ci in CW * CH:
-		if dirty[ci] == 0:
-			continue
-		dirty[ci] = 0
-		n += 1
-		var cx := ci % CW
-		var cy := ci / CW
-		var x0 := cx * CS
-		var y0 := cy * CS
-		var p := 0
-		for ly in CS:
-			var row := (y0 + ly) * W + x0
-			for lx in CS:
-				var i := row + lx
-				var c := cells[i]
-				if c == 0:
-					_buf[p] = 0; _buf[p + 1] = 0; _buf[p + 2] = 0; _buf[p + 3] = 0
-				else:
-					var sh := shade[i]
-					if c >= FIXED:
-						# gewachsen: Plattenmuster, helle Oberkante, dunkle Unterkante
-						sh = 4 + rock[i]
-						if i >= W and cells[i - W] == 0:
-							sh = 12
-						elif i + W < W * H and cells[i + W] == 0:
-							sh = 13
-						elif cells[maxi(i - 1, 0)] == 0 or (i + 1 < W * H and cells[i + 1] == 0):
-							sh = 13 if i & 1 else 4 + rock[i]
-					var o := (c & 127) * 64 + sh * 4
-					_buf[p] = pal[o]
-					_buf[p + 1] = pal[o + 1]
-					_buf[p + 2] = pal[o + 2]
-					_buf[p + 3] = pal[o + 3]
-				p += 4
-		var img: Image = _images[ci]
-		img.set_data(CS, CS, false, Image.FORMAT_RGBA8, _buf)
-		_textures[ci].update(img)
+	if dirty.find(1) < 0:
+		return
+	dirty.fill(0)
+	_cell_img.set_data(W, H, false, Image.FORMAT_R8, cells)
+	_cell_tex.update(_cell_img)
 
 
 # ---------------------------------------------------------------- Netzwerk

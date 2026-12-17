@@ -51,6 +51,13 @@ var aim := Vector2.ZERO  # Weltposition (Pixel)
 var spray_color := Color.WHITE
 var target := Vector2.ZERO
 var mana_color := MANA
+var figur := ""           # Schlüssel aus Defs.charaktere ("" = Startfigur)
+var schild := false      # Basaltpanzer: Kristallschild steht (vom Host)
+var root_col := ROOT
+var _label: Node2D
+var _xf := Transform2D.IDENTITY   # Körper-Transformation (Quetschen, Liegen)
+var _label_y := -HEIGHT - 7.0
+var root_dark := ROOT_DARK
 var _font: Font
 var _t := 0.0
 var _coyote := 0.0
@@ -64,6 +71,13 @@ var _speed_x := 0.0
 
 func _ready() -> void:
 	z_index = 4
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	set_figur(figur)
+	# Schrift bleibt scharf (eigener Knoten ohne Glättung)
+	_label = Node2D.new()
+	_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_label.draw.connect(_draw_label)
+	add_child(_label)
 	_font = ThemeDB.fallback_font
 	if peer_id != 1:
 		# Mitspieler erkennt man an der Farbe ihres Manas
@@ -87,6 +101,14 @@ func _ready() -> void:
 	light.position = Vector2(0, -8)
 	light.blend_mode = Light2D.BLEND_MODE_ADD
 	add_child(light)
+
+
+func set_figur(key: String) -> void:
+	figur = Defs.figur(key)
+	var c := Color.from_string(str(Defs.charaktere.get(figur, {}).get("wurzel", "")), ROOT)
+	root_col = c
+	root_dark = c.darkened(0.48)
+	queue_redraw()
 
 
 func set_hp(v: float) -> void:
@@ -382,12 +404,13 @@ func _draw() -> void:
 	var facing := -1.0 if flags & 8 else 1.0
 	if flags & 16:
 		# schläft: liegt quer, Zzz
-		draw_set_transform(Vector2(0, -4), PI * 0.5 * facing, Vector2.ONE)
+		_xf = Transform2D(PI * 0.5 * facing, Vector2.ONE, 0.0, Vector2(0, -4))
+		draw_set_transform_matrix(_xf)
 		_draw_body(Vector2.ZERO, facing, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		var z := fmod(_t, 2.0)
-		draw_string(_font, Vector2(6 + z * 3, -10 - z * 6), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 6 + int(z * 2), Color(1, 1, 1, 1.0 - z * 0.5))
-		draw_string(_font, Vector2(-30, -HEIGHT + 2), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
+		_label_y = -HEIGHT + 2.0
+		_label.queue_redraw()
 		return
 	var moving := absf(_speed_x) > 8.0
 	var bob := absf(sin(_walk)) * 0.9 if moving and on_ground else sin(_t * 2.2) * 0.25
@@ -406,7 +429,7 @@ func _draw() -> void:
 		if not roots.is_empty() or flags & 4:
 			foot = Vector2(s * 2.4 - clampf(_speed_x * 0.02, -3, 3), 1.0 + sin(_t * 5.0 + s) * 0.8)
 		_root_line(PackedVector2Array([hip, (hip + foot) * 0.5 + Vector2(s * 0.9, 0.4), foot]), 1.9, 1.0)
-		draw_line(foot, foot + Vector2(facing * 1.6, 0.0), ROOT, 0.9)
+		draw_line(foot, foot + Vector2(facing * 1.6, 0.0), root_col, 0.9)
 
 	# Mana unter den Füßen beim Schweben
 	if flags & 4:
@@ -430,7 +453,8 @@ func _draw() -> void:
 
 	# Körper mit Quetschen bei der Landung und Strecken im Flug
 	var st := clampf(absf(vel.y) / 1600.0, 0.0, 0.14) if is_local and not on_ground else 0.0
-	draw_set_transform(Vector2(0, _squash * 4.0), clampf(_speed_x * 0.0006, -0.12, 0.12), Vector2(1.0 + _squash * 0.7 - st, 1.0 - _squash + st))
+	_xf = Transform2D(clampf(_speed_x * 0.0006, -0.12, 0.12), Vector2(1.0 + _squash * 0.7 - st, 1.0 - _squash + st), 0.0, Vector2(0, _squash * 4.0))
+	draw_set_transform_matrix(_xf)
 	_draw_body(c, facing, false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -454,7 +478,15 @@ func _draw() -> void:
 		var f := clampf(hp / max_hp, 0.0, 1.0)
 		draw_rect(Rect2(-8, -HEIGHT - 12, 16, 2), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(-8, -HEIGHT - 12, 16 * f, 2), FLESH if f > 0.35 else Color("#e24838"))
-	draw_string(_font, Vector2(-30, -HEIGHT - 7), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
+	_label_y = -HEIGHT - 7.0 - (2.0 if schild else 0.0)
+	_label.queue_redraw()
+
+
+func _draw_label() -> void:
+	if flags & 16:
+		var z := fmod(_t, 2.0)
+		_label.draw_string(_font, Vector2(6 + z * 3, -10 - z * 6), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 6 + int(z * 2), Color(1, 1, 1, 1.0 - z * 0.5))
+	_label.draw_string(_font, Vector2(-30, _label_y), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
 
 
 ## Angriff abspielen (eigener sofort, fremde über das Netz)
@@ -561,7 +593,7 @@ func _arm(from: Vector2, hand: Vector2) -> void:
 	_root_line(PackedVector2Array([from, mid, hand]), 1.9, 1.1)
 	var d := (hand - mid).normalized()
 	for k in [-0.7, 0.0, 0.7]:
-		draw_line(hand, hand + d.rotated(k) * 1.8, ROOT, 0.7)
+		draw_line(hand, hand + d.rotated(k) * 1.8, root_col, 0.7)
 
 
 ## ausgefahrene Wurzel bis zum Griff: schlängelt sich heraus und strafft sich, krallt sich mit Trieben fest
@@ -588,18 +620,23 @@ func _draw_grapple(from: Vector2, to: Vector2, t: float, n: int, missed: bool = 
 	# Seitentriebe
 	for k in range(2, steps - 1, 4):
 		var d := side * (1.0 if (k / 4) % 2 == 0 else -1.0)
-		draw_line(pts[k], pts[k] + (d + v / l * 0.6) * 2.6, ROOT, 0.7)
+		draw_line(pts[k], pts[k] + (d + v / l * 0.6) * 2.6, root_col, 0.7)
 	if t >= 1.0 and not missed:
 		for k in 5:
 			var a := v.angle() + (k - 2) * 0.62
-			draw_line(end, end + Vector2.from_angle(a) * (3.6 if k % 2 == 0 else 5.0), ROOT, 1.0)
-		draw_circle(end, 1.7, ROOT_DARK)
+			draw_line(end, end + Vector2.from_angle(a) * (3.6 if k % 2 == 0 else 5.0), root_col, 1.0)
+		draw_circle(end, 1.7, root_dark)
 		draw_circle(end, 1.0, mana_color)
 
 
 func _root_line(pts: PackedVector2Array, w: float, inner: float) -> void:
-	draw_polyline(pts, ROOT_DARK, w)
-	draw_polyline(pts, ROOT, inner)
+	draw_polyline(pts, root_dark, w)
+	draw_polyline(pts, root_col, inner)
+	if pts.size() > 1:
+		var hl := PackedVector2Array()
+		for q in pts:
+			hl.append(q + Vector2(-0.25, -0.3))
+		draw_polyline(hl, Color(root_col.lightened(0.35), 0.7), inner * 0.35)
 
 
 const VEINS := [
@@ -609,7 +646,53 @@ const VEINS := [
 ]
 
 
+## Körper aus der gerenderten Figur (grafik/figur_*), Pupillen schauen zum Ziel
 func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
+	var bild := str(Defs.charaktere.get(figur, {}).get("bild", figur))
+	var hurt := clampf(hurt_t * 2.5, 0.0, 1.0)
+	var face := "normal"
+	if hurt > 0.3 or not on_ground and vel.y > 260.0 and is_local:
+		face = "au"
+	elif eyes_closed or fmod(_t + peer_id % 3, 3.7) < 0.12:
+		face = "zu"
+	var tex := Icons.art("figur_%s_%s" % [bild, face])
+	if tex == null:
+		_draw_body_old(c, facing, eyes_closed)
+		return
+	var beat := 0.65 + 0.35 * sin(_t * 2.4)
+	draw_circle(c, 10.0 + sin(_t * 2.4) * 0.6, Color(mana_color, 0.07))
+	# Bild: x -11..11, Höhe -9..13 um die Körpermitte (Blender z nach oben)
+	# nach links: um die Körpermitte spiegeln
+	if facing < 0.0:
+		draw_set_transform_matrix(_xf * Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2(2.0 * c.x, 0)))
+	var rect := Rect2(c.x - 11.0, c.y - 13.0, 22.0, 22.0)
+	draw_texture_rect(tex, rect, false, Color(1.0, 1.0 - 0.45 * hurt, 1.0 - 0.5 * hurt))
+	var glanz := Icons.art("figur_%s_glanz" % bild)
+	if glanz:
+		draw_texture_rect(glanz, rect, false, Color(mana_color.lerp(MANA_LIGHT, beat * 0.5), 0.45 + 0.35 * beat))
+	if face != "zu":
+		var look := (aim - position - c).limit_length(60.0) / 60.0 if aim != Vector2.ZERO else Vector2(facing, 0)
+		look.x *= facing
+		var pu := Icons.art("auge_pupille")
+		for s in [-1.0, 1.0]:
+			var e := c + Vector2(0.75 + s * 1.82, -1.05)
+			var r := 0.62 if face == "normal" else 0.42
+			var o: Vector2 = e + look * Vector2(0.62, 0.5)
+			if pu:
+				draw_texture_rect(pu, Rect2(o - Vector2(r, r), Vector2(r, r) * 2.0), false)
+			else:
+				draw_circle(o, r, Color("#221810"))
+	draw_set_transform_matrix(_xf)
+	if schild:
+		var sp := 0.5 + 0.5 * sin(_t * 3.0)
+		draw_arc(c, 10.5, 0, TAU, 32, Color(MANA_LIGHT, 0.35 + 0.25 * sp), 1.0)
+		for k in 6:
+			var a := TAU * k / 6.0 + _t * 0.4
+			var q := c + Vector2.from_angle(a) * 10.5
+			draw_colored_polygon(PackedVector2Array([q + Vector2.from_angle(a) * 1.6, q + Vector2.from_angle(a + 1.57) * 0.9, q - Vector2.from_angle(a) * 1.2, q - Vector2.from_angle(a + 1.57) * 0.9]), Color("#7fe6ee", 0.8))
+
+
+func _draw_body_old(c: Vector2, facing: float, eyes_closed: bool) -> void:
 	var rx := 5.7
 	var ry := 7.0
 	var hurt := clampf(hurt_t * 2.5, 0.0, 1.0)

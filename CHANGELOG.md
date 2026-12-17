@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 – 18.12.2026
+
+* **Fünf spielbare Figuren mit eigenem Perk:** Rissling (Manaentladung), Goldi (Nahrhaft), Wurzelbert (Wurzelgriff),
+  Schälbert (Schälschuss) und Basalt (Basaltpanzer). Auswahl im Hauptmenü unter „Figur“, Wechsel im Pausenmenü
+  (nicht mitten im Kampf). Im Mehrspieler sieht jeder die Figuren der anderen. HUD zeigt Bild und Perk neben dem Leben.
+  Daten in `data/charaktere.json`, per Mod änderbar.
+* **Neue Grafik für fast alles:** Figuren, Gegner, Maschinen, Truhen, Mutterpotato, Waffen, Spitzhacken und alle
+  Material-Icons sind jetzt gerenderte 3D-Modelle (Quellen in `tools/grafik/`). Die Figuren schauen mit den Pupillen
+  zum Mauszeiger, blinzeln, verziehen getroffen das Gesicht und leuchten in ihrer Manafarbe.
+* **Maschinen bewegen sich:** Der Stampfer stampft, der Bohrer dreht sich, die Ofenglut flackert, der Werferarm
+  schwingt, Eimer fahren den Aufzug hoch, das Sieb rüttelt.
+* **Gelände mit Mustern:** Erde, Sand, Fels, Erze, Holz, Laub, Kristall, Basalt und mehr haben eigene, feinere
+  Oberflächen, gerundete Kanten und Licht von oben. An der Oberfläche wächst Gras mit Blumen, in Höhlen Moos.
+  Wasser und Lava bewegen sich, Lava und Kristalle leuchten.
+* **Neuer Hintergrund:** Himmel mit Verlauf, ziehenden Wolken und Sternen in der Nacht, drei Reihen Basaltberge
+  mit Parallaxe, Höhlenwand mit leuchtenden Manaadern.
+* Hauptmenü zeigt die Mutterpotato und alle fünf Figuren.
+* Neue Gegner-Effekte: Wurzeln halten gefesselte Gegner fest, Manawelle, Heilfunken, Kristallschild.
+
 ## 0.5.0 – 17.12.2026
 
 * **Forschung (T):** Tech-Tree mit 20 Forschungen in fünf Zweigen (Transport, Verarbeitung, Abbau, Kartoffel, Kampf).

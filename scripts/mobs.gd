@@ -29,6 +29,7 @@ var _font: Font
 
 func _ready() -> void:
 	z_index = 4
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_font = ThemeDB.fallback_font
 
 
@@ -55,6 +56,7 @@ func tick() -> void:
 		var m: Dictionary = list[i]
 		_step_mob(m)
 		if m.hp <= 0:
+			game.on_kill(m)
 			_kill(m, true)
 			list.remove_at(i)
 			continue
@@ -188,6 +190,9 @@ func _step_mob(m: Dictionary) -> void:
 		if far and not game.is_night():
 			m.gone = true
 			return
+	var rooted := int(m.get("root", 0)) > 0
+	if rooted:
+		m.root -= 1
 	var in_liq: bool = world.is_liquid(int(m.x), int(m.y - s * 0.5))
 	m.vy = clampf(m.vy + GRAV * (0.3 if in_liq else 1.0), -6.0, 5.0)
 	if in_liq:
@@ -195,7 +200,9 @@ func _step_mob(m: Dictionary) -> void:
 	if m.ground:
 		m.vx *= 0.7
 		m.jt -= 1
-		if m.jt <= 0:
+		if rooted:
+			m.vx = 0.0
+		elif m.jt <= 0:
 			var dir := float(m.face)
 			if target:
 				dir = signf(target.position.x / CELL - m.x)
@@ -290,8 +297,13 @@ func _spit(m: Dictionary, d: Dictionary, s: float, target: Node2D) -> void:
 	shots.append({"x": from.x, "y": from.y, "vx": v.x, "vy": v.y, "g": g, "dmg": float(d.spit), "mat": -2, "blast": 0.0, "life": 200, "foe": true})
 
 
-func hurt(m: Dictionary, dmg: float, kx: float) -> void:
+func hurt(m: Dictionary, dmg: float, kx: float, by: int = 0) -> void:
+	if int(m.get("root", 0)) > 0:
+		dmg *= 1.0 + float(m.get("root_bonus", 0.0))
+		kx *= 0.2
 	m.hp -= dmg
+	if by != 0:
+		m.by = by
 	m.vx += kx
 	m.vy = minf(m.vy, -0.6)
 	_event(["treffer", m.x, m.y - float(def(m).get("size", 6)) * 0.5])
@@ -329,7 +341,8 @@ func clear_all() -> void:
 # ---------------------------------------------------------------- Waffen
 
 ## Nahkampf: trifft alle Tomaten im Kegel vor dem Spieler
-func melee(origin: Vector2, aim: Vector2, w: Dictionary) -> int:
+func melee(origin: Vector2, aim: Vector2, w: Dictionary, by: int = 0) -> int:
+	var pk: Dictionary = game.perk_of(by)
 	var dir := (aim - origin).normalized()
 	if dir == Vector2.ZERO:
 		dir = Vector2.RIGHT
@@ -343,13 +356,21 @@ func melee(origin: Vector2, aim: Vector2, w: Dictionary) -> int:
 			continue
 		if v.length() > 3.0 and dir.dot(v.normalized()) < 0.35:
 			continue
-		hurt(m, float(w.get("damage", 4)), dir.x * 1.6)
+		if str(pk.get("art", "")) == "wurzelgriff":
+			var t := int(float(pk.get("dauer", 1.5)) * 60.0 * (0.5 if s >= 12.0 else 1.0))
+			if int(m.get("root", 0)) < t:
+				m.root = t
+				m.root_bonus = float(pk.get("bonus", 0.25))
+				_event(["fessel", m.x, m.y, s])
+		hurt(m, float(w.get("damage", 4)), dir.x * 1.6, by)
 		_event(["klirr", c.x, c.y])
 		hits += 1
 	return hits
 
 
-func shoot(origin: Vector2, aim: Vector2, w: Dictionary, mat: int) -> void:
+func shoot(origin: Vector2, aim: Vector2, w: Dictionary, mat: int, by: int = 0) -> void:
+	var pk: Dictionary = game.perk_of(by)
+	var pierce := int(pk.get("durchschlag", 1)) if str(pk.get("art", "")) == "schaelschuss" else 0
 	var dir := (aim - origin).normalized()
 	if dir == Vector2.ZERO:
 		dir = Vector2.RIGHT
@@ -359,7 +380,7 @@ func shoot(origin: Vector2, aim: Vector2, w: Dictionary, mat: int) -> void:
 		var v := dir.rotated(randf_range(-spread, spread) * 0.5) * spd * randf_range(0.92, 1.05)
 		shots.append({"x": origin.x + dir.x * 3.0, "y": origin.y + dir.y * 3.0, "vx": v.x, "vy": v.y,
 			"g": float(w.get("gravity", 0.06)), "dmg": float(w.get("damage", 3)), "mat": mat,
-			"blast": float(w.get("blast", 0)), "life": 240})
+			"blast": float(w.get("blast", 0)), "life": 240, "by": by, "pierce": pierce, "hits": []})
 
 
 func _step_shots() -> void:
@@ -380,12 +401,20 @@ func _step_shots() -> void:
 					_event(["treffer", nx, ny])
 					done = true
 					break
-			var hit: Dictionary = {} if s.get("foe", false) else _mob_at(nx, ny)
+			var hit: Dictionary = {} if s.get("foe", false) else _mob_at(nx, ny, s.get("hits", []))
 			if not hit.is_empty():
 				if s.blast > 0:
 					_explode(s, nx, ny)
 				else:
-					hurt(hit, s.dmg, signf(s.vx) * 0.6)
+					hurt(hit, s.dmg, signf(s.vx) * 0.6, int(s.get("by", 0)))
+					if int(s.get("pierce", 0)) > 0:
+						# Schälschuss: fliegt durch und trifft den nächsten
+						s.pierce -= 1
+						s.hits.append(hit.id)
+						_event(["klirr", nx, ny])
+						s.x = nx
+						s.y = ny
+						continue
 				done = true
 				break
 			if world.is_wall(int(floor(nx)), int(floor(ny))):
@@ -404,8 +433,10 @@ func _step_shots() -> void:
 		i += 1
 
 
-func _mob_at(x: float, y: float) -> Dictionary:
+func _mob_at(x: float, y: float, skip: Array = []) -> Dictionary:
 	for m in list:
+		if not skip.is_empty() and skip.has(m.id):
+			continue
 		var s := float(def(m).get("size", 6))
 		if absf(x - m.x) <= s * 0.5 + 0.5 and y <= m.y + 0.5 and y >= m.y - s - 0.5:
 			return m
@@ -427,7 +458,7 @@ func _explode(s: Dictionary, x: float, y: float) -> void:
 		var sz := float(def(m).get("size", 6))
 		var d := Vector2(m.x, m.y - sz * 0.5).distance_to(Vector2(x, y))
 		if d < r + sz * 0.5:
-			hurt(m, s.dmg * clampf(1.2 - d / (r + sz * 0.5), 0.3, 1.0), signf(m.x - x) * 1.5)
+			hurt(m, s.dmg * clampf(1.2 - d / (r + sz * 0.5), 0.3, 1.0), signf(m.x - x) * 1.5, int(s.get("by", 0)))
 	# Gelände lockern: festes Material im halben Radius fällt herunter
 	var rr := int(r * 0.5)
 	for dy in range(-rr, rr + 1):
@@ -442,6 +473,17 @@ func _explode(s: Dictionary, x: float, y: float) -> void:
 			if c >= world.FIXED and Defs.hardness[c & 127] > 0 and Defs.kind[c & 127] == Defs.POWDER and Defs.level[c & 127] < 2:
 				world.set_cell(cx, cy, c & 127)
 	_event(["knall", x, y, r])
+
+
+## Manaentladung (Rissling): Stoßwelle um einen Punkt
+func burst(c: Vector2, r: float, dmg: float, push: float, by: int) -> void:
+	for m in list:
+		var sz := float(def(m).get("size", 6))
+		var d := Vector2(m.x, m.y - sz * 0.5).distance_to(c)
+		if d < r + sz * 0.5:
+			hurt(m, dmg, signf(m.x - c.x) * push * (1.0 if sz < 12.0 else 0.5), by)
+			m.vy = minf(m.vy, -1.4)
+	_event(["entladung", c.x, c.y, r])
 
 
 # ---------------------------------------------------------------- Markierung (z. B. Loch im Haus)
@@ -462,7 +504,7 @@ func encode() -> Array:
 	var types: Array = []
 	for m in list:
 		var d := def(m)
-		ms.append_array([m.x, m.y, clampf(m.hp / float(d.get("hp", 10)), 0.0, 1.0), m.vy, m.face, m.id])
+		ms.append_array([m.x, m.y, clampf(m.hp / float(d.get("hp", 10)), 0.0, 1.0), m.vy, m.face, m.id, int(m.get("root", 0))])
 		types.append(m.type)
 	var ss := PackedFloat32Array()
 	for s in shots:
@@ -480,7 +522,7 @@ func apply(data: Array) -> void:
 		old[m.id] = m
 	list = []
 	for i in types.size():
-		var o := i * 6
+		var o := i * 7
 		var id := int(ms[o + 5])
 		var m: Dictionary = old.get(id, {"x": ms[o], "y": ms[o + 1]})
 		m.id = id
@@ -490,6 +532,7 @@ func apply(data: Array) -> void:
 		m.hpf = ms[o + 2]
 		m.vy = ms[o + 3]
 		m.face = int(ms[o + 4])
+		m.root = int(ms[o + 6])
 		list.append(m)
 	shots = []
 	var ss: PackedFloat32Array = data[2]
@@ -526,6 +569,23 @@ func _play(e: Array) -> void:
 				fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": cos(a) * 0.5, "vy": sin(a) * 0.5, "t": 0.4, "c": Color("#befffa")})
 		"rauch":
 			fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": 0.0, "vy": -0.3, "t": 0.8, "c": Color(0.6, 0.6, 0.6, 0.6)})
+		"entladung":
+			fx.append({"k": "welle", "x": e[1], "y": e[2], "r": e[3], "t": 0.45, "c": Color("#7ff6ff")})
+			for k in 22:
+				var a := randf() * TAU
+				var sp := randf_range(0.8, 2.2)
+				fx.append({"k": "funke", "x": e[1], "y": e[2], "vx": cos(a) * sp, "vy": sin(a) * sp, "t": randf_range(0.25, 0.5), "c": Color("#befffa") if k % 3 else Color("#1fbecc")})
+		"heilung":
+			for k in 10:
+				fx.append({"k": "funke", "x": e[1] + randf_range(-3, 3), "y": e[2] + randf_range(-2, 3), "vx": randf_range(-0.15, 0.15), "vy": randf_range(-0.9, -0.4), "t": randf_range(0.5, 0.9), "c": [Color("#ffd75a"), Color("#c6f07a"), Color("#fff3b0")][k % 3]})
+		"schild":
+			fx.append({"k": "welle", "x": e[1], "y": e[2], "r": 7.0, "t": 0.3, "c": Color("#7fe6ee")})
+			for k in 12:
+				var a := TAU * k / 12.0
+				fx.append({"k": "tropfen", "x": e[1] + cos(a) * 5.0, "y": e[2] + sin(a) * 5.0, "vx": cos(a) * 1.1, "vy": sin(a) * 1.1 - 0.4, "t": 0.45, "c": Color("#9ff0f4")})
+		"fessel":
+			for k in 8:
+				fx.append({"k": "tropfen", "x": e[1] + randf_range(-e[3], e[3]) * 0.5, "y": e[2], "vx": randf_range(-0.4, 0.4), "vy": randf_range(-1.2, -0.4), "t": 0.35, "c": Color("#8a6238") if k % 2 else Color("#c9a06a")})
 		"angriff":
 			# der eigene Angriff läuft schon, seit geklickt wurde
 			var p = game.players.get(int(e[1]))
@@ -567,6 +627,9 @@ func _process(dt: float) -> void:
 			e.y += e.vy * dt * 30.0
 			if e.k == "tropfen":
 				e.vy += 4.0 * dt
+			elif e.k == "funke":
+				e.vx *= 1.0 - dt * 3.0
+				e.vy *= 1.0 - dt * 3.0
 		i += 1
 	i = 0
 	while i < markers.size():
@@ -581,7 +644,10 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for m in list:
-		if str(def(m).get("look", "")) == "faul":
+		var tex := Icons.art("gegner_" + str(m.type))
+		if tex:
+			_draw_sprite(m, t, tex)
+		elif str(def(m).get("look", "")) == "faul":
 			_draw_rot(m, t)
 		else:
 			_draw_tomato(m, t)
@@ -596,6 +662,13 @@ func _draw() -> void:
 		match e.k:
 			"tropfen", "rauch":
 				draw_rect(Rect2(e.x * CELL, e.y * CELL, CELL, CELL), Color(e.c, clampf(e.t * 2.0, 0.0, 1.0) * e.c.a))
+			"funke":
+				var fp := Vector2(e.x, e.y) * CELL
+				draw_line(fp, fp - Vector2(e.vx, e.vy) * 2.2, Color(e.c, clampf(e.t * 3.0, 0.0, 1.0)), 1.0)
+			"welle":
+				var k: float = 1.0 - e.t / 0.45
+				draw_arc(Vector2(e.x, e.y) * CELL, maxf(1.0, e.r * CELL * sqrt(k)), 0, TAU, 40, Color(e.c, 1.0 - k), 2.5 * (1.0 - k) + 0.5)
+				draw_circle(Vector2(e.x, e.y) * CELL, e.r * CELL * sqrt(k), Color(e.c, 0.18 * (1.0 - k)))
 			"knall":
 				var k: float = 1.0 - e.t / 0.35
 				var kp := Vector2(e.x, e.y) * CELL
@@ -676,6 +749,33 @@ func _draw_rot(m: Dictionary, t: float) -> void:
 	for k in 3:
 		draw_rect(Rect2(c.x - mw + f * rx * 0.14 + mw * (0.25 + 0.6 * k), c.y + ry * 0.28, maxf(0.7, mw * 0.2), ry * 0.1), Color("#e6dcae"))
 	_life_bar(m, d, c.x, c.y - ry - 6, s)
+
+
+## Gerenderter Gegner (grafik/gegner_*): Bild x -12..12, Höhe -10..14 Einheiten, Körper rund 16 Einheiten breit
+func _draw_sprite(m: Dictionary, t: float, tex: Texture2D) -> void:
+	var d := def(m)
+	var s := float(d.get("size", 6)) * CELL
+	var k := s / 15.5
+	var faul := str(d.get("look", "")) == "faul"
+	var bot := 8.4 if faul else 7.2          # so weit reicht der Körper unter die Mitte
+	var squash := clampf(1.0 + float(m.get("vy", 0.0)) * 0.1, 0.84, 1.18)
+	var f := float(m.get("face", 1))
+	var feet := Vector2(m.x * CELL, m.y * CELL + k * 0.6)
+	var rooted := int(m.get("root", 0)) > 0
+	var sway := 0.0 if rooted else sin(t * 3.0 + float(int(m.id) % 9)) * 0.05
+	draw_set_transform(feet, sway, Vector2(f / sqrt(squash), squash))
+	draw_texture_rect(tex, Rect2(-12.0 * k, -(14.0 + bot) * k, 24.0 * k, 24.0 * k), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if rooted:
+		# Wurzelgriff: Wurzeln halten die Füße fest
+		var rc := Color("#8a6238")
+		for q in 5:
+			var x0 := (q - 2.0) * s * 0.18
+			var h := s * (0.32 + 0.12 * sin(q * 2.1))
+			var pts := PackedVector2Array([feet + Vector2(x0 * 1.3, 1), feet + Vector2(x0 * 0.9 + sin(t * 4.0 + q) * 0.6, -h * 0.55), feet + Vector2(x0 * 0.4, -h)])
+			draw_polyline(pts, Color("#4d3420"), maxf(1.2, s * 0.08))
+			draw_polyline(pts, rc, maxf(0.6, s * 0.04))
+	_life_bar(m, d, feet.x, feet.y - (bot + 8.5) * k * squash - 4.0, s)
 
 
 func _life_bar(m: Dictionary, d: Dictionary, x: float, y: float, s: float) -> void:

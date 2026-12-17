@@ -57,6 +57,7 @@ var _dig_at := {}          # peer_id -> ms
 var _hint_at := {}         # peer_id -> ms (Hinweis „zu hart“)
 var beds := {}             # Spielername -> Vector2i (Startpunkt am Bett)
 var _hurt_at := {}         # Spielername -> Zeitpunkt des letzten Treffers (s)
+var _perk_at := {}         # Spieler-ID -> letzte Manaentladung (s)
 var _attack_at := {}       # peer_id -> ms
 
 # alle
@@ -143,6 +144,19 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--quit-after="):
 			_quit_after = int(a.substr(13))
+		if a.begins_with("--zoom="):
+			zoom = float(a.substr(7))
+			cam.zoom = Vector2(zoom, zoom)
+		if a.begins_with("--figur="):
+			_test_figur = a.substr(8)
+		if a == "--figuren":
+			_test_figuren = true
+		if a == "--schau":
+			_test_schau = true
+		if a == "--ohne-hud":
+			hud.visible = false
+		if a.begins_with("--pos="):
+			_test_pos = Vector2(float(a.substr(6).get_slice(",", 0)), float(a.substr(6).get_slice(",", 1)))
 		if a.begins_with("--shot="):
 			# --shot=FRAME:PFAD  speichert einen Screenshot (für Tests)
 			_shot_frame = int(a.substr(7).get_slice(":", 0))
@@ -179,6 +193,7 @@ func _ready() -> void:
 	else:
 		hud.toast("Lade Welt vom Host …", 30.0)
 		rpc_id(1, "req_hello", str(Net.session.get("name", "Knolle")), Defs.mod_signature)
+		rpc_id(1, "req_figur", my_figur())
 
 
 func _new_world(s: int) -> void:
@@ -232,56 +247,45 @@ func _build_background() -> void:
 	surf.resize(WorldGen.W)
 	for x in WorldGen.W:
 		surf[x] = WorldGen.surface_at(x, map_version)
-	var bw := WorldGen.W / 2
-	var bh := WorldGen.H / 2
-	var rock: PackedByteArray = WorldGen.rock_texture(bw, bh)
-	var vein: PackedByteArray = WorldGen.noise_bytes(55, 0.016, bw, bh, func(n):
+	world.set_surface(surf)
+	var bw := WorldGen.W
+	var bh := WorldGen.H
+	var rock: PackedByteArray = WorldGen.rock_texture(bw / 2, bh / 2)
+	var vein: PackedByteArray = WorldGen.noise_bytes(55, 0.016, bw / 2, bh / 2, func(n):
 		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 		n.fractal_octaves = 3)
 	var buf := PackedByteArray()
 	buf.resize(bw * bh * 3)
-	var sky: Array = []
 	for y in bh:
-		var f := clampf(y / 62.0, 0.0, 1.0)
-		sky.append(Color("#54479c").lerp(Color("#a9689f"), f * 2.0) if f < 0.5 else Color("#a9689f").lerp(Color("#f2ab8d"), f * 2.0 - 1.0))
-	for x in bw:
-		var s := surf[x * 2] / 2
-		var far := 47.0 + 5.0 * sin(x * 0.021 + 1.0) + 2.0 * sin(x * 0.083) - 24.0 * exp(-pow((x - 305.0) / 34.0, 2.0)) - 15.0 * exp(-pow((x - 200.0) / 26.0, 2.0)) - 12.0 * exp(-pow((x - 375.0) / 22.0, 2.0)) + 1.6 * sin(floorf(x / 3.0) * 1.9)
-		for y in bh:
-			var c: Color
-			if y < s:
-				c = sky[y]
-				if y > far:
-					c = Color("#6d5688").lerp(c, clampf(0.25 + (y - far) / 70.0, 0.0, 0.8))
-			else:
-				var i := y * bw + x
-				var deep := float(y) / bh
-				c = Color("#2f2839").lerp(Color("#191522"), deep)
-				var r := rock[i]
-				if r == 0:
-					c = c.darkened(0.4)
-				elif r == 7:
-					c = c.lightened(0.09)
-				else:
-					c = c.lightened(0.012 * r)
-				if vein[i] > 238 and y > s + 14:
-					c = c.lerp(Color("#1a7f8c"), clampf((vein[i] - 238) / 17.0, 0.0, 1.0) * 0.75)
+		for x in bw:
+			var i := (y / 2) * (bw / 2) + x / 2
 			var o := (y * bw + x) * 3
-			buf[o] = c.r8
-			buf[o + 1] = c.g8
-			buf[o + 2] = c.b8
-	var sp := Sprite2D.new()
-	sp.texture = ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf))
-	sp.centered = false
-	sp.scale = Vector2(2 * CELL, 2 * CELL)
-	sp.z_index = -10
-	add_child(sp)
-	move_child(sp, 0)
+			buf[o] = rock[i]
+			buf[o + 1] = vein[i]
+			buf[o + 2] = surf[x] / 2
+	if _bg:
+		_bg.queue_free()
+	_bg = Sprite2D.new()
+	var img := Image.create(bw * 2, bh * 2, false, Image.FORMAT_L8)
+	_bg.texture = ImageTexture.create_from_image(img)
+	_bg.centered = false
+	_bg.z_index = -10
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://grafik/hintergrund.gdshader")
+	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
+	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	_bg.material = mat
+	add_child(_bg)
+	move_child(_bg, 0)
+
+
+var _bg: Sprite2D
 
 
 func _spawn_local(pid: int, pname: String) -> void:
 	local = _add_player(pid, pname)
 	local.is_local = true
+	local.set_figur(my_figur())
 	local.position = Vector2(spawn.x * CELL, spawn.y * CELL - 1)
 	cam.position = local.position
 	cam.reset_smoothing()
@@ -316,6 +320,10 @@ var _smoke := "--smoke" in OS.get_cmdline_user_args()
 var _smoke_us := 0
 var _quit_after := 0
 var _shot_path := ""
+var _test_figur := ""             # --figur=KEY: eigene Figur (für Bildschirmfotos)
+var _test_schau := false          # --schau: alle Maschinen und Gegner über dem Start aufbauen
+var _test_figuren := false        # --figuren: alle Figuren nebeneinander zeigen
+var _test_pos := Vector2(-1, -1)   # --pos=X,Y (Zellen): Spieler für Bildschirmfotos dorthin setzen
 var _shot_frame := 0
 
 
@@ -554,6 +562,24 @@ func _process(dt: float) -> void:
 	world.render_dirty()
 	_update_daylight()
 	if local:
+		if _test_pos.x >= 0.0:
+			local.position = _test_pos * CELL
+			local.vel = Vector2.ZERO
+		if _test_schau and _frame >= 3 and is_host:
+			_test_schau = false
+			_schau()
+		if _test_figuren and _frame < 100:
+			var i := 0
+			for key in Defs.charakter_order:
+				if key == local.figur:
+					continue
+				i += 1
+				var q := _add_player(9000 + i, Defs.charaktere[key].get("name", key))
+				q.set_figur(key)
+				q.position = local.position + Vector2([-52.0, -26.0, 26.0, 52.0][(i - 1) % 4], 0)
+				q.target = q.position
+				q.flags = 8 if i % 2 else 0
+			local.vel = Vector2.ZERO
 		local.pick = my_pick
 		cam.position = local.position + Vector2(0, -10)
 		Defs.pad.cross = get_viewport().get_canvas_transform() * aim_pos()
@@ -1165,6 +1191,94 @@ func _mark_inv(pid: int) -> void:
 	_inv_dirty[pid] = true
 
 
+## Ausstellung für Bildschirmfotos (--schau): Maschinen in zwei Reihen über dem Start, Gegner daneben
+func _schau() -> void:
+	var x0 := spawn.x - 60
+	var y0 := spawn.y - 70
+	var x := x0
+	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager"]:
+		var d: Dictionary = Defs.machines[t]
+		var m: Dictionary = machines.create(t, x, y0 - int(d.h), 1, 60)
+		m.prog = 1
+		m.n = 20
+		m.fuel = 3
+		m.buf = {Defs.mid("erde"): 20}
+		x += int(d.w) + 3
+	x = x0
+	var y1 := y0 + 30
+	machines.create("band", x, y1, 1, 0, 30, 2)
+	machines.create("aufzug", x + 32, y1 - 18, 1, 0, 3, 20)
+	x += 40
+	for k in 3:
+		var c: Dictionary = machines.create("truhe", x, y1 - 6, 1, 0)
+		c.cfg = {"tier": k, "guards": [], "open": false}
+		x += 11
+	var o: Dictionary = machines.create("truhe", x, y1 - 6, 1, 0)
+	o.cfg = {"tier": 0, "guards": [], "open": true}
+	var mx := spawn.x + 18.0
+	for t in Defs.mobs:
+		var mm := {"id": mobs.next_id, "type": t, "x": mx, "y": float(spawn.y) - 2.0, "vx": 0.0, "vy": 0.0, "hp": 9999.0, "cd": 999, "jt": 9999, "ground": true, "face": -1}
+		mobs.next_id += 1
+		mobs.list.append(mm)
+		mx += float(Defs.mobs[t].get("size", 6)) + 4.0
+	mobs.list[1].root = 600
+
+
+## Gewählte Figur aus den Einstellungen
+func my_figur() -> String:
+	if _test_figur != "":
+		return Defs.figur(_test_figur)
+	var c := ConfigFile.new()
+	c.load(Net.SETTINGS)
+	return Defs.figur(str(c.get_value("spieler", "figur", "")))
+
+
+## Figur wechseln (Menü): speichern, anzeigen, dem Host melden
+func change_figur(key: String) -> void:
+	key = Defs.figur(key)
+	var c := ConfigFile.new()
+	c.load(Net.SETTINGS)
+	c.set_value("spieler", "figur", key)
+	c.save(Net.SETTINGS)
+	if local:
+		local.set_figur(key)
+	if not is_host and multiplayer.has_multiplayer_peer():
+		rpc_id(1, "req_figur", key)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_figur(key: String) -> void:
+	if not is_host:
+		return
+	var p: Node2D = players.get(_sid())
+	if p:
+		p.set_figur(key)
+
+
+## Perk der Figur eines Spielers ({} wenn keiner)
+func perk_of(pid: int) -> Dictionary:
+	var p: Node2D = players.get(pid)
+	return Defs.perk(p.figur) if p else {}
+
+
+## Host: Ein Gegner wurde besiegt (m.by = wer zuletzt getroffen hat)
+func on_kill(m: Dictionary) -> void:
+	var pid := int(m.get("by", 0))
+	var pk := perk_of(pid)
+	if str(pk.get("art", "")) != "naehrend":
+		return
+	var at: Vector2 = players[pid].position / CELL
+	var heal := float(pk.get("heilung", 6))
+	for q in players:
+		var pc: Vector2 = players[q].position / CELL
+		var pname: String = peer_names.get(q, "")
+		if pname == "" or pc.distance_to(at) > float(pk.get("radius", 70)):
+			continue
+		if float(hp.get(pname, max_hp())) < max_hp():
+			_set_hp(q, minf(max_hp(), float(hp[pname]) + heal))
+		mobs._event(["heilung", pc.x, pc.y - 5.0])
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func req_hello(pname: String, sig: String) -> void:
 	if not is_host:
@@ -1487,18 +1601,20 @@ func req_attack(key: String, aim: Vector2) -> void:
 	var origin: Vector2 = p.hand_pos() / CELL
 	if str(w.get("kind", "schuss")) == "nah":
 		mobs._event(["angriff", pid, key])
-		mobs.melee(origin, aim / CELL, w)
+		mobs.melee(origin, aim / CELL, w, pid)
 		return
 	var ammo := Defs.mid(str(w.get("ammo", "")))
 	if ammo >= 0:
 		if int(inv.get(ammo, 0)) <= 0:
 			_toast_to(pid, "Keine Munition: %s" % Defs.mat_name(ammo))
 			return
-		if randf() >= fx("munition_sparen", 0.0):
+		var pk := perk_of(pid)
+		var spar := float(pk.get("sparen", 0.0)) if str(pk.get("art", "")) == "schaelschuss" else 0.0
+		if randf() >= fx("munition_sparen", 0.0) + spar:
 			_pay(inv, {ammo: 1})
 			_mark_inv(pid)
 	mobs._event(["angriff", pid, key])
-	mobs.shoot(origin, aim / CELL, w, ammo)
+	mobs.shoot(origin, aim / CELL, w, ammo, pid)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -1751,6 +1867,13 @@ func _tick_health() -> void:
 			continue
 		if now - float(_hurt_at.get(pname, -100.0)) > 6.0:
 			_set_hp(pid, minf(max_hp(), float(hp[pname]) + fx("mal_heilung", 1.0)))
+	# Basaltpanzer: Schild wächst nach einer Weile ohne Treffer
+	for pid in players:
+		var pk := perk_of(pid)
+		if str(pk.get("art", "")) == "panzer":
+			players[pid].schild = now - float(_hurt_at.get(peer_names.get(pid, ""), -100.0)) >= float(pk.get("schild_nach", 10))
+		else:
+			players[pid].schild = false
 
 
 func _set_hp(pid: int, v: float) -> void:
@@ -1767,7 +1890,23 @@ func damage_player(pid: int, dmg: float, _from_x: float) -> void:
 	var pname: String = peer_names.get(pid, "")
 	if pname == "":
 		return
-	_hurt_at[pname] = Time.get_ticks_msec() / 1000.0
+	var now := Time.get_ticks_msec() / 1000.0
+	var p: Node2D = players.get(pid)
+	var pk := perk_of(pid)
+	match str(pk.get("art", "")):
+		"panzer":
+			if p.schild:
+				# Kristallschild fängt den Treffer ganz ab
+				p.schild = false
+				_hurt_at[pname] = now
+				mobs._event(["schild", p.position.x / CELL, p.position.y / CELL - 4.0])
+				return
+			dmg *= 1.0 - clampf(float(pk.get("schutz", 0.2)), 0.0, 0.9)
+		"entladung":
+			if now - float(_perk_at.get(pid, -100.0)) >= float(pk.get("abklingzeit", 4)):
+				_perk_at[pid] = now
+				mobs.burst(p.position / CELL - Vector2(0, 4), float(pk.get("radius", 22)), float(pk.get("schaden", 9)) * fx("mal_schaden", 1.0), float(pk.get("stoss", 2.2)), pid)
+	_hurt_at[pname] = now
 	var v := float(hp.get(pname, max_hp())) - dmg
 	if v > 0.0:
 		_set_hp(pid, v)
@@ -1829,6 +1968,10 @@ func _update_daylight() -> void:
 		var x := clampi(int(local.position.x / CELL), 0, surf.size() - 1)
 		_cave = move_toward(_cave, clampf((local.position.y / CELL - surf[x] - 14.0) / 45.0, 0.0, 1.0), 0.02)
 	daylight.color = sky.lerp(Color(0.4, 0.37, 0.54), _cave)
+	world.set_ambient(daylight.color)
+	if _bg:
+		_bg.material.set_shader_parameter("umgebung", Vector3(daylight.color.r, daylight.color.g, daylight.color.b))
+		_bg.material.set_shader_parameter("kamera", cam.get_screen_center_position())
 	dark = maxf(dark, _cave * 0.85)
 	for p in players.values():
 		p.light.energy = clampf(dark * 1.3 - 0.2, 0.0, 1.0)
@@ -2036,7 +2179,7 @@ func _net_sync() -> void:
 	var ps := {}
 	for pid in players:
 		var p: Node2D = players[pid]
-		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon, p.root_points(), picks.get(p.pname, "holz")]
+		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon, p.root_points(), picks.get(p.pname, "holz"), p.figur, p.schild]
 	var mset: Array = []
 	for id in _machine_dirty:
 		if machines.list.has(id):
@@ -2149,6 +2292,8 @@ func rx_players(ps: Dictionary) -> void:
 		if pid == me:
 			if local:
 				local.set_hp(float(s[5]))
+				if s.size() > 10:
+					local.schild = bool(s[10])
 			continue
 		var p := _add_player(pid, s[3])
 		p.target = s[0]
@@ -2159,6 +2304,10 @@ func rx_players(ps: Dictionary) -> void:
 		p.weapon = s[6]
 		p.set_root_points(s[7])
 		p.pick = s[8]
+		if s.size() > 10:
+			if p.figur != str(s[9]):
+				p.set_figur(str(s[9]))
+			p.schild = bool(s[10])
 	for pid in players.keys():
 		if pid != me and not ps.has(pid):
 			_remove_player(pid)

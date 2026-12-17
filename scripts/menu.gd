@@ -70,6 +70,7 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var deco := _Deco.new()
+	deco.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
 	deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(deco)
@@ -119,6 +120,15 @@ func _ready() -> void:
 	Defs.pad.host = self
 	Defs.pad.cross = Vector2(-1, -1)
 	show_page("start")
+	# Test: --menufoto=SEITE:PFAD speichert ein Bild der Menüseite und beendet
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--menufoto="):
+			var spec := arg.substr(11)
+			show_page(spec.get_slice(":", 0))
+			for k in 40:
+				await get_tree().process_frame
+			get_viewport().get_texture().get_image().save_png(spec.substr(spec.find(":") + 1))
+			get_tree().quit()
 
 
 ## Gamepad: das ganze Menü ist ein Fenster
@@ -184,15 +194,31 @@ func show_page(p: String) -> void:
 			_page_mods()
 		"optionen":
 			_page_options()
+		"figur":
+			_page_figur()
 
 
 func _page_start() -> void:
 	_back = ""
 	_big("Einzelspieler", func(): show_page("einzel")).grab_focus()
 	_big("Mehrspieler", func(): show_page("mehr"))
+	var fk := Defs.figur(str(_cfg.get_value("spieler", "figur", "")))
+	_big("Figur: %s" % Defs.charaktere.get(fk, {}).get("name", fk), func(): show_page("figur"))
 	_big("Mods", func(): show_page("mods"))
 	_big("Optionen", func(): show_page("optionen"))
 	_big("Beenden", func(): get_tree().quit())
+
+
+## Spielbare Figur wählen (gilt für alle Welten, auch im Mehrspieler)
+func _page_figur() -> void:
+	_heading("Figur wählen", "start")
+	_label(_content, "Jede Knolle hat eine eigene Stärke im Kampf. Wechseln geht auch später im Pausenmenü.", 14, Color(1, 1, 1, 0.7)).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var w = preload("res://scripts/figurwahl.gd").new(str(_cfg.get_value("spieler", "figur", "")))
+	w.gewaehlt.connect(func(key: String):
+		_cfg.set_value("spieler", "figur", key)
+		_cfg.save(Net.SETTINGS))
+	_content.add_child(w)
+	_back_button()
 
 
 func _page_single() -> void:
@@ -601,21 +627,40 @@ class _Deco extends Control:
 					var face: Color = col.lightened(q[2]) if q[2] > 0.0 else col.darkened(-q[2])
 					draw_colored_polygon(PackedVector2Array([Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Vector2(x + q[1] * w, sz.y), Vector2(x + q[0] * w, sz.y)]), face)
 					draw_line(Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Color("#9c8fb4", 0.8 if lay == 1 else 0.3), 2.0)
-		var c := Vector2(sz.x * 0.5, sz.y * 1.12)
-		var rx := sz.x * 0.34
-		var ry := sz.y * 0.3
-		for l in [[1.0, Color("#96683a")], [0.965, Color("#186888")], [0.94, Color("#b98a4c")]]:
-			draw_set_transform(c, 0.0, Vector2(rx * l[0], ry * l[0]))
-			draw_circle(Vector2.ZERO, 1.0, l[1])
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		var beat := 0.5 + 0.5 * sin(t * 1.6)
-		for v in VEINS:
-			var pts := PackedVector2Array()
-			for q in v:
-				pts.append(c + Vector2(cos(deg_to_rad(q[0])) * rx, sin(deg_to_rad(q[0])) * ry) * q[1])
-			draw_polyline(pts, Color("#1fbecc", 0.35), 12.0)
-			draw_polyline(pts, Color("#1fbecc").lerp(Color("#befffa"), beat), 5.0)
+		var mt := Icons.art("bau_mutter_wach" if fmod(t, 5.0) > 0.14 else "bau_mutter_schlaf")
+		if mt:
+			# Mutterpotato schaut zwischen den Säulen hervor
+			var mw := minf(sz.x * 0.4, sz.y * 0.75)
+			var mh := mw * 48.0 / 68.0
+			var mr := Rect2(sz.x * 0.5 - mw * 0.5, sz.y - mh * 0.62 + sin(t * 1.1) * 3.0, mw, mh)
+			draw_texture_rect(mt, mr, false)
+			var gl := Icons.art("bau_mutter_glanz")
+			if gl:
+				draw_texture_rect(gl, mr, false, Color(Color("#1fbecc").lerp(Color("#befffa"), 0.5 + 0.5 * sin(t * 1.6)), 0.35))
+		else:
+			var c := Vector2(sz.x * 0.5, sz.y * 1.12)
+			var rx := sz.x * 0.34
+			var ry := sz.y * 0.3
+			for l in [[1.0, Color("#96683a")], [0.965, Color("#186888")], [0.94, Color("#b98a4c")]]:
+				draw_set_transform(c, 0.0, Vector2(rx * l[0], ry * l[0]))
+				draw_circle(Vector2.ZERO, 1.0, l[1])
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		for i in 46:
 			var x := fmod(i * 97.3 + sin(t * 0.4 + i) * 14.0, sz.x)
 			var y := sz.y - fmod(i * 53.1 + t * (9.0 + (i % 7) * 4.0), sz.y + 20.0)
 			draw_rect(Rect2(x, y, 3 + i % 3, 3 + i % 3), Color("#1fbecc" if i % 4 else "#e7b862", 0.5 * y / sz.y))
+		# die fünf Knollen stehen vorn und wippen
+		var keys: Array = Defs.charakter_order
+		var fx := [0.07, 0.18, 0.82, 0.93, 0.29]
+		var fs := minf(sz.y * 0.2, 150.0)
+		for k in mini(keys.size(), fx.size()):
+			var d: Dictionary = Defs.charaktere[keys[k]]
+			var tex := Icons.portrait(str(d.get("bild", keys[k])), "zu" if fmod(t + k * 0.9, 4.3) < 0.13 else "normal")
+			if tex == null:
+				continue
+			var bob := absf(sin(t * 2.2 + k * 1.3)) * fs * 0.04
+			var p := Vector2(sz.x * fx[k], sz.y - fs * 0.42 - bob)
+			var flip := -1.0 if fx[k] > 0.5 else 1.0
+			draw_set_transform(p, 0.0, Vector2(flip, 1))
+			draw_texture_rect(tex, Rect2(-fs * 0.5, -fs * 0.6, fs, fs), false)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

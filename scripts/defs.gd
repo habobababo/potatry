@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.5.0"
+const VERSION := "0.6.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -22,6 +22,9 @@ var passable := PackedByteArray()   # 1 = gewachsen durchlaufbar (Bäume, Wurzel
 ## (4 = Riss, 5–10 = Platte dunkel bis hell, 11 = Glanzkante), 12 = Kante oben, 13 = Kante unten/seitlich
 var pal := PackedByteArray()
 var colors: Array = []         # id -> Color
+## Materialtabelle für den Gelände-Shader (128 x 16): Zeilen 0–13 wie pal, 14 Akzent, 15 Info
+var lut: Image
+const TEXTURES := ["erde", "sand", "fels", "erz", "holz", "laub", "kristall", "kohle", "mauer", "basalt", "grundgestein", "knolle", "metall", "fluessig", "gras", "glatt"]
 var MACH := 0
 
 var machines := {}             # key -> def
@@ -34,6 +37,9 @@ var tiers: Array = []
 var weapons := {}              # key -> def
 var weapon_order: Array = []
 var mobs := {}                 # key -> def
+var charaktere := {}           # key -> def (spielbare Figuren mit Perk)
+var charakter_order: Array = []
+var start_figur := "rissling"
 var start_weapons: Array = []
 var tech := {}                 # key -> def (Forschung)
 var tech_order: Array = []
@@ -62,7 +68,7 @@ func reload() -> void:
 	materials.clear(); mat_id.clear(); machines.clear(); machine_order.clear()
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
 	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
-	tools.clear(); tool_order.clear()
+	tools.clear(); tool_order.clear(); charaktere.clear(); charakter_order.clear()
 	tech.clear(); tech_order.clear(); tech_branches.clear()
 	var raw_recipes: Array = []
 	var prog := {}
@@ -74,6 +80,7 @@ func reload() -> void:
 	_merge(_read_json("res://data/mobs.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/tools.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/tech.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/charaktere.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -160,6 +167,15 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 				mobs[key][k] = d.mobs[key][k]
 		else:
 			mobs[key] = d.mobs[key].duplicate()
+	for key in d.get("charaktere", {}):
+		if charaktere.has(key):
+			for k in d.charaktere[key]:
+				charaktere[key][k] = d.charaktere[key][k]
+		else:
+			charaktere[key] = d.charaktere[key].duplicate(true)
+			charakter_order.append(key)
+	if d.has("start_figur"):
+		start_figur = str(d.start_figur)
 	for r in d.get("recipes", []):
 		raw_recipes.append(r)
 	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "day", "start_range", "chests"]:
@@ -199,6 +215,7 @@ func _build_tables() -> void:
 	passable.resize(128); passable.fill(0)
 	pal.resize(128 * 64); pal.fill(0)
 	colors.clear(); colors.resize(128)
+	lut = Image.create(128, 16, false, Image.FORMAT_RGBA8)
 	for i in 128:
 		colors[i] = Color.MAGENTA
 	for id in materials.size():
@@ -211,7 +228,9 @@ func _build_tables() -> void:
 		level[id] = clampi(int(m.get("level", 0)), 0, 9)
 		passable[id] = 1 if m.get("pass", false) else 0
 		var shades: Array = [c.darkened(0.10), c, c.lightened(0.07), c.darkened(0.04)]
-		if m.get("rock", false):
+		var g := Color.from_string(str(m.get("grund", "")), c)
+		c = Color(g, c.a)
+		if m.get("rock", false) or m.has("grund"):
 			# Plattenfels wie in POTATUM: dunkle Risse, violette Lichtkanten
 			shades.append(c.darkened(0.52))
 			for k in 6:
@@ -230,6 +249,13 @@ func _build_tables() -> void:
 			var sc: Color = shades[s]
 			var o := id * 64 + s * 4
 			pal[o] = sc.r8; pal[o + 1] = sc.g8; pal[o + 2] = sc.b8; pal[o + 3] = c.a8
+			lut.set_pixel(id, s, Color(sc, c.a))
+		var own: Color = colors[id]
+		lut.set_pixel(id, 14, own.lightened(0.12) if m.has("grund") else own.lightened(0.3))
+		var tex := str(m.get("tex", ""))
+		if not tex in TEXTURES:
+			tex = "fluessig" if kind[id] == LIQUID else ("fels" if m.get("rock", false) else ("glatt" if kind[id] == STATIC else "erde"))
+		lut.set_pixel(id, 15, Color8(TEXTURES.find(tex) * 16, int(clampf(float(m.get("glow", 0)), 0.0, 1.0) * 255), kind[id], 255))
 	MACH = mat_id.get("maschine", 0)
 
 
@@ -267,6 +293,18 @@ func _build_recipes(raw: Array) -> void:
 
 
 ## Material-ID aus Key (-1 wenn unbekannt)
+## Figur-Schlüssel prüfen (unbekannt = Startfigur)
+func figur(key: String) -> String:
+	if charaktere.has(key):
+		return key
+	return start_figur if charaktere.has(start_figur) else (charakter_order[0] if not charakter_order.is_empty() else "")
+
+
+## Perk einer Figur ({} wenn keiner)
+func perk(key: String) -> Dictionary:
+	return charaktere.get(figur(key), {}).get("perk", {})
+
+
 func mid(key: String) -> int:
 	return mat_id.get(key, -1)
 

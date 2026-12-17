@@ -58,6 +58,12 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
   multipliziert, mit `plus_` addiert, z. B. `mal_band`, `mal_tempo_<maschine>`, `frei_<maschine>` (ohne Brennstoff), `plus_leben`.
   Spalten: **tech_branches** (`name`, `color`).
 * **weapons** zusätzlich: `fx` (`feuer`, `glanz`, `staub`) und `kick` (Rückstoß).
+* **charaktere** – spielbare Figuren: `name`, `text`, `bild` (Grafik `grafik/figur_<bild>_normal|zu|au|glanz.png`),
+  `wurzel` (Farbe der Wurzelbeine), `perk` mit `art` (eingebaut: `entladung`, `naehrend`, `wurzelgriff`, `schaelschuss`,
+  `panzer`) und den Zahlen dazu (siehe `data/charaktere.json`). Gleicher Key = Werte überschreiben. **start_figur** = Vorgabe.
+* **materials** fürs Aussehen: `tex` (Muster: `erde`, `sand`, `fels`, `erz`, `holz`, `laub`, `kristall`, `kohle`, `mauer`,
+  `basalt`, `grundgestein`, `knolle`, `metall`, `fluessig`, `gras`, `glatt`), `grund` (Grundfarbe des Gesteins, `color` wird
+  dann zur Farbe der Einschlüsse, z. B. bei Erzen), `glow` (0–1, leuchtet im Dunkeln).
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
 * **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).

@@ -56,9 +56,127 @@ func clear() -> void:
 func _tex(ck: String) -> Texture2D:
 	if _cache.has(ck):
 		return _cache[ck]
-	var img := image_for(ck)
-	var tex := ImageTexture.create_from_image(img)
+	var tex: Texture2D = _art_icon(ck)
+	if tex == null:
+		tex = ImageTexture.create_from_image(image_for(ck))
 	_cache[ck] = tex
+	return tex
+
+
+# ---------------------------------------------------------------- gerenderte Grafiken (res://grafik)
+
+var _art := {}
+
+## Gerenderte Spielgrafik aus res://grafik (null, wenn es sie nicht gibt)
+func art(name: String) -> Texture2D:
+	if _art.has(name):
+		return _art[name]
+	var p := "res://grafik/%s.png" % name
+	var t: Texture2D = load(p) if ResourceLoader.exists(p) else null
+	_art[name] = t
+	return t
+
+
+## Figur mit eingesetzten Pupillen (Blick leicht nach vorn) für Menü und HUD
+func portrait(bild: String, face: String = "normal") -> Texture2D:
+	var ck := "p:%s_%s" % [bild, face]
+	if _art.has(ck):
+		return _art[ck]
+	var t := art("figur_%s_%s" % [bild, face])
+	var pu := art("auge_pupille")
+	if t == null or pu == null or face == "zu":
+		_art[ck] = t
+		return t
+	var img := t.get_image().duplicate()
+	img.clear_mipmaps()
+	img.convert(Image.FORMAT_RGBA8)
+	var pi := pu.get_image().duplicate()
+	pi.clear_mipmaps()
+	pi.convert(Image.FORMAT_RGBA8)
+	var ppu: float = img.get_width() / 22.0
+	var r := int(round(0.62 * 2.0 * ppu))
+	pi.resize(r, r, Image.INTERPOLATE_LANCZOS)
+	for sx in [-1.0, 1.0]:
+		var c: Vector2 = Vector2((11.0 + 0.75 + sx * 1.82 + 0.3) * ppu, (13.0 - 1.05 + 0.15) * ppu)
+		img.blend_rect(pi, Rect2i(Vector2i.ZERO, pi.get_size()), Vector2i(c) - Vector2i(r / 2, r / 2))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_art[ck] = tex
+	return tex
+
+
+## Name der gerenderten Grafik für ein Icon ("" = selbst zeichnen)
+func _art_name(ck: String) -> String:
+	var kind := ck.substr(0, 1)
+	var key := ck.substr(2)
+	var def: Dictionary = {}
+	match kind:
+		"m":
+			var id := Defs.mid(key)
+			def = Defs.materials[id] if id >= 0 else {}
+			return "" if def.has("icon") else "material_" + key
+		"w":
+			return "" if Defs.weapons.get(key, {}).has("icon") else "waffe_" + key
+		"t":
+			return "" if Defs.tools.get(key, {}).has("icon") else "werkzeug_" + key
+		"s":
+			return "bau_" + key
+		"b":
+			return "symbol_band_" + key
+		"k":
+			if Defs.machines.get(key, {}).has("icon"):
+				return ""
+			match key:
+				"band":
+					return "symbol_band_0"
+				"aufzug":
+					return "symbol_aufzug"
+				"mutterknolle":
+					return "bau_mutter_wach"
+			return "bau_" + key
+	return ""
+
+
+## Icon aus der gerenderten Grafik: quadratisch, 128 px mit Mipmaps, meldet sich als 32×32
+func _art_icon(ck: String) -> Texture2D:
+	var n := _art_name(ck)
+	if n == "":
+		return null
+	var t := art(n)
+	if t == null:
+		return null
+	var img := t.get_image()
+	if img == null:
+		return null
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.clear_mipmaps()
+	img.convert(Image.FORMAT_RGBA8)
+	if ck == "k:werfer":
+		var arm := art("bau_werfer_arm")
+		if arm:
+			var ai := arm.get_image().duplicate()
+			ai.clear_mipmaps()
+			ai.convert(Image.FORMAT_RGBA8)
+			# Drehpunkt (6 | 8.6) über der linken unteren Ecke, 4 Einheiten Rand, 10 px je Einheit
+			var big := Image.create(img.get_width() + 100, img.get_height() + 100, false, Image.FORMAT_RGBA8)
+			big.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(50, 50))
+			var piv := Vector2i(50 + 100, 50 + img.get_height() - 126)
+			big.blend_rect(ai, Rect2i(Vector2i.ZERO, ai.get_size()), piv - Vector2i(80, 40))
+			img = big
+	# auf den sichtbaren Teil zuschneiden, quadratisch auffüllen
+	var used := img.get_used_rect()
+	if used.size.x <= 0:
+		return null
+	img = img.get_region(used)
+	var side := maxi(used.size.x, used.size.y)
+	var sq := Image.create(side, side, false, Image.FORMAT_RGBA8)
+	sq.blend_rect(img, Rect2i(Vector2i.ZERO, used.size), Vector2i((side - used.size.x) / 2, (side - used.size.y) / 2))
+	sq.resize(128, 128, Image.INTERPOLATE_LANCZOS)
+	sq.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(sq)
+	tex.set_size_override(Vector2i(SIZE, SIZE))
 	return tex
 
 

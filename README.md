@@ -173,12 +173,39 @@ ob es sie installieren soll. Updates kommen aus den GitHub-Releases von `habobab
 Das Skript baut Linux + Windows, das Inhaltspaket und `latest.json` und legt mit `gh` das Release `v<Version>` an.
 Braucht die Godot-Export-Vorlagen der passenden Version.
 
+## Figuren
+
+Fünf Knollen stehen zur Wahl (Hauptmenü „Figur“ oder im Pausenmenü „Figur wechseln“, nicht mitten im Kampf).
+Jede hat einen eigenen Vorteil gegen Tomaten und Faulige:
+
+| Figur | Perk | Wirkung |
+|---|---|---|
+| Rissling | Manaentladung | Wirst du getroffen, stößt eine Manawelle Gegner in der Nähe weg und verletzt sie (alle 4 s). |
+| Goldi | Nahrhaft | Jeder besiegte Gegner heilt dich und alle Mitspieler in der Nähe. |
+| Wurzelbert | Wurzelgriff | Nahkampftreffer fesseln Gegner; gefesselte nehmen von allen 25 % mehr Schaden. |
+| Schälbert | Schälschuss | Schüsse durchschlagen einen Gegner, jeder dritte Schuss kostet keine Munition. |
+| Basalt | Basaltpanzer | 20 % weniger Schaden, nach 10 s ohne Treffer fängt ein Kristallschild einen Treffer ganz ab. |
+
+Die Werte stehen in `data/charaktere.json` und lassen sich per Mod ändern.
+
 ## Entwicklung
 
 ```
 godot --path .                        # Editor/Spiel
 tools/smoke.sh                        # Rauchtest headless: baut Anlage, misst Simulationszeit
 tools/featuretest.sh                  # Funktionstest: Bandkette, Haus, Nacht, Tomaten, Waffen, Schlafen, Speichern
+tools/foto.sh BILD.png [ZOOM] [X,Y]   # Bildschirmfoto aus dem Spiel; dazu z. B. --figuren, --schau, --figur=basalt
+godot --path . -- --menufoto=figur:BILD.png   # Bild einer Menüseite
+```
+
+Grafiken: Alle Figuren, Gegner, Maschinen, Waffen, Werkzeuge und Material-Icons sind 3D-Modelle, die Blender
+in `tools/grafik/` rendert und in `grafik/` ablegt (Blender 4.2, headless):
+
+```
+blender -b -P tools/grafik/figuren.py -- [figur …]     # die fünf Knollen (normal, Augen zu, getroffen, Leucht-Ebene)
+blender -b -P tools/grafik/maschinen.py -- [name …]    # Maschinen, Truhen, Bänder, Mutterpotato
+blender -b -P tools/grafik/dinge.py -- [name …]        # Gegner, Waffen, Werkzeuge, Materialien, Symbole
+blender -b -P tools/grafik/muster.py                   # Geländemuster (grafik/gelaende_muster.png)
 godot --headless --path . -- --host   # Host ohne Fenster (Port 24570)
 godot --path . -- --join=IP:PORT      # direkt beitreten
 ```
@@ -195,7 +222,9 @@ Aufbau:
 | `scripts/player.gd` | Figur, Bewegung, Wurzelarme |
 | `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
-| `scripts/icons.gd` | erzeugt alle Icons |
+| `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |
+| `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Mustern, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Höhlenwand |
+| `scripts/figurwahl.gd` | Figurenauswahl (Menü und Pause), Daten in `data/charaktere.json` |
 | `scripts/game.gd` | Spielablauf, Tag/Nacht, Leben, Haus-Prüfung, Netz-RPCs, Speichern/Laden |
 | `scripts/net.gd` | ENet/UPnP/Steam-Verbindungsaufbau |
 | `scripts/hud.gd`, `scripts/menu.gd`, `scripts/style.gd` | Oberfläche und ihr Aussehen |

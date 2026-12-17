@@ -24,6 +24,10 @@ var _invite_box: VBoxContainer
 var _plist: Label
 var _clock: Label
 var _hp_bar: ProgressBar
+var _portrait: TextureRect
+var _perk_label: Label
+var _figur_shown := ""
+var _figur_box: Control
 var _hp_label: Label
 var _craft_panel: PanelContainer
 var _craft_box: VBoxContainer
@@ -46,6 +50,7 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = Style.theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # gerenderte Icons sauber verkleinern
 	add_child(root)
 
 	# Füllstand und aktuelles Werkzeug oben links
@@ -135,7 +140,27 @@ func _ready() -> void:
 	_hp_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_hp_label.add_theme_constant_override("outline_size", 3)
 	hp_box.add_child(_hp_label)
-	top.add_child(hp_box)
+	# Bild der eigenen Figur neben dem Lebensbalken, Perk darunter
+	var hp_row := HBoxContainer.new()
+	hp_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait = TextureRect.new()
+	_portrait.custom_minimum_size = Vector2(30, 30)
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_row.add_child(_portrait)
+	hp_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hp_row.add_child(hp_box)
+	top.add_child(hp_row)
+	_perk_label = Label.new()
+	_perk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_perk_label.add_theme_font_size_override("font_size", 12)
+	_perk_label.add_theme_color_override("font_color", Color("#e7b862"))
+	_perk_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_perk_label.add_theme_constant_override("outline_size", 4)
+	_perk_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	top.add_child(_perk_label)
 	root.add_child(top)
 
 	# Werkbank (C)
@@ -238,6 +263,10 @@ func _ready() -> void:
 	_pause_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pv.add_child(_pause_info)
 	pv.add_child(_button("Weiterspielen", func(): _pause.visible = false))
+	pv.add_child(_button("Figur wechseln", _toggle_figur))
+	_figur_box = VBoxContainer.new()
+	_figur_box.visible = false
+	pv.add_child(_figur_box)
 	var b_save := _button("Speichern (F5)", func(): game.save_game())
 	b_save.name = "save"
 	pv.add_child(b_save)
@@ -364,8 +393,33 @@ func pad_first() -> Control:
 	return inventory.first() if inventory.visible else null
 
 
+## Figur wechseln (Pausenmenü): nur, wenn kein Gegner in der Nähe ist
+func _toggle_figur() -> void:
+	for c in _figur_box.get_children():
+		c.queue_free()
+	if _figur_box.visible:
+		_figur_box.visible = false
+		return
+	_figur_box.visible = true
+	if game.local:
+		for m in game.mobs.list:
+			if Vector2(m.x, m.y).distance_to(game.local.position / 2.0) < 70.0:
+				var l := Label.new()
+				l.text = "Nicht mitten im Kampf: Erst die Gegner in der Nähe loswerden."
+				l.add_theme_color_override("font_color", Color("#ffb36b"))
+				_figur_box.add_child(l)
+				return
+	var w = preload("res://scripts/figurwahl.gd").new(game.local.figur if game.local else "")
+	w.gewaehlt.connect(func(key: String):
+		game.change_figur(key)
+		toast("Du spielst jetzt %s." % Defs.charaktere[key].get("name", key)))
+	_figur_box.add_child(w)
+
+
 func toggle_pause() -> void:
 	_pause.visible = not _pause.visible
+	if _figur_box.visible:
+		_toggle_figur()
 	if _pause.visible:
 		_build_invites()
 	var sv := _pause.find_child("save", true, false)
@@ -523,6 +577,15 @@ func _update_top() -> void:
 		_hp_bar.max_value = game.max_hp()
 		_hp_bar.value = game.local.hp
 		_hp_label.text = "%d / %d" % [int(ceil(game.local.hp)), int(game.max_hp())]
+		if game.local.figur != _figur_shown:
+			_figur_shown = game.local.figur
+			var d: Dictionary = Defs.charaktere.get(_figur_shown, {})
+			var pk: Dictionary = d.get("perk", {})
+			_portrait.texture = Icons.portrait(str(d.get("bild", _figur_shown)))
+			_perk_label.text = "%s · %s" % [d.get("name", ""), pk.get("name", "")] if not pk.is_empty() else str(d.get("name", ""))
+			_perk_label.tooltip_text = str(pk.get("text", ""))
+		var sh: bool = game.local.schild
+		_perk_label.add_theme_color_override("font_color", Color("#9ff0f4") if sh else Color("#e7b862"))
 
 
 func _update_goal() -> void:

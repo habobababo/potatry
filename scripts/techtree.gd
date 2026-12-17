@@ -19,6 +19,7 @@ var _hover := ""
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_theme_stylebox_override("panel", Style.panel(0.96))
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	offset_top = -40          # die Leiste darunter bleibt sichtbar

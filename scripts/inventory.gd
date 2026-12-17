@@ -37,6 +37,7 @@ var _info: Label
 func _ready() -> void:
 	slots.resize(SLOTS)
 	slots.fill("")
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_theme_stylebox_override("panel", Style.panel(0.95))
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	offset_top = -40          # Platz für die Leiste darunter

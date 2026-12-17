@@ -21,6 +21,7 @@ var _font: Font
 
 func _ready() -> void:
 	z_index = 2
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_font = ThemeDB.fallback_font
 
 
@@ -978,6 +979,8 @@ func _mat_color(key: String) -> Color:
 
 func _draw_machine(m: Dictionary, t: float) -> void:
 	var r := _r(m)
+	if _draw_art(m, r, t):
+		return
 	match m.beh:
 		"band":
 			draw_rect(r, Color("#2b2636"))
@@ -1103,6 +1106,269 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 			_draw_mutterknolle(r, t)
 		_:
 			draw_rect(r, Color("#555"))
+
+
+# ---------------------------------------------------------------- gerenderte Maschinen (grafik/bau_*)
+
+const RAND := 4.0   # Luft rund um jedes Maschinenbild (Spielpixel)
+
+
+func _art(name: String) -> Texture2D:
+	return Icons.art("bau_" + name)
+
+
+## Bild über die Maschine legen (mit Rand), auf Wunsch waagrecht gespiegelt
+func _spr(tex: Texture2D, r: Rect2, flip: bool = false, mod: Color = Color.WHITE, off: Vector2 = Vector2.ZERO) -> void:
+	var q := r.grow(RAND)
+	q.position += off
+	if flip:
+		draw_set_transform(Vector2(q.get_center().x * 2.0, 0), 0.0, Vector2(-1, 1))
+	draw_texture_rect(tex, q, false, mod)
+	if flip:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Teil mit eigenem Drehpunkt: box = Ausschnitt (x0, z0, x1, z1) in Einheiten um den Drehpunkt
+func _part(tex: Texture2D, at: Vector2, box: Rect2, rot: float = 0.0, sc: Vector2 = Vector2.ONE, mod: Color = Color.WHITE) -> void:
+	draw_set_transform(at, rot, sc)
+	draw_texture_rect(tex, Rect2(box.position.x, -box.end.y, box.size.x, box.size.y), false, mod)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Ausgabe-Rutsche an der Seite
+func _chute(x: float, y: float, dir: int) -> void:
+	var tex := _art("rutsche")
+	if tex:
+		_part(tex, Vector2(x, y), Rect2(-1, -2, 6, 6), 0.0, Vector2(dir, 1))
+
+
+func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
+	match m.beh:
+		"band":
+			var lvl := clampi(game.band_level(), 0, 3)
+			var tile := _art("band_%d" % lvl)
+			if tile == null:
+				return false
+			var x := r.position.x
+			while x < r.end.x - 0.01:
+				var w := minf(8.0, r.end.x - x)
+				draw_texture_rect_region(tile, Rect2(x, r.position.y, w, r.size.y), Rect2(0, 0, tile.get_width() * w / 8.0, tile.get_height()))
+				x += 8.0
+			# Laufrichtung: helle Striche ziehen über das Band
+			var look: Array = Icons.BAND_COLORS[lvl]
+			var off := fmod(t * band_speed(m) * 60.0 * CELL * m.dir, 6.0)
+			var lx := r.position.x + posmod(int(off * 4.0), 24) / 4.0
+			while lx < r.end.x - 1.5:
+				draw_line(Vector2(lx, r.position.y + 0.35), Vector2(lx + 1.2, r.position.y + 0.35), Color(look[1].lightened(0.4), 0.55), 0.5)
+				lx += 6.0
+			var ip: PackedFloat32Array = m.ip
+			var im: PackedByteArray = m.im
+			for i in ip.size():
+				var ix := band_item_x(m, ip[i])
+				_item(Vector2(ix * CELL, (m.y - 0.5) * CELL), im[i])
+			_draw_wave(r)
+		"aufzug":
+			var lvl := clampi(game.band_level(), 0, 3)
+			var tile := _art("aufzug_%d" % lvl)
+			var bucket := _art("eimer_%d" % lvl)
+			if tile == null:
+				return false
+			var y := r.end.y
+			while y > r.position.y + 0.01:
+				var h := minf(8.0, y - r.position.y)
+				draw_texture_rect_region(tile, Rect2(r.position.x, y - h, r.size.x, h), Rect2(0, tile.get_height() * (1.0 - h / 8.0), tile.get_width(), tile.get_height() * h / 8.0))
+				y -= 8.0
+			if bucket:
+				var aoff := fmod(t * band_speed(m) * 60.0 * CELL, 8.0)
+				var yy := r.end.y - aoff
+				while yy > r.position.y + 3.0:
+					draw_texture_rect(bucket, Rect2(r.position.x, yy - 3.0, r.size.x, 4.0), false)
+					yy -= 8.0
+			var aip: PackedFloat32Array = m.ip
+			for i in aip.size():
+				_item(Vector2((m.x + 1.0 + (i % 2)) * CELL, (m.y + m.h - aip[i]) * CELL), m.im[i])
+			_draw_wave(r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.position.y + 2.0, m.dir)
+		"sieb":
+			var tex := _art("sieb")
+			if tex == null:
+				return false
+			var sh := sin(t * 55.0) * 0.6 if m.prog > 0 else 0.0
+			var fm := _first(m.buf)
+			if fm >= 0:
+				var fill := clampf(float(m.n) / 40.0, 0.0, 1.0) * 4.0
+				draw_rect(Rect2(r.position.x + 2 + sh, r.position.y + 3.5 - fill, r.size.x - 4, fill), Defs.colors[fm])
+			_spr(tex, r, false, Color.WHITE, Vector2(sh, 0))
+			var ru := _art("sieb_rutsche")
+			if ru:
+				_spr(ru, r, m.dir < 0)
+		"trichter":
+			var tex := _art("trichter")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			var f: String = m.cfg.get("filter", "")
+			if f != "":
+				_badge(r.get_center() + Vector2(0, -1), f)
+			_fill_bar(m, r, buffer(m, 200))
+		"verteiler":
+			var tex := _art("verteiler")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			var outs: Array = m.cfg.get("outs", [])
+			var c := Vector2(r.position.x + 8, r.end.y - 10)
+			for o in 3:
+				if o >= outs.size():
+					continue
+				var col := _mat_color(outs[o][0]) if int(outs[o][1]) > 0 else Color(0.3, 0.3, 0.3)
+				var tip: Vector2 = [Vector2(r.position.x - 0.5, r.end.y - 2), Vector2(c.x, r.end.y + 0.5), Vector2(r.end.x + 0.5, r.end.y - 2)][o]
+				draw_circle(tip, 1.4, Color("#1c1827"))
+				draw_circle(tip, 0.9, col if outs[o][0] != "" else Color("#9aa3b8"))
+			# Zeiger in der Uhr: Reihum dreht, Überlauf steht
+			var a := t * 2.0 if m.cfg.get("mode", "reihum") == "reihum" else -PI * 0.5
+			draw_line(c, c + Vector2.from_angle(a) * 1.5, Color("#befffa"), 0.6)
+		"werfer":
+			var tex := _art("werfer")
+			var arm := _art("werfer_arm")
+			if tex == null or arm == null:
+				return false
+			var a := deg_to_rad(float(m.cfg.get("angle", 45)))
+			var dir := Vector2(cos(a), -sin(a))
+			var m_side := 1.0 if dir.x >= 0.0 else -1.0
+			var swing := 0.0
+			if int(m.n) > 0:
+				var f := fmod(t * 1.9 + int(m.id) * 0.37, 1.0)
+				swing = smoothstep(0.0, 0.16, f) if f < 0.3 else 1.0 - smoothstep(0.3, 1.0, f)
+			var arm_dir := dir.rotated(-m_side * lerpf(2.5, 0.35, swing))
+			var pivot := Vector2(r.position.x + 6.0, r.end.y - 8.6)
+			_spr(tex, r)
+			_part(arm, pivot, Rect2(-8, -4, 22, 8), arm_dir.angle(), Vector2(1, m_side))
+			var load := _first(m.buf)
+			if load >= 0 and swing < 0.8:
+				_item(pivot + arm_dir * 10.9, load)
+			_fill_bar(m, r, buffer(m, 100))
+		"tuer":
+			var tex := _art("tuer_offen" if _door_open(m) else "tuer")
+			if tex == null:
+				return false
+			_spr(tex, r)
+		"bett":
+			var tex := _art("bett")
+			if tex == null:
+				return false
+			_spr(tex, r)
+		"truhe":
+			var open: bool = m.cfg.get("open", false)
+			var tex := _art("truhe_offen" if open else "truhe_%d" % clampi(int(m.cfg.get("tier", 0)), 0, 2))
+			if tex == null:
+				return false
+			_spr(tex, r)
+			if not open and m.cfg.get("guards", []).is_empty():
+				draw_arc(r.get_center(), 11.0 + sin(t * 3.0), 0, TAU, 24, Color("#1fbecc", 0.6), 1.0)
+		"prozessor":
+			if m.type == "ofen":
+				var tex := _art("ofen")
+				if tex == null:
+					return false
+				_spr(tex, r)
+				var glut := _art("ofen_glut")
+				if glut and m.prog > 0:
+					var fl := 0.75 + 0.25 * sin(t * 13.0) * sin(t * 7.3 + 1.0)
+					_spr(glut, r, false, Color(1, 1, 1, fl))
+			elif m.type == "stampfer":
+				var tex := _art("stampfer")
+				var kol := _art("stampfer_kolben")
+				if tex == null or kol == null:
+					return false
+				var stroke := 0.0
+				if m.prog > 0:
+					var f := fmod(t * 2.2 + int(m.id) * 0.3, 1.0)
+					stroke = smoothstep(0.0, 0.5, f) if f < 0.6 else 1.0 - smoothstep(0.6, 1.0, f)
+					stroke = 1.0 - pow(1.0 - stroke, 3.0)
+				_spr(tex, r)
+				_part(kol, Vector2(r.position.x + 10.0, r.end.y - 13.4 + stroke * 5.0), Rect2(-7, -8, 14, 10))
+			else:
+				return false
+			if m.fuel > 0:
+				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 1.4, Color("#1c1827"))
+				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 0.9, Color("#ffae3a"))
+		"bohrer":
+			var tex := _art("bohrer")
+			var tip := _art("bohrer_spitze")
+			if tex == null or tip == null:
+				return false
+			var wob := sin(t * 30.0) * 0.35
+			var spin := 1.0 if fmod(t * 14.0, 2.0) < 1.0 else -1.0
+			_part(tip, Vector2(r.position.x + 8.0 + wob, r.end.y - 3.6), Rect2(-6, -7, 12, 9), 0.0, Vector2(spin, 1))
+			_spr(tex, r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 5.0, m.dir)
+			_fill_bar(m, r, buffer(m, 60))
+		"lager":
+			var tex := _art("lager")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			var most := -1
+			for k in m.buf:
+				if most < 0 or int(m.buf[k]) > int(m.buf[most]):
+					most = k
+			if most >= 0:
+				draw_texture_rect(Icons.mat(most), Rect2(Vector2(r.position.x + 10, r.end.y - 6.25) - Vector2(3.4, 3.4), Vector2(6.8, 6.8)), false)
+			if str(m.cfg.get("out", "-")) != "-":
+				_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 4.0, m.dir)
+			_fill_bar(m, r, buffer(m, 3000))
+		"ziel":
+			return _draw_mutter_art(r, t)
+		_:
+			return false
+	return true
+
+
+## Ein Krümel Material auf Band, Aufzug oder Wurfarm
+func _item(p: Vector2, id: int) -> void:
+	var c: Color = Defs.colors[id]
+	draw_circle(p, 1.15, c.darkened(0.45))
+	draw_circle(p, 0.85, c)
+	draw_circle(p + Vector2(-0.3, -0.3), 0.3, c.lightened(0.35))
+
+
+## Filter-Schild mit dem Material-Icon
+func _badge(c: Vector2, key: String) -> void:
+	draw_circle(c, 3.2, Color("#1c1827"))
+	draw_circle(c, 3.2, Color("#e0a83e"), false, 0.5)
+	var id := Defs.mid(key)
+	if id >= 0:
+		draw_texture_rect(Icons.mat(id), Rect2(c - Vector2(2.6, 2.6), Vector2(5.2, 5.2)), false)
+	else:
+		draw_circle(c, 2.0, _mat_color(key))
+
+
+## Mutterpotato aus dem Bild: blinzelt, leuchtet je Stufe stärker, treibt je Stufe einen Spross mehr
+func _draw_mutter_art(r: Rect2, t: float) -> bool:
+	var tier: int = game.tier if game else 0
+	var asleep: bool = tier == 0 and game and game.delivered.is_empty()
+	var blink := fmod(t, 4.0) < 0.12
+	var tex := _art("mutter_schlaf" if asleep or blink else "mutter_wach")
+	if tex == null:
+		return false
+	var q := Rect2(r.position.x - 6.0, r.end.y - 46.0, 68.0, 48.0)
+	# Sprosse hinter dem Körper
+	for k in tier + 1:
+		var tr := _art("trieb_%d" % clampi(tier / 2, 0, 2))
+		if tr == null:
+			break
+		var bx := 28.0 - (tier * 3.5) + k * 7.0
+		var bz := 19.5 + 19.0 * sqrt(maxf(0.0, 1.0 - pow((bx - 28.0) / 25.5, 2.0))) - 1.5
+		var sway := sin(t * 1.6 + k * 1.3) * 0.08
+		_part(tr, Vector2(r.position.x + bx, r.end.y - bz), Rect2(-10, -3, 20, 20), sway + (k - tier * 0.5) * 0.12, Vector2(1 if k % 2 == 0 else -1, 1))
+	draw_texture_rect(tex, q, false)
+	var gl := _art("mutter_glanz")
+	if gl:
+		var beat := 0.6 + 0.4 * sin(t * 2.4)
+		var col := Color("#1fbecc").lerp(Color("#befffa"), beat * (0.25 + 0.15 * tier))
+		draw_texture_rect(gl, q, false, Color(col, clampf(0.35 + 0.12 * tier, 0.0, 0.95) * (0.7 + 0.3 * beat)))
+	return true
 
 
 ## Sprechblase über der Maschine: Kohle, Stau, leeres Bohrloch oder voll
