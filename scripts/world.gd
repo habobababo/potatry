@@ -281,37 +281,147 @@ func take(x: int, y: int, tool_level: int = 9, power: float = 1.0) -> int:
 	return m
 
 
-## Nach dem Fällen: Alles Holz/Kraut rund um (x, y), das nirgends mehr am Boden hängt, stürzt ein
-func fell(x: int, y: int, r: int) -> void:
-	var seen := {}
-	for yy in range(maxi(1, y - r - 1), mini(H - 2, y + r + 2)):
-		for xx in range(maxi(1, x - r - 1), mini(W - 2, x + r + 2)):
-			var s := yy * W + xx
-			if seen.has(s) or cells[s] < FIXED or Defs.passable[cells[s] & 127] == 0:
+## Gewachsener Baum (Holz, Laub, Bambus, Kaktus …) an dieser Stelle?
+func is_tree(x: int, y: int) -> bool:
+	if not inside(x, y):
+		return false
+	var c := cells[y * W + x]
+	return c >= FIXED and c != _MACH and Defs.passable[c & 127] == 1
+
+
+## Fällt den ganzen Baum, zu dem (x, y) gehört: alle zusammenhängenden gewachsenen Baumzellen verschwinden auf
+## einmal (kein loser Schutt). Unten bleibt ein Stumpf aus Holz stehen, aus dem der Baum nachwächst –
+## außer keep_stump ist aus (dann geht auch der Stumpf mit).
+## Rückgabe: {"mats": {id: anzahl}, "cells": [Indizes], "stump": Vector2i(x, Boden) oder (-1, -1)}
+func fell_tree(x: int, y: int, keep_stump: bool = true) -> Dictionary:
+	var out := {"mats": {}, "cells": [], "stump": Vector2i(-1, -1)}
+	if not is_tree(x, y):
+		return out
+	var s0 := y * W + x
+	var part: Array[int] = [s0]
+	var seen := {s0: true}
+	var head := 0
+	while head < part.size() and part.size() < 12000:
+		var i: int = part[head]
+		head += 1
+		var ix := i % W
+		for d in [1, -1, W, -W, W + 1, W - 1, -W + 1, -W - 1]:
+			var n: int = i + d
+			if n < 0 or n >= W * H or seen.has(n) or absi(n % W - ix) > 1:
 				continue
-			var part: Array = [s]
-			seen[s] = true
-			var held := false
-			var head := 0
-			while head < part.size():
-				var i: int = part[head]
-				head += 1
-				for d in [1, -1, W, -W]:
-					var n: int = i + d
-					if n < 0 or n >= W * H or seen.has(n) or cells[n] < FIXED:
-						continue
-					if Defs.passable[cells[n] & 127] == 0:
-						held = true
-						continue
-					seen[n] = true
-					part.append(n)
-				if part.size() > 6000:
-					held = true
+			seen[n] = true
+			var c := cells[n]
+			if c >= FIXED and c != _MACH and Defs.passable[c & 127] == 1:
+				part.append(n)
+	# Stamm: unterste Holzzelle; Boden = wo der Stamm aus der Erde kommt
+	var stump_rows := {}
+	if keep_stump:
+		var by := -1
+		var bx := -1
+		for i in part:
+			var m := cells[i] & 127
+			if Defs.tree_wood[m] == 1 and i / W > by:
+				by = i / W
+				bx = i % W
+		if bx >= 0:
+			var gy := by
+			# hochgehen, solange der Stamm links oder rechts von Boden umgeben ist
+			while gy > 1:
+				var l := bx
+				while l > 1 and is_tree(l - 1, gy):
+					l -= 1
+				var r := bx
+				while r < W - 2 and is_tree(r + 1, gy):
+					r += 1
+				if not (is_solid(l - 1, gy) and not is_tree(l - 1, gy)) and not (is_solid(r + 1, gy) and not is_tree(r + 1, gy)):
 					break
-			if not held:
-				for i in part:
-					cells[i] &= 127
+				gy -= 1
+			# gy = erste Zeile über dem Boden; Stumpf = die zwei Zeilen darüber und alles darunter
+			for i in part:
+				var cx := i % W
+				if i / W >= gy - 1 and absi(cx - bx) <= 5 and Defs.tree_wood[cells[i] & 127] == 1:
+					stump_rows[i] = true
+			if not stump_rows.is_empty():
+				out.stump = Vector2i(bx, gy + 1)
+	var mats: Dictionary = out.mats
+	for i in part:
+		if stump_rows.has(i):
+			continue
+		var m := cells[i] & 127
+		mats[m] = int(mats.get(m, 0)) + 1
+		cells[i] = 0
+		_touch(i)
+		out.cells.append(i)
+	return out
+
+
+## Lässt einen Baum aus einem Stumpf wieder wachsen. Er wächst nur in freie Zellen (Gebäude, Erde und Spieler-
+## bauten bleiben unberührt). false = gerade kein Platz.
+func regrow(bx: int, gy: int, map_version: int, rng: RandomNumberGenerator) -> bool:
+	if not inside(bx, gy) or bx < 40 or bx > W - 40 or gy < 100:
+		return false
+	# über dem Stumpf muss es frei sein
+	for k in range(3, 14):
+		var c := cells[(gy - k) * W + bx]
+		if c != 0 and not is_tree(bx, gy - k):
+			return false
+	var scratch := PackedByteArray()
+	scratch.resize(W * H)
+	WorldGen.W = W
+	WorldGen.H = H
+	# Boden für die Pflanzfunktionen nachbilden: alles unterhalb von gy gilt als gewachsener Boden
+	var x0 := bx - 36
+	var x1 := bx + 36
+	var y0 := maxi(1, gy - 96)
+	for yy in range(gy, mini(H - 1, gy + 4)):
+		for xx in range(x0, x1 + 1):
+			scratch[yy * W + xx] = cells[yy * W + xx] | FIXED if cells[yy * W + xx] != 0 else 0
+	var before := scratch.slice(0)
+	WorldGen.plant(scratch, bx, gy, rng, map_version)
+	var grew := 0
+	for yy in range(y0, mini(H - 1, gy + 4)):
+		for xx in range(x0, x1 + 1):
+			var i := yy * W + xx
+			var t := scratch[i]
+			if t == before[i] or t < FIXED or Defs.passable[t & 127] == 0:
+				continue
+			var c := cells[i]
+			if c == 0 or (c >= FIXED and Defs.passable[c & 127] == 1):
+				if c != t:
+					cells[i] = t
 					_touch(i)
+					grew += 1
+			elif yy >= gy and c >= FIXED and c != _MACH and _kind[c & 127] != Defs.LIQUID:
+				# Wurzeln dürfen ins Erdreich
+				cells[i] = t
+				_touch(i)
+	return grew > 0
+
+
+## Lose Baumreste (Holz, Laub … nicht gewachsen) verrotten langsam, damit die Karte nicht zumüllt.
+## Wird jeden Tick für eine Zeile aufgerufen. Was auf oder direkt über einer Maschine liegt, bleibt.
+var _rot_row := 0
+func rot_step(chance: int) -> void:
+	_rot_row = (_rot_row + 1) % H
+	var y := _rot_row
+	if y < 1 or y >= H - 1:
+		return
+	var row := y * W
+	for x in range(1, W - 1):
+		var c := cells[row + x]
+		if c == 0 or c >= FIXED or Defs.passable[c] == 0:
+			continue
+		if _rand() % chance != 0:
+			continue
+		var held := false
+		for k in range(1, 6):
+			if y + k < H and owner_map[row + k * W + x] != 0:
+				held = true
+				break
+		if held or owner_map[row + x] != 0:
+			continue
+		cells[row + x] = 0
+		_touch(row + x)
 
 
 ## Legt Material in eine Zelle oder gibt es an eine Maschine weiter.

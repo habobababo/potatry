@@ -18,6 +18,7 @@ var density := PackedByteArray()
 var hardness := PackedByteArray()
 var level := PackedByteArray()      # nötige Spitzhacke (0 Holz, 1 Eisen, 2 Mana)
 var passable := PackedByteArray()   # 1 = gewachsen durchlaufbar (Bäume, Wurzeln)
+var tree_wood := PackedByteArray()  # 1 = Stamm eines Baums (Holz, Bambus, Kaktus) – der Rest einer Pflanze ist Laub
 ## Farben je Material: id*64 + n*4 -> RGBA. n 0–3 = loses Material, 4–11 = Felsmuster
 ## (4 = Riss, 5–10 = Platte dunkel bis hell, 11 = Glanzkante), 12 = Kante oben, 13 = Kante unten/seitlich
 var pal := PackedByteArray()
@@ -213,6 +214,7 @@ func _build_tables() -> void:
 	hardness.resize(128); hardness.fill(0)
 	level.resize(128); level.fill(0)
 	passable.resize(128); passable.fill(0)
+	tree_wood.resize(128); tree_wood.fill(0)
 	pal.resize(128 * 64); pal.fill(0)
 	colors.clear(); colors.resize(128)
 	lut = Image.create(128, 16, false, Image.FORMAT_RGBA8)
@@ -227,6 +229,7 @@ func _build_tables() -> void:
 		colors[id] = c
 		level[id] = clampi(int(m.get("level", 0)), 0, 9)
 		passable[id] = 1 if m.get("pass", false) else 0
+		tree_wood[id] = 1 if m.get("pass", false) and m.get("wood", str(m.get("tex", "")) == "holz") else 0
 		# Stil „weich“: ruhige Töne, Zeile 7 = Grundton fest, 12 = Lichtkante oben, 13 = Schattenkante unten
 		var g := Color.from_string(str(m.get("grund", "")), c)
 		var b := Color(g, c.a)

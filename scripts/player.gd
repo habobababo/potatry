@@ -329,11 +329,18 @@ func _blocked(p: Vector2) -> bool:
 
 
 func _move(dt: float) -> void:
-	# falls im Boden steckend: nach oben schieben
+	# falls im Boden steckend: zur nächsten freien Stelle schieben (erst oben, dann seitlich, dann unten),
+	# nicht blind nach oben – in Höhlen ginge das sonst durch die Decke
 	if _blocked(position):
-		for k in 40:
-			position.y -= CELL
-			if not _blocked(position):
+		for k in range(1, 41):
+			var found := false
+			for d in [Vector2(0, -k), Vector2(-k, 0), Vector2(k, 0), Vector2(0, k)]:
+				var cp: Vector2 = position + d * CELL
+				if not _blocked(cp):
+					position = cp
+					found = true
+					break
+			if found:
 				break
 	var dx := vel.x * dt
 	var steps := int(ceil(absf(dx) / 1.5))

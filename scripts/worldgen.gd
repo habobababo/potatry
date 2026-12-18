@@ -510,6 +510,32 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 
 ## Flüssigkeit, die zur Seite oder nach unten ins Leere laufen würde, gleich entfernen.
 ## So liegt jeder See schon beim Start ruhig, und die Simulation muss nichts nachfließen lassen.
+## Lässt an (x, gy) eine Pflanze wachsen, wie sie in diesem Biom vorkommt (für nachwachsende Bäume)
+static func plant(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator, version: int = MAP_VERSION) -> void:
+	if version < 3:
+		_tree(cells, x, gy, fix)
+		return
+	match biome_at(x):
+		0:
+			_conifer(cells, x, gy, fix)
+		1:
+			if fix.randf() < 0.07:
+				_tree(cells, x, gy, fix)
+			else:
+				_bamboo(cells, x, gy, fix)
+		2:
+			_jungle_tree(cells, x, gy, fix)
+		3:
+			_tree(cells, x, gy, fix)
+		4:
+			_acacia(cells, x, gy, fix)
+		5:
+			if absi(x - 2560) < 40:
+				_palm(cells, x, gy, fix)
+			else:
+				_cactus(cells, x, gy, fix)
+
+
 static func _settle_liquids(cells: PackedByteArray) -> void:
 	var kind: PackedByteArray = Defs.kind
 	var q := PackedInt32Array()

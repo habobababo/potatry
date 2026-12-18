@@ -19,6 +19,9 @@ const SAVE_EXT := ".potatry"
 const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
 const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
 const DIG_R := 10               # größter Radius einer Spitzhacke
+const ROT_CHANCE := 24          # lose Baumreste: Chance 1/n je Durchgang (~10 s) zu verrotten → im Schnitt ~4 min
+const REGROW_MIN := 360.0       # Sekunden, bis aus einem Stumpf wieder ein Baum wird
+const REGROW_MAX := 600.0
 const OPEN_RANGE := 26.0
 const BASE_INV := 10000
 const AUTOSAVE_SEC := 120.0
@@ -56,6 +59,8 @@ var picks := {}            # Spielername -> Spitzhacken-Key
 var _dig_at := {}          # peer_id -> ms
 var _hint_at := {}         # peer_id -> ms (Hinweis „zu hart“)
 var beds := {}             # Spielername -> Vector2i (Startpunkt am Bett)
+var stumps := []           # Baumstümpfe, aus denen etwas nachwächst: [x, Boden-y, fällig ab play_t]
+var play_t := 0.0          # gespielte Sekunden dieser Welt (Host)
 var _hurt_at := {}         # Spielername -> Zeitpunkt des letzten Treffers (s)
 var _perk_at := {}         # Spieler-ID -> letzte Manaentladung (s)
 var _attack_at := {}       # peer_id -> ms
@@ -363,6 +368,10 @@ func _physics_process(_dt: float) -> void:
 		mobs.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
+		play_t += 1.0 / 60.0
+		world.rot_step(ROT_CHANCE)
+		if _frame % 60 == 0:
+			_tick_stumps()
 		_tick_day()
 		_tick_health()
 		_check_sleep()
@@ -1378,11 +1387,23 @@ func req_dig(cx: int, cy: int) -> void:
 	var lvl := int(t.get("level", 0))
 	var power := float(t.get("power", 1))
 	var scoop: bool = world.is_liquid(cx, cy)
+	# Bäume fallen als Ganzes – kein loser Schutt. Entscheidend ist, was dem Klick am nächsten liegt:
+	# ist das ein Baum, fällt er; sonst wird normal gegraben und Bäume ringsum bleiben stehen.
+	for o in _dig_offsets:
+		if o.length_squared() > 9:
+			break
+		var tx: int = cx + o.x
+		var ty: int = cy + o.y
+		if world.get_mat(tx, ty) <= 0:
+			continue
+		if world.is_tree(tx, ty):
+			_fell(pid, inv, tx, ty)
+			return
+		break
 	var total := _inv_total(inv)
 	var got := 0
 	var last := 0
 	var hard := 0
-	var felled := false
 	for o in _dig_offsets:
 		if o.length_squared() > r * r:
 			break
@@ -1393,17 +1414,16 @@ func req_dig(cx: int, cy: int) -> void:
 		var y: int = cy + o.y
 		if not scoop and world.is_liquid(x, y):
 			continue
+		if world.is_tree(x, y):
+			continue
 		var m: int = world.take(x, y, lvl, power)
 		if m > 0:
 			inv[m] = int(inv.get(m, 0)) + 1
 			got += 1
 			total += 1
 			last = m
-			felled = felled or Defs.passable[m] == 1
 		elif m == -2:
 			hard = world.get_mat(x, y)
-	if felled:
-		world.fell(cx, cy, r)
 	if got > 0:
 		_mark_inv(pid)
 		mobs._event(["brocken", cx, cy, last])
@@ -1418,6 +1438,71 @@ func req_dig(cx: int, cy: int) -> void:
 			_hint(pid, "%s lässt sich nicht abbauen." % Defs.mat_name(hard))
 		else:
 			_hint(pid, "%s ist zu hart. Du brauchst: %s (Werkbank, C)" % [Defs.mat_name(hard), need])
+
+
+## Ganzen Baum fällen: Holz zählt voll, Laub nur zu einem Drittel. Der Stumpf bleibt und treibt nach einigen
+## Minuten neu aus; wer den Stumpf selbst abhackt, nimmt ihn mit, dann wächst dort nichts mehr.
+func _fell(pid: int, inv: Dictionary, x: int, y: int) -> void:
+	var space := inv_cap() - _inv_total(inv)
+	if space <= 0:
+		_hint(pid, "Dein Inventar ist voll.")
+		return
+	var res: Dictionary = world.fell_tree(x, y, true)
+	if res.cells.is_empty():
+		# nur noch der Stumpf: der geht jetzt mit, dann wächst hier nichts mehr
+		res = world.fell_tree(x, y, false)
+		if res.cells.is_empty():
+			return
+		for k in range(stumps.size() - 1, -1, -1):
+			if not world.is_tree(int(stumps[k][0]), int(stumps[k][1]) - 1) and not world.is_tree(int(stumps[k][0]), int(stumps[k][1])):
+				stumps.remove_at(k)
+	elif res.stump.x >= 0 and res.cells.size() >= 15:
+		var known := false
+		for st in stumps:
+			if absi(int(st[0]) - res.stump.x) <= 2 and absi(int(st[1]) - res.stump.y) <= 2:
+				known = true
+		if not known:
+			stumps.append([res.stump.x, res.stump.y, play_t + randf_range(REGROW_MIN, REGROW_MAX)])
+	var got := 0
+	var mats: Dictionary = res.mats
+	for m in mats:
+		var n: int = int(mats[m]) if Defs.tree_wood[m] == 1 else int(ceil(int(mats[m]) / 3.0))
+		n = mini(n, space - got)
+		if n <= 0:
+			continue
+		inv[m] = int(inv.get(m, 0)) + n
+		got += n
+	_mark_inv(pid)
+	if got < res.cells.size() and space - got <= 0:
+		_hint(pid, "Dein Inventar ist voll – ein Teil des Baums ist verloren.")
+	var cl: Array = res.cells
+	for k in mini(10, cl.size()):
+		var i: int = cl[randi() % cl.size()]
+		var m := 0
+		for mm in mats:
+			m = mm
+			if Defs.tree_wood[mm] == 0:
+				break
+		mobs._event(["brocken", i % world.W, i / world.W, m])
+
+
+## Stümpfe treiben neu aus, sobald sie fällig sind und darüber Platz ist
+func _tick_stumps() -> void:
+	var k := stumps.size() - 1
+	while k >= 0:
+		var st: Array = stumps[k]
+		var sx := int(st[0])
+		var sy := int(st[1])
+		if not world.is_tree(sx, sy - 1) and not world.is_tree(sx, sy):
+			stumps.remove_at(k)          # Stumpf ist weg (abgebaut, überbaut)
+		elif play_t >= float(st[2]):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = hash([seed_value, sx, sy, int(play_t)])
+			if world.regrow(sx, sy, map_version, rng):
+				stumps.remove_at(k)
+			else:
+				st[2] = play_t + 60.0       # kein Platz: später nochmal
+		k -= 1
 
 
 ## Hinweis an einen Spieler, höchstens alle drei Sekunden
@@ -1577,9 +1662,17 @@ func req_drop(mat: int, n: int, at: Vector2) -> void:
 	var reach: float = maxf(p.root_range(), 60.0)
 	if at.distance_to(from) > reach:
 		at = from + (at - from).normalized() * reach
+	# Zellen, in denen (oder über denen) ein Spieler steht, bleiben frei – sonst steckt man im Haufen
+	# und wird nach oben herausgeschoben, in der Höhle dann durch die Decke
+	var body := []
+	for q in players:
+		var pp: Vector2 = players[q].position
+		body.append(Rect2i(int(floor((pp.x - 4.0) / CELL)) - 2, int(floor((pp.y - 15.0) / CELL)) - 40,
+			int(ceil(8.0 / CELL)) + 5, 40 + int(ceil(15.0 / CELL)) + 1))
 	var start := Vector2i(int(at.x / CELL), int(at.y / CELL))
-	if not world.inside(start.x, start.y) or world.cells[start.y * world.W + start.x] != 0:
-		start = Vector2i(int(from.x / CELL), int(from.y / CELL) - 2)
+	if not world.inside(start.x, start.y) or world.cells[start.y * world.W + start.x] != 0 or _in_body(body, start):
+		var side := 1.0 if at.x >= p.position.x else -1.0
+		start = Vector2i(int((p.position.x + side * 12.0) / CELL), int(from.y / CELL))
 	# Haufen: freie Zellen ringsum der Reihe nach füllen (Breitensuche), loses Material fällt dann von selbst
 	var placed := 0
 	var seen := {start: true}
@@ -1588,7 +1681,7 @@ func req_drop(mat: int, n: int, at: Vector2) -> void:
 	while head < todo.size() and placed < n and head < n * 6:
 		var c: Vector2i = todo[head]
 		head += 1
-		if c.x <= 2 or c.x >= world.W - 3 or c.y <= 1 or c.y >= world.H - 2 or world.cells[c.y * world.W + c.x] != 0:
+		if c.x <= 2 or c.x >= world.W - 3 or c.y <= 1 or c.y >= world.H - 2 or world.cells[c.y * world.W + c.x] != 0 or _in_body(body, c):
 			continue
 		world.set_cell(c.x, c.y, mat)
 		placed += 1
@@ -1604,6 +1697,13 @@ func req_drop(mat: int, n: int, at: Vector2) -> void:
 	if inv[mat] <= 0:
 		inv.erase(mat)
 	_mark_inv(pid)
+
+
+func _in_body(body: Array, c: Vector2i) -> bool:
+	for r in body:
+		if r.has_point(c):
+			return true
+	return false
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -2568,6 +2668,7 @@ func save_game(quiet: bool = false) -> void:
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
+		"stumps": stumps, "play_t": play_t,
 		"saved": Time.get_datetime_string_from_system(),
 	}
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -2652,6 +2753,8 @@ func load_game(n: String) -> bool:
 		weapons_owned[k] = Array(wo[k]).filter(func(w): return Defs.weapons.has(w))
 	hp = data.get("hp", {}).duplicate()
 	beds = data.get("beds", {}).duplicate()
+	stumps = Array(data.get("stumps", [])).duplicate(true)
+	play_t = float(data.get("play_t", 0.0))
 	map_version = int(data.get("map", 1))
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2

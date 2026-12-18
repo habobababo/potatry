@@ -1,5 +1,5 @@
 {
-	"_info": "Materialien. Reihenfolge = ID. kind: leer | pulver | fluessig | fest. hardness 0 = nicht abbaubar. food = heilt so viele Lebenspunkte beim Essen (H). level = welche Spitzhacke nötig ist (0 = Holz, 1 = Eisen, 2 = Mana). pass = Spieler laufen durch, solange es gewachsen ist (Bäume, Wurzeln). rock = Plattenmuster wie Fels. icon = eigenes Bild (res:// oder Mod-Pfad), sonst wird eins erzeugt. tex = Feinmuster im Gelände (erde, sand, fels, erz, holz, laub, kristall, kohle, mauer, basalt, grundgestein, knolle, metall, fluessig, glatt), grund = Farbe des Gesteins um Erzbrocken, glow = Leuchten 0–1. Max. 127 Materialien.",
+	"_info": "Materialien. Reihenfolge = ID. kind: leer | pulver | fluessig | fest. hardness 0 = nicht abbaubar. food = heilt so viele Lebenspunkte beim Essen (H). level = welche Spitzhacke nötig ist (0 = Holz, 1 = Eisen, 2 = Mana). pass = Spieler laufen durch, solange es gewachsen ist (Bäume, Wurzeln); solche Pflanzen fallen beim Abbauen als Ganzes. wood = Stamm (bleibt als Stumpf stehen, aus dem die Pflanze nachwächst; Standard: tex holz). rock = Plattenmuster wie Fels. icon = eigenes Bild (res:// oder Mod-Pfad), sonst wird eins erzeugt. tex = Feinmuster im Gelände (erde, sand, fels, erz, holz, laub, kristall, kohle, mauer, basalt, grundgestein, knolle, metall, fluessig, glatt), grund = Farbe des Gesteins um Erzbrocken, glow = Leuchten 0–1. Max. 127 Materialien.",
 	"materials": [
 		{"key": "leer",          "name": "Leer",           "kind": "leer",     "color": "#00000000", "density": 0,  "hardness": 0},
 		{"key": "erde",          "name": "Erde",           "kind": "pulver",   "color": "#c08550",   "density": 40, "hardness": 1, "tex": "erde"},
@@ -30,7 +30,7 @@
 		{"key": "schnee",        "name": "Schnee",         "kind": "pulver",   "color": "#f2f7ff",   "density": 20, "hardness": 1, "tex": "sand"},
 		{"key": "eis",           "name": "Eis",            "kind": "pulver",   "color": "#a8dcff",   "density": 44, "hardness": 2, "tex": "kristall", "glow": 0.08},
 		{"key": "bambus",        "name": "Bambus",         "kind": "pulver",   "color": "#b4d45a",   "density": 8,  "hardness": 1, "pass": true, "tex": "holz"},
-		{"key": "kaktus",        "name": "Kaktus",         "kind": "pulver",   "color": "#58a858",   "density": 10, "hardness": 1, "pass": true, "tex": "laub"},
+		{"key": "kaktus",        "name": "Kaktus",         "kind": "pulver",   "color": "#58a858",   "density": 10, "hardness": 1, "pass": true, "wood": true, "tex": "laub"},
 		{"key": "sandstein",     "name": "Sandstein",      "kind": "pulver",   "color": "#e2b878",   "density": 48, "hardness": 2, "rock": true, "tex": "fels"},
 		{"key": "urwaldlaub",    "name": "Urwaldlaub",     "kind": "pulver",   "color": "#3f9a4a",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"},
 		{"key": "akazienlaub",   "name": "Akazienlaub",    "kind": "pulver",   "color": "#a6b648",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"}

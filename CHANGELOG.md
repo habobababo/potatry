@@ -1,5 +1,21 @@
 # Changelog
 
+## Unveröffentlicht
+
+* **Bäume neu:** Ein Schlag auf einen Baum fällt ihn ganz – Stamm, Äste, Krone und Lianen verschwinden auf einmal und
+  landen direkt im Inventar (Holz, Bambus und Kaktus voll, Laub zu einem Drittel). Kein loser Schutt mehr, der über
+  die Karte rieselt. Gräbt man Erde neben einem Baum, bleibt der Baum stehen.
+* **Bäume wachsen nach:** Unten bleibt ein kleiner Stumpf. Nach 6–10 Minuten treibt er neu aus – mit einem Baum, wie er
+  im jeweiligen Biom wächst, nur in freie Zellen (Gebäude bleiben unberührt). Wer den Stumpf abhackt, nimmt ihn mit;
+  dann wächst dort nichts mehr.
+* **Lose Baumreste verrotten:** Loses Holz, Laub, Bambus und Kaktus, das irgendwo herumliegt, verschwindet nach und
+  nach (im Schnitt nach ~4 Minuten). Das räumt auch alte Welten auf. Was auf einer Maschine oder bis zu 5 Zellen
+  darüber liegt (Band, Trichter …), bleibt.
+* **Kein Durch-die-Wand-Glitchen mehr beim Ablegen:** Abgelegtes Material landet nicht mehr in der Figur oder über
+  ihr, sondern daneben. Steckt die Figur trotzdem einmal fest (z. B. Sand fällt auf sie), wird sie zur nächsten
+  freien Stelle geschoben – zuerst nach oben, dann seitlich – statt blind bis zu 40 Zellen nach oben, was in Höhlen
+  durch die Decke ging.
+
 ## 0.8.0 – 18.12.2026
 
 * **Viel größere Karte mit sechs Biomen:** Neue Welten sind dreimal so breit (3072 × 640 Zellen). Von links nach
