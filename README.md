@@ -10,6 +10,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 
 | Taste | Aktion |
 |---|---|
+| Umschalt + A / D | einrollen und losrollen (neue Welten) |
 | A / D | laufen, am Seil schwingen |
 | Leertaste | springen · an Wurzeln hängend: loslassen mit Schwung · ab Stufe 3 in der Luft halten = schweben |
 | Linksklick | mit der Spitzhacke abbauen |
@@ -78,6 +79,13 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus.
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
+
+## Evolution
+
+Neue Welten beginnen als Knolle, die nur rollt. Wildknollen fressen lässt alle gemeinsam wachsen: Füßchen (laufen,
+springen) ab 400, Wurzelarme (graben, bauen) ab 1000 gefressenen Zellen. Werte in `data/progress.json` → `evolution`, Code in
+`scripts/evolution.gd`. Welten bis 0.8 laden mit Regelwerk 1 (`evo` fehlt im Spielstand) und bleiben unverändert.
+Zum Testen: `-- --host --stufe=0|1|2` (neue Welt beginnt auf dieser Stufe).
 
 ## Spitzhacken und Rohstoffe
 
@@ -225,6 +233,8 @@ Aufbau:
 | `scripts/machines.gd` | Maschinenlogik (Bänder, Linienbau) + Zeichnen |
 | `scripts/player.gd` | Figur, Bewegung, Wurzelarme |
 | `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |
+| `scripts/evolution.gd` | Stufen der Kartoffel, Regelwerk der Welt, Fressen, Erde wegdrücken |
+| `scripts/tipps.gd` | Hinweise über der Figur |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |
 | `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Mustern, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Höhlenwand |

@@ -1,5 +1,10 @@
 {
-	"_info": "Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
+	"_info": "evolution = Stufen der Kartoffel in neuen Welten: need = so viele Wildknollen (Zellen) muss die ganze Welt insgesamt gefressen haben. Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
+	"evolution": [
+		{"name": "Knolle",     "need": 0,   "kann": "Rollen",           "text": ""},
+		{"name": "Füßchen",    "need": 400, "kann": "Laufen, Springen", "text": "Dir wachsen Füßchen! Du kannst laufen und springen."},
+		{"name": "Wurzelarme", "need": 1000, "kann": "Graben, Bauen",    "text": "Dir wachsen Wurzelarme! Jetzt kannst du graben, bauen und dich an Wurzeln schwingen."}
+	],
 	"start_inventory": {"holz": 60, "erde": 20, "kohle": 10},
 	"start_unlocked": ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "tuer", "bett", "lager"],
 	"start_weapons": ["spaten"],

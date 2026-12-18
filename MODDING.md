@@ -66,6 +66,7 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
   dann zur Farbe der Einschlüsse, z. B. bei Erzen), `glow` (0–1, leuchtet im Dunkeln).
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
 * **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
+* **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
 * **pack** – eine Godot-`.pck`, die per `ProjectSettings.load_resource_pack` geladen wird
   (für eigene Grafiken/Klänge/Skripte).

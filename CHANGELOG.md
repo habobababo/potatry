@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.0 – 18.12.2026
+
+Gilt für **neue Welten**. Alte Welten behalten ihre Regeln und spielen sich wie bisher.
+
+* **Evolution:** Man beginnt als nackte Knolle und kann nur rollen. Wer Wildknollen frisst (einfach darüberrollen),
+  wächst: erst **Füßchen** (laufen, springen), dann **Wurzelarme** (graben, bauen, schwingen – wie bisher). Die Stufe
+  gehört der ganzen Welt: Alle fressen gemeinsam, und wer später dazukommt, hat sofort die Stufe der Gruppe.
+* **Rollen mit Schwung:** Hänge beschleunigen, Knollen hüpfen nach und prallen von Felsen ab. Wer gegen lockere Erde
+  rollt, gräbt einen Gang nach oben, mit S nach unten. Schnelles Rollen rammt Tomaten. Später rollt man mit
+  Umschalt + A/D als Sprint.
+* **Der Start ist offener:** Wildknollen liegen in Haufen um den Start und kommen nach, die Mutterpotato lässt alle an
+  sich vorbei, und Löcher in der Oberfläche rund um den Start sind mit Erde überdeckt. Wer ohne Arme in einer Höhle
+  festsitzt, ruft mit E die Mutterpotato.
+
+Gilt überall:
+
+* **Anzeige je Stufe:** Inventar, Leiste und Forschung erscheinen erst, wenn man Arme hat. Vorher zeigt die Anzeige nur
+  Leben, Zeit und wie viel bis zur nächsten Stufe fehlt.
+* **Hilfe im richtigen Moment:** Statt sieben Zeilen Tasten steht ein kurzer Hinweis über der Figur. Er verschwindet
+  für immer, wenn man ihn dreimal befolgt hat. F1 zeigt weiter alle Tasten.
+* **Meldungen** liegen nicht mehr über dem Namen der Figur.
+* **Laub zählt beim Fällen voll:** Ein gefällter Baum verschwindet weiter auf einmal, aber Laub, Urwaldlaub und
+  Akazienlaub landen jetzt vollständig im Inventar statt nur zu einem Drittel – als Rohstoff zum Weiterverarbeiten
+  (Stampfer → Erde, Bett, Forschung).
+
 ## 0.8.2 – 18.12.2026
 
 * **Absturz beim Erzeugen einer Welt behoben** (0.8.1 ließ sich so nicht spielen).

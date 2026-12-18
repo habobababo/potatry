@@ -201,6 +201,12 @@ func work(m: Dictionary) -> int:
 	return maxi(1, roundi(game.fx("mal_tempo_" + str(m.type), 1.0)))
 
 
+## Die Mutterpotato lässt in neuen Welten alle vor sich vorbei (eine Knolle ohne Füße käme sonst nicht über sie)
+func walk_through(id: int) -> bool:
+	var m = list.get(id)
+	return m != null and (m.beh == "tuer" or m.beh == "ziel" and game.evo.regeln >= 2)
+
+
 func is_door(id: int) -> bool:
 	var m = list.get(id)
 	return m != null and m.beh == "tuer"

@@ -4,6 +4,7 @@ extends CanvasLayer
 const Style := preload("res://scripts/style.gd")
 const InventoryScript := preload("res://scripts/inventory.gd")
 const TechScript := preload("res://scripts/techtree.gd")
+const TippsScript := preload("res://scripts/tipps.gd")
 
 var game: Node2D
 var config_id := 0
@@ -37,10 +38,12 @@ var _build_box: VBoxContainer
 var _build_label: Label
 var _build_sig := ""
 var _refresh := 0.0
-var _help_t := 45.0
+var _help_t := 0.0
+var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
+var _evo_bar: ProgressBar
 
 
-const HELP_KEYS := "A/D laufen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nT Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nT Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
 const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX benutzen: Truhe, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke\nSteuerkreuz: links drehen, rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste Forschung · Menü-Taste Pause"
 
 
@@ -58,6 +61,7 @@ func _ready() -> void:
 	_inv_label = _rich(Vector2(230, 10))
 	inv_panel.add_child(_inv_label)
 	root.add_child(inv_panel)
+	_arm_panels.append(inv_panel)
 
 	# Ziel oben rechts
 	var goal_panel := _panel(Vector2(0, 10))
@@ -67,7 +71,18 @@ func _ready() -> void:
 	goal_panel.offset_top = 10
 	goal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_goal_label = _rich(Vector2(260, 10))
-	goal_panel.add_child(_goal_label)
+	var goal_box := VBoxContainer.new()
+	goal_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_panel.add_child(goal_box)
+	goal_box.add_child(_goal_label)
+	_evo_bar = ProgressBar.new()
+	_evo_bar.show_percentage = false
+	_evo_bar.custom_minimum_size = Vector2(0, 12)
+	_evo_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_evo_bar.add_theme_stylebox_override("background", Style.box(Style.STONE, Style.STONE, 0, 6, 0))
+	_evo_bar.add_theme_stylebox_override("fill", Style.box(Style.MANA, Style.MANA, 0, 6, 0))
+	_evo_bar.visible = false
+	goal_box.add_child(_evo_bar)
 	root.add_child(goal_panel)
 
 	# Frei belegbare Leiste unten (Inhalt: inventory.gd)
@@ -89,6 +104,7 @@ func _ready() -> void:
 	bar.add_theme_constant_override("separation", 4)
 	hb_box.add_child(bar)
 	root.add_child(hb_panel)
+	_arm_panels.append(hb_panel)
 
 	# Abriss / Kopieren / Einfügen: kleines Menü über der Bauleiste
 	_build_panel = PanelContainer.new()
@@ -192,11 +208,18 @@ func _ready() -> void:
 	techtree.hud = self
 	root.add_child(techtree)
 
+	# Hinweis über der Figur
+	var tipps := TippsScript.new()
+	tipps.game = game
+	tipps.hud = self
+	tipps.add_theme_stylebox_override("panel", _style(0.8))
+	root.add_child(tipps)
+
 	# Meldungen
 	_toast = Label.new()
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_toast.position.y = 80
+	_toast.position.y = 108
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_theme_font_size_override("font_size", 20)
 	_toast.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -214,6 +237,7 @@ func _ready() -> void:
 	_help.add_theme_constant_override("outline_size", 4)
 	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_help.text = HELP_KEYS
+	_help.visible = false      # F1; neue Spieler führen die Hinweise über der Figur (tipps.gd)
 	root.add_child(_help)
 
 	# Spielerliste
@@ -457,7 +481,7 @@ func _process(dt: float) -> void:
 		_toast_t -= dt
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 		# über dem Forschungsfenster unten anzeigen, damit nichts verdeckt wird
-		_toast.position.y = 538.0 if techtree.visible else 80.0
+		_toast.position.y = 538.0 if techtree.visible else 108.0
 	if _help_t > 0.0:
 		_help_t -= dt
 		if _help_t <= 0.0:
@@ -469,6 +493,10 @@ func _process(dt: float) -> void:
 	_refresh = 0.2
 	if not game.initialized:
 		return
+	var arme: bool = game.evo.arme()
+	for p in _arm_panels:
+		p.visible = arme
+	_perk_label.visible = arme
 	_update_inv()
 	_update_goal()
 	inventory.refresh()
@@ -590,6 +618,15 @@ func _update_top() -> void:
 
 func _update_goal() -> void:
 	var t := ""
+	var evo: Node = game.evo
+	_evo_bar.visible = not evo.arme()
+	if not evo.arme():
+		var ab: int = evo.need(evo.stufe)
+		var ziel: int = evo.need(evo.stufe + 1)
+		_evo_bar.max_value = maxi(1, ziel - ab)
+		_evo_bar.value = evo.futter - ab
+		_goal_label.text = "[b]%s[/b]\nWildknollen gefressen: %d / %d\n[color=#bbb]Dann wachsen: %s (%s)[/color]" % [evo.stufe_name(evo.stufe), evo.futter, ziel, evo.stufe_name(evo.stufe + 1), Defs.evolution[evo.stufe + 1].get("kann", "")]
+		return
 	if game.tier < Defs.tiers.size():
 		var tr: Dictionary = Defs.tiers[game.tier]
 		t = "[b]Mutterpotato – Stufe %d: %s[/b]\n" % [game.tier + 1, tr.get("name", "")]
@@ -747,6 +784,8 @@ func close_windows() -> void:
 
 
 func toggle_craft() -> void:
+	if not _craft_panel.visible and game.braucht_arme():
+		return
 	var on := not _craft_panel.visible
 	close_windows()
 	_craft_panel.visible = on

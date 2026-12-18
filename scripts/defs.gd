@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.8.2"
+const VERSION := "0.9.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -35,6 +35,7 @@ var accepts := {}              # machine key -> {id: true}
 var start_inventory := {}
 var start_unlocked: Array = []
 var tiers: Array = []
+var evolution: Array = []      # Stufen der Kartoffel {name, need, kann, text}, siehe evolution.gd
 var weapons := {}              # key -> def
 var weapon_order: Array = []
 var mobs := {}                 # key -> def
@@ -91,6 +92,7 @@ func reload() -> void:
 			start_inventory[mat_id[k]] = int(prog["start_inventory"][k])
 	start_unlocked = Array(prog.get("start_unlocked", [])) + Array(prog.get("extra_unlocks", []))
 	tiers = prog.get("tiers", [])
+	evolution = prog.get("evolution", [])
 	start_range = float(prog.get("start_range", 45))
 	chests = prog.get("chests", [])
 	start_weapons = Array(prog.get("start_weapons", []))
@@ -179,7 +181,7 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 		start_figur = str(d.start_figur)
 	for r in d.get("recipes", []):
 		raw_recipes.append(r)
-	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "day", "start_range", "chests"]:
+	for k in ["start_inventory", "start_unlocked", "tiers", "start_weapons", "evolution", "day", "start_range", "chests"]:
 		if d.has(k):
 			prog[k] = d[k]
 	if d.has("extra_unlocks"):
@@ -392,6 +394,7 @@ func _setup_input() -> void:
 	_key("springen", [KEY_SPACE])
 	_key("hoch", [KEY_W, KEY_UP])
 	_key("runter", [KEY_S, KEY_DOWN])
+	_key("rollen", [KEY_SHIFT])
 	_key("drehen", [KEY_R])
 	_key("benutzen", [KEY_E])
 	_key("material", [KEY_Q])

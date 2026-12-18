@@ -12,6 +12,7 @@ const HudScript := preload("res://scripts/hud.gd")
 const WorldGen := preload("res://scripts/worldgen.gd")
 const BuilderScript := preload("res://scripts/builder.gd")
 const MobsScript := preload("res://scripts/mobs.gd")
+const EvoScript := preload("res://scripts/evolution.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -32,6 +33,7 @@ var world: Node2D
 var machines: Node2D
 var mobs: Node2D
 var builder: Node
+var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
 var hud: CanvasLayer
 var cam: Camera2D
@@ -120,6 +122,10 @@ func _ready() -> void:
 	builder.world = world
 	builder.machines = machines
 	add_child(builder)
+	evo = EvoScript.new()
+	evo.name = "Evolution"
+	evo.game = self
+	add_child(evo)
 	daylight = CanvasModulate.new()
 	add_child(daylight)
 	players_node = Node2D.new()
@@ -152,6 +158,8 @@ func _ready() -> void:
 		if a.begins_with("--zoom="):
 			zoom = float(a.substr(7))
 			cam.zoom = Vector2(zoom, zoom)
+		if a.begins_with("--stufe="):
+			_test_stufe = int(a.substr(8))
 		if a.begins_with("--figur="):
 			_test_figur = a.substr(8)
 		if a == "--figuren":
@@ -193,7 +201,7 @@ func _ready() -> void:
 			if _legacy:
 				hud.toast("Alte Karte: Höhlen und Truhen gibt es nur in einer neuen Welt. Du bekommst dafür die Eisenspitzhacke und Holz.", 10.0)
 		else:
-			hud.toast("Mana sickert in die Erde … du erwachst. Dir wachsen Wurzeln.\nRechtsklick: Wurzel an eine Wand schießen.\nIm Fels liegen bewachte Truhen mit Eisen.", 12.0)
+			hud.toast("Mana sickert in die Erde … du erwachst.", 5.0)
 	else:
 		hud.toast("Lade Welt vom Host …", 30.0)
 		rpc_id(1, "req_hello", str(Net.session.get("name", "Knolle")), Defs.mod_signature)
@@ -242,6 +250,13 @@ func _new_world(s: int) -> void:
 	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
+	evo.setze([2, 0, 0])
+	evo.bereite_welt(s)
+	if _smoke or _ft or _test_schau or "--test-actions" in OS.get_cmdline_user_args():
+		evo.stufe = EvoScript.ARME     # die Tests bauen sofort los
+	elif _test_stufe >= 0:
+		evo.stufe = _test_stufe
+		evo.futter = evo.need(_test_stufe)
 
 
 ## Inhalt und Wächter einer Truhe (data/progress.json → chests)
@@ -349,6 +364,7 @@ var _smoke := "--smoke" in OS.get_cmdline_user_args()
 var _smoke_us := 0
 var _quit_after := 0
 var _shot_path := ""
+var _test_stufe := -1             # --stufe=N: neue Welt beginnt auf dieser Evolutionsstufe
 var _test_figur := ""             # --figur=KEY: eigene Figur (für Bildschirmfotos)
 var _test_schau := false          # --schau: alle Maschinen und Gegner über dem Start aufbauen
 var _test_figuren := false        # --figuren: alle Figuren nebeneinander zeigen
@@ -366,6 +382,7 @@ func _physics_process(_dt: float) -> void:
 		var t1 := Time.get_ticks_usec()
 		machines.tick_all()
 		mobs.tick()
+		evo.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
 		play_t += 1.0 / 60.0
@@ -643,6 +660,14 @@ func _process(dt: float) -> void:
 			save_game(true)
 
 
+## Ohne Arme: sagen, warum etwas noch nicht geht
+func braucht_arme() -> bool:
+	if evo.arme():
+		return false
+	hud.toast("Dafür brauchst du Wurzelarme. Friss weiter Wildknollen!", 2.5)
+	return true
+
+
 func _unhandled_input(ev: InputEvent) -> void:
 	if not initialized:
 		return
@@ -675,6 +700,12 @@ func _unhandled_input(ev: InputEvent) -> void:
 				cam.zoom = Vector2(zoom, zoom)
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var k := ev as InputEventKey
+		if not evo.arme():
+			if ev.is_action("benutzen"):
+				_send("req_heim", [])
+			elif ev.is_action("speichern") and is_host:
+				save_game()
+			return
 		if k.ctrl_pressed or k.meta_pressed:
 			# nach Beschriftung, nicht nach Lage: Strg+Z stimmt so auch auf deutschen Tastaturen
 			match k.keycode:
@@ -786,6 +817,10 @@ func _poll_pad(dt: float) -> void:
 
 
 func _pad_button(b: int) -> void:
+	if not evo.arme() and not b in [JOY_BUTTON_START, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]:
+		if b == JOY_BUTTON_X:
+			_send("req_heim", [])
+		return
 	match b:
 		JOY_BUTTON_LEFT_SHOULDER:
 			hud.inventory.move_sel(-1)
@@ -865,6 +900,8 @@ var _edit_last := "*ausschneiden"
 
 
 func set_tool(t: String) -> void:
+	if t != "" and braucht_arme():
+		return
 	if t == "*einfuegen" and builder.clip.is_empty():
 		hud.toast("Noch nichts kopiert. Strg+C, dann einen Rahmen um die Anlage ziehen.")
 		return
@@ -1069,6 +1106,11 @@ func _handle_tools() -> void:
 	var mc := _mouse_cell()
 	local.aim = mp
 	local.flags &= ~(3 | 32)
+	if not evo.arme() or local.flags & 64:
+		machines.ghost = {}
+		machines.dig_mark = {}
+		machines.hover_id = 0
+		return
 	var hover: Dictionary = machines.at_cell(mc.x, mc.y)
 	machines.hover_id = hover.get("id", 0)
 	var in_range := local.position.distance_to(mp) <= DIG_RANGE * CELL
@@ -1358,7 +1400,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog],
+		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(),
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -1367,7 +1409,7 @@ func req_hello(pname: String, sig: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_dig(cx: int, cy: int) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1440,7 +1482,33 @@ func req_dig(cx: int, cy: int) -> void:
 			_hint(pid, "%s ist zu hart. Du brauchst: %s (Werkbank, C)" % [Defs.mat_name(hard), need])
 
 
-## Ganzen Baum fällen: Holz zählt voll, Laub nur zu einem Drittel. Der Stumpf bleibt und treibt nach einigen
+## Rollende Knolle drückt lockere Erde weg (evolution.gd)
+@rpc("any_peer", "call_remote", "reliable")
+func req_ram(foot: Vector2i, dir: int, tief: bool) -> void:
+	if is_host:
+		evo.ram(_sid(), foot, dir, tief)
+
+
+## Ohne Arme kommt man aus Höhlen nicht heraus: Die Mutterpotato holt einen zurück
+@rpc("any_peer", "call_remote", "reliable")
+func req_heim() -> void:
+	if not is_host or evo.arme():
+		return
+	var pid := _sid()
+	var p: Node2D = players.get(pid)
+	if p == null:
+		return
+	var pos := Vector2(spawn.x * CELL, spawn.y * CELL - 1)
+	mobs._event(["mana", p.position.x / CELL, p.position.y / CELL - 4.0])
+	p.position = pos
+	p.target = pos
+	if pid == 1:
+		rx_respawn(pos, "Die Mutterpotato holt dich zurück.")
+	else:
+		rpc_id(pid, "rx_respawn", pos, "Die Mutterpotato holt dich zurück.")
+
+
+## Ganzen Baum fällen: Holz und Laub zählen voll (Laub ist Rohstoff zum Weiterverarbeiten). Der Stumpf bleibt und treibt nach einigen
 ## Minuten neu aus; wer den Stumpf selbst abhackt, nimmt ihn mit, dann wächst dort nichts mehr.
 func _fell(pid: int, inv: Dictionary, x: int, y: int) -> void:
 	var space := inv_cap() - _inv_total(inv)
@@ -1466,7 +1534,7 @@ func _fell(pid: int, inv: Dictionary, x: int, y: int) -> void:
 	var got := 0
 	var mats: Dictionary = res.mats
 	for m in mats:
-		var n: int = int(mats[m]) if Defs.tree_wood[m] == 1 else int(ceil(int(mats[m]) / 3.0))
+		var n: int = int(mats[m])
 		n = mini(n, space - got)
 		if n <= 0:
 			continue
@@ -1515,7 +1583,7 @@ func _hint(pid: int, msg: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_craft_tool(key: String) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1537,7 +1605,7 @@ func req_craft_tool(key: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_open(id: int) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1578,7 +1646,7 @@ func guard_down(c: Dictionary) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_demolish(rect: Rect2i, filter: String) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1591,7 +1659,7 @@ func req_demolish(rect: Rect2i, filter: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_paste(items: Array, walls: PackedInt32Array) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1603,7 +1671,7 @@ func req_paste(items: Array, walls: PackedInt32Array) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_undo(redo: bool) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1624,7 +1692,7 @@ func machine_removed(id: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_spray(from: Vector2, to: Vector2, mat: int) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1648,7 +1716,7 @@ func req_spray(from: Vector2, to: Vector2, mat: int) -> void:
 ## Es landet als loser Haufen an der Stelle – höchstens so weit weg, wie die Wurzeln reichen.
 @rpc("any_peer", "call_remote", "reliable")
 func req_drop(mat: int, n: int, at: Vector2) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1708,7 +1776,7 @@ func _in_body(body: Array, c: Vector2i) -> bool:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictionary = {}) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1733,7 +1801,7 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictiona
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1774,7 +1842,7 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) 
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_attack(key: String, aim: Vector2) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -1810,7 +1878,7 @@ func req_attack(key: String, aim: Vector2) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_craft(key: String) -> void:
-	if not is_host:
+	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
@@ -2393,7 +2461,7 @@ func _net_sync() -> void:
 		if _inv_dirty.has(peer):
 			rpc_id(peer, "rx_inv", _inv_for(peer))
 		if _progress_dirty:
-			rpc_id(peer, "rx_progress", delivered, tier, [tech_done, tech_active, tech_prog])
+			rpc_id(peer, "rx_progress", delivered, tier, [tech_done, tech_active, tech_prog, evo.stand()])
 	_inv_dirty.clear()
 	_machine_dirty.clear()
 	_progress_dirty = false
@@ -2440,6 +2508,7 @@ func rx_init(data: Dictionary) -> void:
 	tech_done = data.tech[0]
 	tech_active = data.tech[1]
 	tech_prog = data.tech[2]
+	evo.setze(data.evo)
 	my_inv = data.inv
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
@@ -2543,7 +2612,7 @@ func rx_weapons(list: Array, pick: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func rx_respawn(pos: Vector2) -> void:
+func rx_respawn(pos: Vector2, text: String = "Du bist wieder aufgewacht.") -> void:
 	if local:
 		local.position = pos
 		local.vel = Vector2.ZERO
@@ -2551,7 +2620,7 @@ func rx_respawn(pos: Vector2) -> void:
 		local.sleeping_bed = 0
 		cam.position = pos
 		cam.reset_smoothing()
-	hud.toast("Du bist wieder aufgewacht.", 3.0)
+	hud.toast(text, 3.0)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -2600,6 +2669,7 @@ func rx_progress(d: Dictionary, t: int, tech: Array) -> void:
 	tech_done = tech[0]
 	tech_active = tech[1]
 	tech_prog = tech[2]
+	evo.setze(tech[3])
 	var before := band_level()
 	_recompute_unlocks()
 	if band_level() > before:
@@ -2668,7 +2738,7 @@ func save_game(quiet: bool = false) -> void:
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
-		"stumps": stumps, "play_t": play_t,
+		"stumps": stumps, "play_t": play_t, "evo": evo.stand(),
 		"saved": Time.get_datetime_string_from_system(),
 	}
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -2755,6 +2825,7 @@ func load_game(n: String) -> bool:
 	beds = data.get("beds", {}).duplicate()
 	stumps = Array(data.get("stumps", [])).duplicate(true)
 	play_t = float(data.get("play_t", 0.0))
+	evo.setze(data.get("evo", [1, EvoScript.ARME, 0]))     # Welten bis 0.8 behalten die alten Regeln
 	map_version = int(data.get("map", 1))
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2

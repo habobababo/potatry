@@ -15,6 +15,10 @@ const ACC_SWING := 430.0
 const BRAKE := 1000.0
 const ROOT_STIFF := 240.0      # Zugkraft je Pixel Dehnung
 const REEL := 115.0            # Einholen in Pixel/s
+const ROLL_R := 6.8            # Halbmesser beim Rollen (Pixel)
+const ROLL_MAX := 235.0
+const ROLL_ACC := 200.0
+const ROLL_HANG := 170.0       # Hangabtrieb bei 45 Grad
 const ROOT_SPEED := 900.0      # so schnell schießt eine Wurzel heraus
 
 # Farben der Manaknolle (POTATUM)
@@ -66,6 +70,11 @@ var _squash := 0.0
 var _walk := 0.0
 var _miss := {}          # Fehlschuss: {p, t}
 var _last_x := 0.0
+var rolling := false      # eingerollt (Knolle immer, später mit Umschalt)
+var druckt := 0.0         # so lange (s) drückt man rollend schon gegen ein Hindernis
+var _rot := 0.0
+var _ram_cd := 0.0
+var _gibt_nach := 0.0     # so lange gilt das Hindernis noch als weggedrückt (Antwort des Hosts abwarten)
 var _speed_x := 0.0
 
 
@@ -125,6 +134,7 @@ func _physics_process(dt: float) -> void:
 	_speed_x = lerpf(_speed_x, (position.x - _last_x) / maxf(dt, 0.001), 0.3)
 	_last_x = position.x
 	_walk += absf(_speed_x) * dt * 0.22
+	_rot = fposmod(_rot + _speed_x * dt / ROLL_R, TAU) if flags & 64 else 0.0
 	for r in roots:
 		r.t = minf(1.0, r.t + dt * ROOT_SPEED / maxf(20.0, r.p.distance_to(hand_pos())))
 	if not _miss.is_empty():
@@ -163,6 +173,20 @@ func _physics_process(dt: float) -> void:
 		var sy: float = Defs.pad.stick(false).y
 		up = up or sy < -0.5
 		down = down or sy > 0.5
+	var kugel: bool = game.evo.regeln >= 2 and game.evo.stufe < 1
+	if kugel:
+		rolling = true
+	else:
+		# unter niedriger Decke bleibt man nicht stecken: Körper und Kugel sind gleich groß
+		rolling = game.evo.regeln >= 2 and roots.is_empty() and not ui_block and Input.is_action_pressed("rollen") and (dir != 0.0 or rolling and absf(vel.x) > 40.0) and not flags & (1 | 2 | 32)
+	if rolling:
+		flags |= 64
+	else:
+		flags &= ~64
+	if not game.evo.springt():
+		jump_now = false
+	if Defs.pad.stick(false).y > 0.5 and not ui_block:
+		down = true
 	_step(dt, dir, up, down, jump_now, jump_held)
 	queue_redraw()
 
@@ -177,7 +201,11 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	elif dir > 0:
 		flags &= ~8
 	# waagrecht: Trägheit statt Sofortstopp, Schwung bleibt in der Luft erhalten
-	if on_ground:
+	_ram_cd -= dt
+	_gibt_nach -= dt
+	if rolling:
+		_roll(dt, dir, down, in_liquid)
+	elif on_ground:
 		if dir != 0.0:
 			vel.x = move_toward(vel.x, dir * top, ACC_GROUND * dt)
 		else:
@@ -219,6 +247,38 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 		vel.x *= 1.0 - 1.5 * dt
 	_move(dt)
 	_ride_band(dt)
+
+
+## Rollen: Schwung statt Schritt. Hänge beschleunigen, wer gegen lockere Erde rollt, gräbt einen Gang.
+func _roll(dt: float, dir: float, down: bool, in_liquid: bool) -> void:
+	if on_ground:
+		var hang := clampf((_ground_y(position.x + 7.0) - _ground_y(position.x - 7.0)) / 14.0, -1.0, 1.0)
+		vel.x += (dir * ROLL_ACC * (1.8 if dir * vel.x < 0.0 else 1.0) + hang * ROLL_HANG) * dt
+		vel.x = move_toward(vel.x, 0.0, (22.0 if dir != 0.0 else 55.0) * dt)
+	else:
+		vel.x += dir * 130.0 * dt
+	var top := ROLL_MAX * (0.5 if in_liquid else 1.0)
+	vel.x = clampf(vel.x, -top, top)
+	var d := signf(dir if dir != 0.0 else vel.x)
+	if d == 0.0 or not (_blocked(position + Vector2(d * 2.0, -4.0)) or down and dir != 0.0 and on_ground):
+		druckt = 0.0
+		return
+	druckt = druckt + dt if dir != 0.0 else 0.0
+	if _ram_cd <= 0.0 and (absf(vel.x) > 80.0 or druckt > 0.3):
+		_ram_cd = 0.11
+		if game.evo.ramme(self, int(d), down):
+			vel.x = d * maxf(absf(vel.x) * 0.8, 45.0)
+			_gibt_nach = 0.3
+
+
+## Boden unter x, von knapp über der Figur aus gesucht (Pixel)
+func _ground_y(x: float) -> float:
+	var cx := int(floor(x / CELL))
+	var y0 := int(floor(position.y / CELL)) - 5
+	for k in 10:
+		if world.is_solid_player(cx, y0 + k):
+			return (y0 + k) * CELL
+	return (y0 + 10) * CELL
 
 
 # ---------------------------------------------------------------- Wurzelarme
@@ -361,11 +421,17 @@ func _move(dt: float) -> void:
 				break
 		if not climbed:
 			# am Seil prallt man leicht ab, sonst bleibt man stehen
-			vel.x = -vel.x * 0.25 if not roots.is_empty() else 0.0
+			if rolling:
+				# lockere Erde gibt gleich nach, an allem anderen prallt man ab
+				if _gibt_nach <= 0.0:
+					vel.x = -vel.x * 0.35
+			else:
+				vel.x = -vel.x * 0.25 if not roots.is_empty() else 0.0
 			break
 	var dy := vel.y * dt
 	steps = int(ceil(absf(dy) / 1.5))
 	var was_ground := on_ground
+	var hops := 0.0
 	on_ground = false
 	for s in steps:
 		var np := position + Vector2(0, dy / steps)
@@ -374,7 +440,11 @@ func _move(dt: float) -> void:
 				on_ground = true
 				if not was_ground:
 					_squash = clampf(vel.y / 600.0, 0.0, 0.35)
-			vel.y = 0
+					if rolling and vel.y > 190.0:
+						hops = -vel.y * 0.32      # Knollen hüpfen nach
+			vel.y = hops
+			if hops < 0.0:
+				on_ground = false
 			break
 		position = np
 	if not on_ground and vel.y >= 0 and _blocked(position + Vector2(0, 1)):
@@ -420,6 +490,15 @@ func _draw() -> void:
 		_label_y = -HEIGHT + 2.0
 		_label.queue_redraw()
 		return
+	if flags & 64:
+		# eingerollt: nur der Körper, dreht sich mit dem Weg
+		_xf = Transform2D(_rot, Vector2(1.0 + _squash * 0.5, 1.0 - _squash * 0.6), 0.0, Vector2(0, -ROLL_R + _squash * 3.0))
+		draw_set_transform_matrix(_xf)
+		_draw_body(Vector2.ZERO, 1.0, false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_lebensbalken()
+		return
+	var arme: bool = game == null or game.evo.arme()
 	var moving := absf(_speed_x) > 8.0
 	var bob := absf(sin(_walk)) * 0.9 if moving and on_ground else sin(_t * 2.2) * 0.25
 	var c := Vector2(0, -HEIGHT * 0.5 - 0.7 - bob)
@@ -451,7 +530,7 @@ func _draw() -> void:
 	# Arm hinten
 	var shoulder_b := c + Vector2(-facing * 4.6, 0.8)
 	var shoulder_f := c + Vector2(facing * 4.2, 1.2)
-	if roots.is_empty() and _miss.is_empty():
+	if arme and roots.is_empty() and _miss.is_empty():
 		var sway := sin(_walk) * 2.2 if moving else sin(_t * 1.7) * 0.5
 		_arm(shoulder_b, c + Vector2(-facing * 7.4 + sway, 5.0))
 	for k in roots.size():
@@ -467,7 +546,9 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Arm vorn mit Werkzeug
-	if flags & 32 and weapon != "":
+	if not arme:
+		pass
+	elif flags & 32 and weapon != "":
 		_draw_weapon(shoulder_b, shoulder_f, to_aim)
 	elif flags & 2:
 		_arm(shoulder_f, shoulder_f + to_aim * 6.5)
@@ -481,7 +562,10 @@ func _draw() -> void:
 				swing = lerpf(-1.1, 0.75, pow(fmod(_t / cd, 1.0), 0.6))
 			_hold(Icons.tool(tool_key), shoulder_f, to_aim if flags & 1 else Vector2(facing, 0.25).normalized(), swing)
 
-	# Lebensbalken
+	_lebensbalken()
+
+
+func _lebensbalken() -> void:
 	if hp < max_hp - 0.5:
 		var f := clampf(hp / max_hp, 0.0, 1.0)
 		draw_rect(Rect2(-8, -HEIGHT - 12, 16, 2), Color(0, 0, 0, 0.6))
@@ -674,10 +758,12 @@ func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
 	if facing < 0.0:
 		draw_set_transform_matrix(_xf * Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2(2.0 * c.x, 0)))
 	var rect := Rect2(c.x - 11.0, c.y - 13.0, 22.0, 22.0)
-	draw_texture_rect(tex, rect, false, Color(1.0, 1.0 - 0.45 * hurt, 1.0 - 0.5 * hurt))
+	# als Knolle noch ohne Spross: oberes Stück des Bildes weglassen
+	var ab := 0.293 if game != null and not game.evo.springt() else 0.0
+	_teil(tex, rect, ab, Color(1.0, 1.0 - 0.45 * hurt, 1.0 - 0.5 * hurt))
 	var glanz := Icons.art("figur_%s_glanz" % bild)
 	if glanz:
-		draw_texture_rect(glanz, rect, false, Color(mana_color.lerp(MANA_LIGHT, beat * 0.5), 0.45 + 0.35 * beat))
+		_teil(glanz, rect, ab, Color(mana_color.lerp(MANA_LIGHT, beat * 0.5), 0.45 + 0.35 * beat))
 	draw_set_transform_matrix(_xf)
 	if schild:
 		var sp := 0.5 + 0.5 * sin(_t * 3.0)
@@ -686,6 +772,11 @@ func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
 			var a := TAU * k / 6.0 + _t * 0.4
 			var q := c + Vector2.from_angle(a) * 10.5
 			draw_colored_polygon(PackedVector2Array([q + Vector2.from_angle(a) * 1.6, q + Vector2.from_angle(a + 1.57) * 0.9, q - Vector2.from_angle(a) * 1.2, q - Vector2.from_angle(a + 1.57) * 0.9]), Color("#7fe6ee", 0.8))
+
+
+func _teil(tex: Texture2D, rect: Rect2, ab: float, col: Color) -> void:
+	var s := tex.get_size()
+	draw_texture_rect_region(tex, Rect2(rect.position.x, rect.position.y + rect.size.y * ab, rect.size.x, rect.size.y * (1.0 - ab)), Rect2(0, s.y * ab, s.x, s.y * (1.0 - ab)), col)
 
 
 func _draw_body_old(c: Vector2, facing: float, eyes_closed: bool) -> void:

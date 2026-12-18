@@ -200,7 +200,7 @@ func _psolid(x: int, y: int) -> bool:
 	var i := y * W + x
 	if cells[i] >= FIXED and Defs.passable[cells[i] & 127] == 1:
 		return false
-	return not (cells[i] == _MACH and owner_map[i] != 0 and machines.is_door(owner_map[i]))
+	return not (cells[i] == _MACH and owner_map[i] != 0 and machines.walk_through(owner_map[i]))
 
 
 const _N8 := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]

@@ -113,6 +113,8 @@ func _section(parent: Control, text: String, columns: int) -> GridContainer:
 
 
 func toggle() -> void:
+	if not visible and game.braucht_arme():
+		return
 	var on := not visible
 	hud.close_windows()
 	visible = on
