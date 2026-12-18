@@ -8,7 +8,7 @@ const HALF_W := 4.0
 const HEIGHT := 15.0
 const SPEED := 105.0
 const GRAVITY := 900.0
-const JUMP := 190.0            # gut eine Körperhöhe (rund 20 Pixel)
+const JUMP := 300.0            # gut drei Körperhöhen (rund 50 Pixel)
 const ACC_GROUND := 900.0
 const ACC_AIR := 330.0
 const ACC_SWING := 430.0
@@ -344,13 +344,14 @@ func _move(dt: float) -> void:
 			position = np
 			continue
 		var climbed := false
-		if on_ground:
-			for up in [2.0, 4.0, 6.0]:
-				var cp := np - Vector2(0, up)
-				if not _blocked(cp):
-					position = cp
-					climbed = true
-					break
+		# kleine Stufen hinauf, in der Luft auch über Kanten; mit dem Kopf an einer Kante: leicht nach unten
+		var nudges: Array = [-2.0, -4.0, -6.0] if on_ground else [-2.0, -4.0, 2.0, 4.0]
+		for up in nudges:
+			var cp := np + Vector2(0, up)
+			if not _blocked(cp):
+				position = cp
+				climbed = true
+				break
 		if not climbed:
 			# am Seil prallt man leicht ab, sonst bleibt man stehen
 			vel.x = -vel.x * 0.25 if not roots.is_empty() else 0.0

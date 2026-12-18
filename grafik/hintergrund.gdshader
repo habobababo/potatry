@@ -2,7 +2,8 @@ shader_type canvas_item;
 // Hintergrund im Stil „weich und hell“: heller Himmel mit Bauschwolken, drei Ketten sanfter Hügel
 // (Parallaxe), unter der Oberfläche eine ruhige, weiche Höhlenwand mit Manaadern.
 
-uniform sampler2D hinten : filter_nearest;   // 1024 x 512: R = Felsplatte (0-7), G = Ader (0-255), B = Oberfläche (Zelle, /2)
+uniform sampler2D hinten : filter_nearest;   // W x H der Welt: R = Felsplatte (0-7), G = Ader (0-255), B = Oberfläche (Zelle, /2)
+uniform sampler2D biom : filter_linear;      // W x 1: RGB = Farbe der Hügel im Biom, A = Anteil (0 = Standardgrün)
 uniform sampler2D muster : filter_nearest;
 uniform vec2 kamera = vec2(1024.0, 240.0);   // Bildmitte in Spielpixeln
 uniform vec3 umgebung = vec3(1.0);
@@ -23,17 +24,20 @@ float huegel(float x, float seed, float base, float amp) {
 // weiche Höhlenwand: Ader-Kanal bilinear aus der Weltkarte
 float ader(vec2 cp) {
 	vec2 q = cp - 0.5; vec2 i = floor(q); vec2 f = fract(q); f = f * f * (3.0 - 2.0 * f);
-	float a = texelFetch(hinten, ivec2(clamp(i, vec2(0), vec2(1023, 511))), 0).g;
-	float b = texelFetch(hinten, ivec2(clamp(i + vec2(1, 0), vec2(0), vec2(1023, 511))), 0).g;
-	float c = texelFetch(hinten, ivec2(clamp(i + vec2(0, 1), vec2(0), vec2(1023, 511))), 0).g;
-	float d = texelFetch(hinten, ivec2(clamp(i + vec2(1, 1), vec2(0), vec2(1023, 511))), 0).g;
+	vec2 mx = vec2(textureSize(hinten, 0) - ivec2(1));
+	float a = texelFetch(hinten, ivec2(clamp(i, vec2(0), mx)), 0).g;
+	float b = texelFetch(hinten, ivec2(clamp(i + vec2(1, 0), vec2(0), mx)), 0).g;
+	float c = texelFetch(hinten, ivec2(clamp(i + vec2(0, 1), vec2(0), mx)), 0).g;
+	float d = texelFetch(hinten, ivec2(clamp(i + vec2(1, 1), vec2(0), mx)), 0).g;
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void fragment() {
-	vec2 wp = UV * vec2(2048.0, 1024.0);           // Spielpixel
+	vec2 groesse = vec2(textureSize(hinten, 0));
+	vec2 wp = UV * groesse * CELL;                   // Spielpixel
 	vec2 cp = wp / CELL;
-	vec4 h = texelFetch(hinten, ivec2(clamp(cp, vec2(0), vec2(1023, 511))), 0);
+	vec4 h = texelFetch(hinten, ivec2(clamp(cp, vec2(0), groesse - 1.0)), 0);
+	vec4 bt = texture(biom, vec2(cp.x / groesse.x, 0.5));
 	float surf = h.b * 255.0 * 2.0;                  // Oberfläche in Zellen
 	vec2 px = wp;
 	vec3 col;
@@ -70,6 +74,7 @@ void fragment() {
 			float e = y - top_y;
 			if (e > -1.0) {
 				vec3 g = l == 0 ? vec3(0.62, 0.72, 0.92) : (l == 1 ? vec3(0.5, 0.74, 0.72) : vec3(0.45, 0.74, 0.45));
+				g = mix(g, bt.rgb * (1.0 + fl * 0.08), bt.a * (0.55 + fl * 0.2));
 				g *= 1.0 + 0.1 * smoothstep(8.0, 0.0, e);                // helle Kuppe
 				g *= 1.0 - 0.12 * smoothstep(10.0, 80.0, e);
 				// runde Baumbüschel auf der vordersten Kette
@@ -84,7 +89,7 @@ void fragment() {
 					float by = huegel(cx, 1.7 + fl * 5.3, 160.0 + fl * 30.0, 34.0 + fl * 8.0);
 					float r = 5.0 + hash(vec2(tx, 6.0)) * 4.0;
 					float dd = length(vec2(x - cx, (y - (by - r * 0.7)) * 1.1));
-					if (dd < r) col = mix(vec3(0.36, 0.66, 0.38), vec3(0.55, 0.84, 0.5), clamp((r - dd) / r + (cx - x) / r * 0.3, 0.0, 1.0) * 0.8);
+					if (dd < r) col = mix(mix(vec3(0.36, 0.66, 0.38), bt.rgb * 0.85, bt.a * 0.7), mix(vec3(0.55, 0.84, 0.5), bt.rgb * 1.1, bt.a * 0.7), clamp((r - dd) / r + (cx - x) / r * 0.3, 0.0, 1.0) * 0.8);
 				}
 			}
 		}

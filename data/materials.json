@@ -26,6 +26,13 @@
 		{"key": "gold",          "name": "Gold",           "kind": "pulver",   "color": "#ffd84a",   "density": 80, "hardness": 1, "tex": "metall"},
 		{"key": "manakristall",  "name": "Manakristall",   "kind": "pulver",   "color": "#4fe6f0",   "density": 52, "hardness": 3, "level": 1, "tex": "kristall", "glow": 0.8},
 		{"key": "basalt",        "name": "Basalt",         "kind": "pulver",   "color": "#5c5480",   "density": 66, "hardness": 3, "level": 2, "rock": true, "tex": "basalt"},
-		{"key": "maschine",      "name": "Maschine",       "kind": "fest",     "color": "#3b415000",   "density": 99, "hardness": 0}
+		{"key": "maschine",      "name": "Maschine",       "kind": "fest",     "color": "#3b415000",   "density": 99, "hardness": 0},
+		{"key": "schnee",        "name": "Schnee",         "kind": "pulver",   "color": "#f2f7ff",   "density": 20, "hardness": 1, "tex": "sand"},
+		{"key": "eis",           "name": "Eis",            "kind": "pulver",   "color": "#a8dcff",   "density": 44, "hardness": 2, "tex": "kristall", "glow": 0.08},
+		{"key": "bambus",        "name": "Bambus",         "kind": "pulver",   "color": "#b4d45a",   "density": 8,  "hardness": 1, "pass": true, "tex": "holz"},
+		{"key": "kaktus",        "name": "Kaktus",         "kind": "pulver",   "color": "#58a858",   "density": 10, "hardness": 1, "pass": true, "tex": "laub"},
+		{"key": "sandstein",     "name": "Sandstein",      "kind": "pulver",   "color": "#e2b878",   "density": 48, "hardness": 2, "rock": true, "tex": "fels"},
+		{"key": "urwaldlaub",    "name": "Urwaldlaub",     "kind": "pulver",   "color": "#3f9a4a",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"},
+		{"key": "akazienlaub",   "name": "Akazienlaub",    "kind": "pulver",   "color": "#a6b648",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"}
 	]
 }

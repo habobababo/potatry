@@ -23,7 +23,7 @@
 		"hacke":      {"branch": "abbau", "tier": 2, "name": "Weiter Schlag",  "icon": "t:eisen", "cost": {"eisen": 100, "kohle": 100}, "effect": {"plus_hacke": 1}, "desc": "Jeder Schlag mit der Spitzhacke räumt ein größeres Loch."},
 		"bohrer3":    {"branch": "abbau", "tier": 3, "name": "Manakrone",      "icon": "t:mana", "need": ["bohrer2"], "cost": {"manakristall": 60, "eisen": 200}, "effect": {"mal_tempo_bohrer": 2, "bohrer_level": 2}, "desc": "Bohrer brechen auch Basalt und graben noch einmal doppelt so schnell."},
 
-		"rucksack":   {"branch": "kartoffel", "tier": 0, "name": "Große Taschen",  "icon": "s:truhe_0", "cost": {"holz": 60, "knolle": 80}, "effect": {"plus_inventar": 2000}, "desc": "Jeder Spieler trägt 6000 statt 4000 Teile."},
+		"rucksack":   {"branch": "kartoffel", "tier": 0, "name": "Große Taschen",  "icon": "s:truhe_0", "cost": {"holz": 60, "knolle": 80}, "effect": {"plus_inventar": 2000}, "desc": "Jeder Spieler trägt 12000 statt 10000 Teile."},
 		"schale":     {"branch": "kartoffel", "tier": 1, "name": "Dicke Schale",   "icon": "m:knolle", "cost": {"knolle": 200, "laub": 80}, "effect": {"plus_leben": 50}, "desc": "Jeder Spieler hat 150 statt 100 Leben."},
 		"wurzel4":    {"branch": "kartoffel", "tier": 2, "name": "Vierte Wurzel",  "icon": "u:wurzel", "cost": {"staerke": 60, "holz": 200}, "effect": {"wurzeln": 4}, "desc": "Du kannst dich an vier Punkten zugleich festhalten."},
 		"manaherz":   {"branch": "kartoffel", "tier": 3, "name": "Manaherz",       "icon": "m:manakristall", "need": ["schale"], "cost": {"manakristall": 50, "staerke": 150}, "effect": {"mal_heilung": 4, "plus_inventar": 4000}, "desc": "Leben wächst viermal so schnell nach, und du trägst 4000 Teile mehr."},

@@ -20,7 +20,7 @@ const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
 const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
 const DIG_R := 10               # größter Radius einer Spitzhacke
 const OPEN_RANGE := 26.0
-const BASE_INV := 4000
+const BASE_INV := 10000
 const AUTOSAVE_SEC := 120.0
 const BASE_HP := 100.0
 const HOUSE_LIMIT := 7000       # größter Innenraum (Zellen), der noch als Haus zählt
@@ -123,8 +123,8 @@ func _ready() -> void:
 	cam = Camera2D.new()
 	cam.zoom = Vector2(zoom, zoom)
 	cam.limit_left = 0
-	cam.limit_right = world.W * CELL
-	cam.limit_bottom = world.H * CELL
+	cam.limit_top = 0
+	_apply_world_size(world.W, world.H)
 	cam.position_smoothing_enabled = true
 	cam.position_smoothing_speed = 8.0
 	add_child(cam)
@@ -161,7 +161,6 @@ func _ready() -> void:
 			# --shot=FRAME:PFAD  speichert einen Screenshot (für Tests)
 			_shot_frame = int(a.substr(7).get_slice(":", 0))
 			_shot_path = a.substr(7).substr(a.substr(7).find(":") + 1)
-	world.init_empty()
 	if is_host:
 		var ok := false
 		if str(Net.session.get("save", "")) != "":
@@ -196,6 +195,13 @@ func _ready() -> void:
 		rpc_id(1, "req_figur", my_figur())
 
 
+## Weltgröße setzen (neue Welt, alter Spielstand, Beitritt) und die Kamera anpassen
+func _apply_world_size(w: int, h: int) -> void:
+	world.set_size(w, h)
+	cam.limit_right = world.W * CELL
+	cam.limit_bottom = world.H * CELL
+
+
 func _new_world(s: int) -> void:
 	if s == 0:
 		s = randi() % 999999 + 1
@@ -203,7 +209,18 @@ func _new_world(s: int) -> void:
 	save_name = str(Net.session.get("save_name", ""))
 	if save_name == "":
 		save_name = "welt_%d" % s
+	_apply_world_size(world.NEW_W, world.NEW_H)
+	var t0 := Time.get_ticks_msec()
 	var info: Dictionary = WorldGen.generate(world, s)
+	if _smoke:
+		print("SMOKE worldgen ms: ", Time.get_ticks_msec() - t0)
+		if OS.has_environment("POTATRY_MAPPNG"):
+			var img := Image.create(world.W, world.H, false, Image.FORMAT_RGB8)
+			for y in world.H:
+				for x in world.W:
+					var c: int = world.cells[y * world.W + x]
+					img.set_pixel(x, y, Color("#9cc4f0") if c == 0 else Defs.colors[c & 127].darkened(0.0 if c < 128 else 0.12))
+			img.save_png(OS.get_environment("POTATRY_MAPPNG"))
 	spawn = info.spawn
 	world.mark_all_dirty()
 	var z: Vector2i = info.ziel
@@ -244,12 +261,18 @@ func _fill_chest(m: Dictionary, t: int, rng: RandomNumberGenerator) -> void:
 ## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
 func _build_background() -> void:
 	RenderingServer.set_default_clear_color(Color("#78a8f4"))
-	surf.resize(WorldGen.W)
-	for x in WorldGen.W:
+	surf.resize(world.W)
+	var gras := PackedByteArray()
+	gras.resize(world.W)
+	var biom := Image.create(world.W, 1, false, Image.FORMAT_RGBA8)
+	for x in world.W:
 		surf[x] = WorldGen.surface_at(x, map_version)
-	world.set_surface(surf)
-	var bw := WorldGen.W
-	var bh := WorldGen.H
+		var b: Dictionary = WorldGen.biome_look(x, map_version)
+		gras[x] = int(b.gras)
+		biom.set_pixel(x, 0, b.huegel)
+	world.set_surface(surf, gras)
+	var bw: int = world.W
+	var bh: int = world.H
 	var rock: PackedByteArray = WorldGen.rock_texture(bw / 2, bh / 2)
 	var vein: PackedByteArray = WorldGen.noise_bytes(55, 0.016, bw / 2, bh / 2, func(n):
 		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
@@ -274,6 +297,7 @@ func _build_background() -> void:
 	mat.shader = preload("res://grafik/hintergrund.gdshader")
 	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
 	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
 	_bg.material = mat
 	add_child(_bg)
 	move_child(_bg, 0)
@@ -381,6 +405,12 @@ func _smoke_step(us: int) -> void:
 		for v in world.active:
 			na += v
 		print("SMOKE f=%d tick_us=%d active_chunks=%d fly=%d" % [_frame, us, na, world.fm.size()])
+		if _frame == 600 and OS.has_environment("POTATRY_CHUNKS"):
+			var lst := []
+			for ci in world.active.size():
+				if world.active[ci]:
+					lst.append(Vector2i(ci % world.CW, ci / world.CW) * world.CS)
+			print("SMOKE active at: ", lst)
 	var sx := spawn.x
 	var gy := spawn.y
 	if _frame == 2:
@@ -412,6 +442,20 @@ func _smoke_step(us: int) -> void:
 	if _frame == 250:
 		var w2: Dictionary = machines.list.values()[-1]
 		print("SMOKE werfer2 type=%s n=%d fly=%d" % [w2.type, w2.n, world.fm.size()])
+	if _frame == 590:
+		# Ablegen: 200 Stein neben die Figur, Krümel: einzelne Zelle hält den Spieler nicht auf
+		var before := int(my_inv.get(Defs.mid("stein"), 0))
+		req_drop(Defs.mid("stein"), 200, local.hand_pos() + Vector2(30, -20))
+		print("SMOKE drop stein: ", before, " -> ", int(my_inv.get(Defs.mid("stein"), 0)))
+		var tx := int(local.position.x / CELL) - 30
+		var ty := int(local.position.y / CELL) - 30
+		world.set_cell(tx, ty, Defs.mid("erde") | 128)
+		var one: bool = world.is_solid_player(tx, ty)
+		world.set_cell(tx + 1, ty, Defs.mid("erde") | 128)
+		var two: bool = world.is_solid_player(tx, ty)
+		world.set_cell(tx + 2, ty, Defs.mid("erde") | 128)
+		var three: bool = world.is_solid_player(tx, ty)
+		print("SMOKE speck blocks 1/2/3 cells: ", one, " ", two, " ", three)
 	if _frame == 600:
 		print("SMOKE werfer buf=", machines.list.values()[3].n, " fly=", world.fm.size())
 		print("SMOKE avg sim us/tick: ", _smoke_us / (_frame - 30))
@@ -1304,7 +1348,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"inv": inventories[pname], "you": pname,
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
-		"pick": picks[pname], "map": map_version,
+		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
 		"tech": [tech_done, tech_active, tech_prog],
 	}
 	rpc_id(pid, "rx_init", data)
@@ -1510,6 +1554,53 @@ func req_spray(from: Vector2, to: Vector2, mat: int) -> void:
 		var v := dir.rotated(randf_range(-0.08, 0.08)) * randf_range(3.2, 3.9)
 		world.spawn_flying(o.x + dir.x * 4.0, o.y + dir.y * 4.0, v.x, v.y, mat)
 	inv[mat] = int(inv[mat]) - n
+	if inv[mat] <= 0:
+		inv.erase(mat)
+	_mark_inv(pid)
+
+
+## Material aus dem Inventar ablegen (Drag & Drop aus dem Inventarfenster in die Welt).
+## Es landet als loser Haufen an der Stelle – höchstens so weit weg, wie die Wurzeln reichen.
+@rpc("any_peer", "call_remote", "reliable")
+func req_drop(mat: int, n: int, at: Vector2) -> void:
+	if not is_host:
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	if inv == null or not players.has(pid):
+		return
+	n = mini(n, int(inv.get(mat, 0)))
+	if n <= 0 or mat <= 0 or mat == Defs.MACH:
+		return
+	var p: Node2D = players[pid]
+	var from: Vector2 = p.hand_pos()
+	var reach: float = maxf(p.root_range(), 60.0)
+	if at.distance_to(from) > reach:
+		at = from + (at - from).normalized() * reach
+	var start := Vector2i(int(at.x / CELL), int(at.y / CELL))
+	if not world.inside(start.x, start.y) or world.cells[start.y * world.W + start.x] != 0:
+		start = Vector2i(int(from.x / CELL), int(from.y / CELL) - 2)
+	# Haufen: freie Zellen ringsum der Reihe nach füllen (Breitensuche), loses Material fällt dann von selbst
+	var placed := 0
+	var seen := {start: true}
+	var todo: Array[Vector2i] = [start]
+	var head := 0
+	while head < todo.size() and placed < n and head < n * 6:
+		var c: Vector2i = todo[head]
+		head += 1
+		if c.x <= 2 or c.x >= world.W - 3 or c.y <= 1 or c.y >= world.H - 2 or world.cells[c.y * world.W + c.x] != 0:
+			continue
+		world.set_cell(c.x, c.y, mat)
+		placed += 1
+		for d in [Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1)]:
+			var q: Vector2i = c + d
+			if not seen.has(q):
+				seen[q] = true
+				todo.append(q)
+	if placed <= 0:
+		_toast_to(pid, "Hier ist kein Platz zum Ablegen.")
+		return
+	inv[mat] = int(inv[mat]) - placed
 	if inv[mat] <= 0:
 		inv.erase(mat)
 	_mark_inv(pid)
@@ -2237,6 +2328,7 @@ func rx_init(data: Dictionary) -> void:
 	seed_value = data.seed
 	spawn = data.spawn
 	save_name = data.name
+	_apply_world_size(int(data.get("w", 1024)), int(data.get("h", 512)))
 	world.cells = PackedByteArray(data.cells).decompress(int(data.size), FileAccess.COMPRESSION_ZSTD)
 	world.owner_map.fill(0)
 	machines.list.clear()
@@ -2471,7 +2563,7 @@ func save_game(quiet: bool = false) -> void:
 	var data := {
 		"tech_done": tech_done.keys(), "tech_active": tech_active, "tech_prog": research,
 		"format": 2, "map": map_version, "picks": picks, "version": Defs.VERSION, "seed": seed_value, "spawn": spawn,
-		"mats": keys, "size": world.cells.size(),
+		"mats": keys, "size": world.cells.size(), "w": world.W, "h": world.H,
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD),
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
@@ -2500,8 +2592,11 @@ func load_game(n: String) -> bool:
 	seed_value = int(data.seed)
 	spawn = data.spawn
 	var cells: PackedByteArray = PackedByteArray(data.cells).decompress(int(data.size), FileAccess.COMPRESSION_ZSTD)
-	if cells.size() != world.W * world.H:
+	var sw := int(data.get("w", 1024))
+	var sh := int(data.get("h", 512))
+	if cells.size() != sw * sh:
 		return false
+	_apply_world_size(sw, sh)
 	# Material-IDs umschlüsseln (falls Mods dazugekommen/weggefallen sind)
 	var lut := PackedByteArray()
 	lut.resize(128)

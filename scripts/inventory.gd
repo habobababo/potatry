@@ -34,9 +34,20 @@ var _action_grid: GridContainer
 var _info: Label
 
 
+var _catcher: Control            # fängt Einträge ab, die aus dem Fenster in die Welt gezogen werden
+
+
 func _ready() -> void:
 	slots.resize(SLOTS)
 	slots.fill("")
+	_catcher = Control.new()
+	_catcher.name = "Ablegen"
+	_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_catcher.set_drag_forwarding(Callable(),
+		func(_p, data): return data is Dictionary and data.has("potatry_item"),
+		func(_p, data): _drop_out(data))
+	_add_catcher.call_deferred()
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_theme_stylebox_override("panel", Style.panel(0.95))
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -407,6 +418,37 @@ func _slot_clicked(i: int) -> void:
 		use_slot(i)
 
 
+func _add_catcher() -> void:
+	get_parent().add_child(_catcher)
+	get_parent().move_child(_catcher, 0)      # unter allen anderen Fenstern und der Leiste
+
+
+## Nur während des Ziehens fängt die Fläche die Maus, sonst bleibt die Welt bedienbar
+func _notification(what: int) -> void:
+	if not _catcher:
+		return
+	if what == NOTIFICATION_DRAG_BEGIN:
+		_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	elif what == NOTIFICATION_DRAG_END:
+		_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+## Aus dem Fenster in die Welt gezogen: Material ablegen (Umschalt = nur 100). Aus der Leiste gezogen: Platz leeren.
+func _drop_out(data: Dictionary) -> void:
+	var e: String = data.potatry_item
+	if int(data.get("from", -1)) >= 0:
+		clear_slot(int(data.from))
+		return
+	if not e.begins_with("mat:"):
+		return
+	var id := Defs.mid(e.substr(4))
+	var have := int(game.my_inv.get(id, 0))
+	if have <= 0:
+		return
+	var n := mini(have, 100) if Input.is_key_pressed(KEY_SHIFT) else mini(have, 2000)
+	game._send("req_drop", [id, n, game.get_global_mouse_position()])
+
+
 func _drag(e: String, from: int, b: Button) -> Dictionary:
 	var t := TextureRect.new()
 	t.texture = _icon(e)
@@ -476,7 +518,7 @@ func _update_marks() -> void:
 	if shown != "":
 		_info.text = _text(shown)
 	else:
-		_info.text = "LB/RB wählt den Platz, A legt den markierten Eintrag dorthin und ersetzt, was da liegt." if Defs.pad.active else "Leiste belegen: etwas nach unten auf einen Platz ziehen, oder anklicken und 1–9 drücken.\nPlätze lassen sich untereinander tauschen, Rechtsklick leert einen Platz."
+		_info.text = "LB/RB wählt den Platz, A legt den markierten Eintrag dorthin und ersetzt, was da liegt." if Defs.pad.active else "Leiste belegen: etwas nach unten auf einen Platz ziehen, oder anklicken und 1–9 drücken.\nMaterial in die Welt ziehen = ablegen (bis 2000, mit Umschalt 100). Rechtsklick leert einen Platz."
 
 
 func _count_label(b: Button) -> Label:

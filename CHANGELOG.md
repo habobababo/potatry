@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0 – 18.12.2026
+
+* **Viel größere Karte mit sechs Biomen:** Neue Welten sind dreimal so breit (3072 × 640 Zellen). Von links nach
+  rechts: Eisberg mit Eismeer, Eisbergen und Tannen, Bambuswald mit Bergsee, Dschungel mit Urwaldriesen, Lianen und
+  Teichen, die Wiese mit dem Start, Savanne mit Akazien und Tafelbergen, Wüste mit Dünen, Sandstein, Kakteen und Oase.
+  Jedes Biom hat eigenes Gras, eigene Hügelfarben im Hintergrund und ein Erz, das dort häufiger liegt. Darunter Hallen
+  in drei Schichten mit Wasser- und Lavabecken, Truhen und Basaltkammern. Alte Welten behalten ihre Karte.
+* **Neue Materialien:** Schnee, Eis, Bambus, Kaktus, Sandstein, Urwaldlaub, Akazienlaub. Ofen: Schnee und Eis →
+  Wasser, Bambus → Kohle. Stampfer: Sandstein → Sand, Laub → Erde, Kakteen → Wasser.
+* **Sprung viel höher:** gut drei Körperhöhen statt einer.
+* **Kein Hängenbleiben an Krümeln:** Einzelne übrig gebliebene Pixel (1–2 Zellen) halten die Figur nicht mehr auf.
+  An kleinen Kanten rutscht sie auch in der Luft ein Stück hoch oder runter, statt stehen zu bleiben.
+* **Größeres Inventar:** 10000 statt 4000 Teile (mit „Große Taschen“ 12000).
+* **Ablegen per Drag & Drop:** Material aus dem Inventarfenster in die Welt ziehen legt es dort als Haufen ab
+  (bis 2000 auf einmal, mit Umschalt 100). Einen Platz aus der Leiste nach draußen ziehen leert ihn.
+
 ## 0.7.0 – 18.12.2026
 
 * **Neuer Stil „weich und hell“:** Statt kantig und rustikal ist das Spiel jetzt rund, freundlich und hell.

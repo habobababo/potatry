@@ -10,6 +10,13 @@
 		{"machine": "stampfer", "in": {"knolle": 2, "wasser": 1}, "out": {"staerke": 1},     "time": 30},
 		{"machine": "stampfer", "in": {"stein": 1},             "out": {"sand": 1},          "time": 15},
 		{"machine": "stampfer", "in": {"laub": 3},              "out": {"erde": 1},          "time": 15},
-		{"machine": "stampfer", "in": {"tomate": 2},            "out": {"ketchup": 1},       "time": 20}
+		{"machine": "stampfer", "in": {"tomate": 2},            "out": {"ketchup": 1},       "time": 20},
+		{"machine": "ofen",     "in": {"schnee": 2},            "out": {"wasser": 1},        "time": 10},
+		{"machine": "ofen",     "in": {"eis": 1},               "out": {"wasser": 1},        "time": 15},
+		{"machine": "ofen",     "in": {"bambus": 3},            "out": {"kohle": 2},         "time": 30},
+		{"machine": "stampfer", "in": {"sandstein": 1},         "out": {"sand": 1},          "time": 10},
+		{"machine": "stampfer", "in": {"urwaldlaub": 3},        "out": {"erde": 1},          "time": 15},
+		{"machine": "stampfer", "in": {"akazienlaub": 3},       "out": {"erde": 1},          "time": 15},
+		{"machine": "stampfer", "in": {"kaktus": 2},            "out": {"wasser": 1},        "time": 15}
 	]
 }

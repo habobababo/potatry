@@ -127,9 +127,13 @@ auch für Mod-Materialien. Als PNG exportieren: `godot --headless --path . -- --
 
 ## Die Karte
 
-Die Karte ist **fest** – ein massiver Fels mit 20 Hallen, Gängen, fünf Eingängen, Seen und Lava sieht in jeder Welt
-gleich aus, auch die 23 Truhen stehen immer an derselben Stelle (18 in den Höhlen, 5 in geschlossenen Basaltkammern).
-Der **Seed** bestimmt, **wo** die Vorkommen liegen und was in den Truhen ist. Knollen liegen garantiert in Startnähe.
+Die Karte ist **fest** und 3072 × 640 Zellen groß. Von links nach rechts liegen sechs Biome nebeneinander:
+**Eisberg** (Eismeer mit Eisbergen, Gletscher, Tannen), **Bambuswald** (mit Bergsee), **Dschungel** (Urwaldriesen,
+Lianen, Teiche), **Wiese** mit dem Start in der Mitte, **Savanne** (Akazien, Tafelberge) und **Wüste** (Dünen,
+Sandstein, Kakteen, Oase). Darunter liegt überall massiver Fels mit Hallen in drei Schichten, Gängen, Eingängen
+in jedem Biom, Wasser- und Lavabecken, Truhen und geschlossenen Basaltkammern. Das alles sieht in jeder Welt gleich aus.
+Der **Seed** bestimmt, **wo** die Vorkommen liegen und was in den Truhen ist. Knollen liegen garantiert in Startnähe,
+und jedes Biom hat ein Erz, das dort häufiger vorkommt. Welten aus 0.7 und älter behalten ihre alte, kleinere Karte.
 
 ## Mehrspieler
 
@@ -216,8 +220,8 @@ Aufbau:
 |---|---|
 | `scripts/updater.gd` | Auto-Update über GitHub Releases (erstes Autoload) |
 | `scripts/defs.gd` | lädt `data/*.json` + Mods, Tastenbelegung |
-| `scripts/world.gd` | Zellraster 1024×512, Fallsand-Simulation (aktive Chunks), Rendering, fliegende Teilchen |
-| `scripts/worldgen.gd` | feste Karte + Vorkommen nach Seed |
+| `scripts/world.gd` | Zellraster (neue Welten 3072×640, alte 1024×512), Fallsand-Simulation (aktive Chunks), Rendering, fliegende Teilchen |
+| `scripts/worldgen.gd` | feste Karte mit Biomen + Vorkommen nach Seed |
 | `scripts/machines.gd` | Maschinenlogik (Bänder, Linienbau) + Zeichnen |
 | `scripts/player.gd` | Figur, Bewegung, Wurzelarme |
 | `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |

@@ -1,76 +1,133 @@
 extends RefCounted
-## Kartenaufbau: ein einziger massiver Fels mit großem Höhlensystem.
-## Die Karte ist FEST (Oberfläche, Hallen, Gänge, Seen, Truhen-Plätze sind in jeder Welt gleich).
-## Nur Vorkommen und Truheninhalt hängen am Seed – Anzahl und Größe sind fest.
+## Kartenaufbau. Seit 0.8 (Kartenversion 3) ist die Welt dreimal so breit und hat sechs Biome,
+## von links nach rechts: Eisberg (mit Eismeer), Bambuswald, Dschungel, Wiese (Start), Savanne, Wüste.
+## Darunter liegt überall massiver Fels mit einem großen Höhlensystem.
+## Die Karte ist FEST (Oberfläche, Biome, Hallen, Gänge, Truhen-Plätze sind in jeder Welt gleich).
+## Nur Vorkommen und Truheninhalt hängen am Seed.
+## Welten bis 0.7 (Kartenversion 1 und 2, 1024 x 512) laden weiter aus dem Spielstand.
 
-const W := 1024
-const H := 512
+const MAP_VERSION := 3
 const F := 128
-const BASE := 120            # Bodenhöhe am Start
-const SPAWN_X := 512
-const MAP_VERSION := 2       # 1 = Karte bis Version 0.3
+const BASE := 150            # Bodenhöhe am Start
+const SPAWN_X := 1536
+const SEA_END := 170         # Eismeer ganz links
+const SEA_LEVEL := 172
 
-## Hallen: x, y, Halbbreite, Halbhöhe, Inhalt ("", "wasser", "lava"), Truhen-Stufe (-1 = keine), Truhe dx
-const HALLS := [
-	[612, 176, 44, 20, "", 0, 24],        # 0 Vorhalle (Eingang am Start)
-	[478, 192, 44, 18, "", 0, -22],       # 1
-	[724, 206, 52, 24, "", 0, 26],        # 2
-	[352, 214, 58, 26, "", 0, -30],       # 3
-	[560, 262, 88, 34, "", 1, 40],        # 4 große Halle
-	[836, 236, 50, 24, "", 1, 28],        # 5
-	[226, 248, 46, 22, "wasser", 0, 0],   # 6
-	[930, 304, 42, 24, "", 1, 14],        # 7
-	[712, 320, 60, 28, "", 1, -30],       # 8
-	[420, 318, 66, 28, "wasser", 1, 34],  # 9
-	[276, 344, 54, 25, "", 1, 20],        # 10
-	[130, 318, 46, 26, "", 1, -14],       # 11
-	[566, 384, 74, 28, "", 2, 0],         # 12
-	[806, 396, 58, 28, "lava", 2, 0],     # 13
-	[372, 426, 60, 24, "", 2, -24],       # 14
-	[176, 428, 60, 28, "lava", 2, 0],     # 15
-	[936, 432, 46, 28, "", 2, 12],        # 16
-	[668, 456, 60, 20, "lava", -1, 0],    # 17
-	[488, 462, 46, 18, "wasser", -1, 0],  # 18
-	[84, 206, 40, 20, "", 0, 0],          # 19
+## Größe der Welt, die gerade erzeugt wird (aus world.W / world.H)
+static var W := 3072
+static var H := 640
+
+## Biome: Schlüssel, linker Rand (x), Grasart (Blau-Kanal im Relief, siehe gelaende.gdshader), Hügelfarbe hinten
+const BIOMES := [
+	["eis", 0, 130, Color(0.86, 0.93, 1.0, 0.9)],
+	["bambus", 500, 205, Color(0.62, 0.84, 0.42, 0.75)],
+	["dschungel", 960, 230, Color(0.2, 0.52, 0.28, 0.85)],
+	["wiese", 1340, 255, Color(0.45, 0.74, 0.45, 0.0)],
+	["savanne", 1740, 180, Color(0.86, 0.72, 0.4, 0.85)],
+	["wueste", 2300, 155, Color(0.97, 0.85, 0.6, 0.9)],
 ]
-## Gänge zwischen den Hallen [a, b, Radius]
-const TUNNELS := [
-	[0, 1, 8], [0, 2, 9], [1, 3, 8], [1, 4, 8], [0, 4, 9], [2, 5, 8], [2, 8, 8], [3, 6, 8], [3, 9, 8],
-	[4, 8, 9], [4, 9, 9], [5, 7, 8], [7, 8, 7], [6, 10, 8], [6, 11, 8], [9, 10, 8], [8, 12, 8], [9, 12, 8],
-	[10, 14, 8], [11, 15, 8], [8, 13, 8], [7, 16, 8], [12, 17, 8], [12, 18, 7], [13, 17, 8], [13, 16, 8],
-	[14, 18, 7], [14, 15, 8], [6, 19, 7], [10, 15, 7],
-]
-## Eingänge von der Oberfläche: x, Halle, Radius
-const MOUTHS := [[616, 0, 10], [318, 3, 9], [800, 2, 9], [96, 19, 8], [958, 5, 8]]
-## Kammern aus Basalt ohne Zugang (Manaspitzhacke nötig): x, y
-const VAULTS := [[52, 408], [640, 330], [872, 474], [300, 470], [980, 226]]
+const BLEND := 40            # halbe Breite der Übergänge zwischen Biomen
+
+
+static func biome_at(x: int) -> int:
+	for i in range(BIOMES.size() - 1, -1, -1):
+		if x >= int(BIOMES[i][1]):
+			return i
+	return 0
+
+
+static func biome_key(x: int, version: int = MAP_VERSION) -> String:
+	return "wiese" if version < 3 else str(BIOMES[biome_at(x)][0])
+
+
+## Aussehen einer Spalte: Grasart und Hügelfarbe im Hintergrund (weich übergeblendet)
+static func biome_look(x: int, version: int = MAP_VERSION) -> Dictionary:
+	if version < 3:
+		return {"gras": 255, "huegel": Color(0, 0, 0, 0)}
+	var col: Color = BIOMES[0][3]
+	for i in range(1, BIOMES.size()):
+		col = col.lerp(BIOMES[i][3], _edge(x, int(BIOMES[i][1])))
+	return {"gras": int(BIOMES[biome_at(x)][2]), "huegel": col}
+
+
+static func _edge(x: float, e: int) -> float:
+	var t := clampf((x - (e - BLEND)) / (2.0 * BLEND), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
 
 
 static func surface_at(x: int, version: int = MAP_VERSION) -> int:
 	if version == 1:
 		return _surface_v1(x)
+	if version == 2:
+		return _surface_v2(x)
+	var s := _biome_height(0, x)
+	for i in range(1, BIOMES.size()):
+		var t := _edge(x, int(BIOMES[i][1]))
+		if t > 0.0:
+			s = lerpf(s, _biome_height(i, x), t)
+	var d := absf(x - (SPAWN_X - 10))
+	if d < 170.0:
+		var t := clampf((d - 112.0) / 58.0, 0.0, 1.0)
+		t = t * t * (3.0 - 2.0 * t)
+		s = lerpf(BASE, s, t)
+	return int(clampf(s, 30.0, 236.0))
+
+
+static func _plateau(x: float, c: float, half: float) -> float:
+	var t := clampf((half + 10.0 - absf(x - c)) / 10.0, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+static func _biome_height(b: int, x: float) -> float:
+	match b:
+		0:  # Eisberg: Gletscher mit zackigen Gipfeln, links das Eismeer
+			var s := 150.0 + 4.0 * sin(x * 0.07)
+			s -= 92.0 * exp(-pow((x - 320.0) / 72.0, 2.0)) + 44.0 * exp(-pow((x - 438.0) / 34.0, 2.0))
+			s += 6.0 * absf(sin(x * 0.19)) + 3.0 * sin(x * 0.53)
+			var sea := 214.0 + 9.0 * sin(x * 0.045)
+			var t := clampf((x - (SEA_END - 50)) / 70.0, 0.0, 1.0)
+			return lerpf(sea, s, t * t * (3.0 - 2.0 * t))
+		1:  # Bambuswald: sanfte Hügel
+			return 146.0 + 12.0 * sin(x * 0.021 + 1.0) + 6.0 * sin(x * 0.057)
+		2:  # Dschungel: tiefer und feucht
+			return 160.0 + 7.0 * sin(x * 0.027) + 4.0 * sin(x * 0.083)
+		3:  # Wiese
+			var s := 142.0 + 10.0 * sin(x * 0.011 + 0.7) + 6.0 * sin(x * 0.031 + 2.1)
+			return s - 26.0 * exp(-pow((x - 1700.0) / 34.0, 2.0))
+		4:  # Savanne: weit und flach, zwei Tafelberge
+			var s := 152.0 + 4.0 * sin(x * 0.013) + 3.0 * sin(x * 0.041)
+			return s - 30.0 * _plateau(x, 1930.0, 26.0) - 22.0 * _plateau(x, 2170.0, 18.0)
+		_:  # Wüste: Dünen, eine Oase, ein Sandsteinfelsen
+			var s := 150.0 + 13.0 * sin(x * 0.017 + 0.5) + 6.0 * sin(x * 0.043) + 3.0 * sin(x * 0.11)
+			s += 12.0 * exp(-pow((x - 2560.0) / 34.0, 2.0))
+			return s - 44.0 * _plateau(x, 2800.0, 34.0)
+
+
+## Karte bis 0.3
+static func _surface_v1(x: int) -> int:
+	var s := 118.0 + 14.0 * sin(x * 0.009 + 0.7) + 7.0 * sin(x * 0.027 + 2.1) + 3.0 * sin(x * 0.083)
+	var d := absf(x - (512 - 30))
+	if d < 120.0:
+		var t := clampf((d - 80.0) / 40.0, 0.0, 1.0)
+		t = t * t * (3.0 - 2.0 * t)
+		s = lerpf(120.0, s, t)
+	return int(s)
+
+
+## Karte 0.4 bis 0.7
+static func _surface_v2(x: int) -> int:
 	var s := 112.0 + 10.0 * sin(x * 0.011 + 0.7) + 6.0 * sin(x * 0.031 + 2.1)
 	# zwei Felsmassive links und rechts vom Start
 	s -= 58.0 * exp(-pow((x - 262.0) / 62.0, 2.0)) + 66.0 * exp(-pow((x - 846.0) / 78.0, 2.0)) + 24.0 * exp(-pow((x - 716.0) / 34.0, 2.0))
 	# Basaltstufen: Säulen unterschiedlicher Höhe
 	var col := floorf(x / 7.0)
 	s += 5.0 * sin(col * 2.7) + 3.0 * sin(col * 5.9 + 1.0)
-	var d := absf(x - (SPAWN_X - 10))
+	var d := absf(x - (512 - 10))
 	if d < 170.0:
 		var t := clampf((d - 112.0) / 58.0, 0.0, 1.0)
 		t = t * t * (3.0 - 2.0 * t)
-		s = lerpf(BASE, s, t)
+		s = lerpf(120.0, s, t)
 	return int(clampf(s, 26.0, 150.0))
-
-
-static func _surface_v1(x: int) -> int:
-	var s := 118.0 + 14.0 * sin(x * 0.009 + 0.7) + 7.0 * sin(x * 0.027 + 2.1) + 3.0 * sin(x * 0.083)
-	var d := absf(x - (SPAWN_X - 30))
-	if d < 120.0:
-		var t := clampf((d - 80.0) / 40.0, 0.0, 1.0)
-		t = t * t * (3.0 - 2.0 * t)
-		s = lerpf(BASE, s, t)
-	return int(s)
 
 
 ## Rauschbild als Bytes (ein Wert je Zelle). Wird von der Engine berechnet, darum schnell.
@@ -111,6 +168,8 @@ static func rock_texture(w: int, h: int) -> PackedByteArray:
 
 
 static func generate(world: Node2D, seed_value: int) -> Dictionary:
+	W = world.W
+	H = world.H
 	var cells: PackedByteArray = world.cells
 	var E := Defs.mid("erde")
 	var SA := Defs.mid("sand")
@@ -126,6 +185,9 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	var GO := Defs.mid("golderz")
 	var MA := Defs.mid("manakristall")
 	var HO := Defs.mid("holz")
+	var SN := Defs.mid("schnee")
+	var IC := Defs.mid("eis")
+	var SS := Defs.mid("sandstein")
 	var fix := RandomNumberGenerator.new()      # feste Karte: immer gleich
 	fix.seed = 4242
 	var rough := noise_bytes(7, 0.045, W, H)
@@ -134,78 +196,183 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		n.fractal_octaves = 2)
 	var surf := PackedInt32Array()
 	surf.resize(W)
+	var bio := PackedByteArray()
+	bio.resize(W)
 	for x in W:
 		surf[x] = surface_at(x)
+		# Grenze der Biome im Boden leicht verzahnt
+		bio[x] = biome_at(x + int(14.0 * sin(x * 0.13)))
 
-	# --- massiver Fels, dünn mit Erde bedeckt, nach unten immer mehr Basalt, dazu schmale Spalten
+	# --- massiver Fels, oben je Biom bedeckt, nach unten immer mehr Basalt, dazu schmale Spalten
 	for x in W:
 		var s := surf[x]
+		var b := bio[x]
 		var slope := absi(surf[mini(W - 1, x + 5)] - surf[maxi(0, x - 5)])
-		var cover := clampi(11 + int(4.0 * sin(x * 0.05)) - slope, 0, 14)
+		var c1 := E
+		var n1 := clampi(11 + int(4.0 * sin(x * 0.05)) - slope, 0, 14)
+		var c2 := ST
+		var n2 := 0
+		match b:
+			0:
+				c1 = SA if x < SEA_END else SN
+				n1 = 4 if x < SEA_END else clampi(9 + int(3.0 * sin(x * 0.08)) - slope / 3, 3, 12)
+				c2 = IC
+				n2 = 0 if x < SEA_END else 10 + int(4.0 * sin(x * 0.04))
+			1:
+				n1 = clampi(13 + int(3.0 * sin(x * 0.06)) - slope, 2, 16)
+			2:
+				n1 = clampi(17 + int(4.0 * sin(x * 0.05)) - slope, 4, 20)
+			4:
+				n1 = clampi(8 + int(3.0 * sin(x * 0.07)) - slope * 2, 0, 11)
+			5:
+				c1 = SA
+				n1 = clampi(18 + int(5.0 * sin(x * 0.03)) - slope, 3, 24)
+				c2 = SS
+				n2 = 24 + int(6.0 * sin(x * 0.021))
 		if absi(x - (SPAWN_X - 10)) < 135:
-			cover = maxi(cover, 24 + int(3.0 * sin(x * 0.09)))
-		var cm := SA if x > 880 else E
+			n1 = maxi(n1, 24 + int(3.0 * sin(x * 0.09)))
 		for y in range(s, H):
 			var i := y * W + x
-			if y < s + cover:
-				cells[i] = cm | F
+			if y < s + n1:
+				cells[i] = c1 | F
+			elif y < s + n1 + n2:
+				cells[i] = c2 | F
 			elif y > s + 40 and ridge[i] > 236:
 				cells[i] = 0
-			elif rough[i] + (y - 330) / 2 > 205:
+			elif rough[i] + (y - 450) / 2 > 205:
 				cells[i] = BA | F
 			else:
 				cells[i] = ST | F
 
-	# --- Höhlensystem
-	for h in HALLS:
+	# --- Höhlensystem: feste Hallen in drei Schichten, Gänge dazwischen, Eingänge je Biom
+	var halls: Array = [[SPAWN_X + 100, BASE + 56, 44, 20, "", 0, 24, 0]]   # Vorhalle am Start
+	var layers := [[218, 268], [318, 392], [440, 540]]
+	for L in 3:
+		var x := 70 + fix.randi_range(0, 70)
+		while x < W - 70:
+			var rx := fix.randi_range(40, 66) + L * 6
+			var ry := fix.randi_range(18, 26) + L * 2
+			var y := fix.randi_range(int(layers[L][0]), int(layers[L][1]))
+			y = maxi(y, surf[x] + ry + 34)
+			if not (L == 0 and absi(x - int(halls[0][0])) < 120) and y + ry < H - 30:
+				var liq := ""
+				var r := fix.randf()
+				if L == 0 and r < 0.12:
+					liq = "wasser"
+				elif L == 1:
+					liq = "wasser" if r < 0.2 else ("lava" if r < 0.28 else "")
+				elif L == 2:
+					liq = "lava" if r < 0.3 else ("wasser" if r < 0.45 else "")
+				var tier := L if fix.randf() > 0.15 and liq == "" else -1
+				var cdx := 0 if liq != "" else fix.randi_range(-rx / 2, rx / 2)
+				halls.append([x, y, rx, ry, liq, tier, cdx, L])
+			x += fix.randi_range(130, 205)
+	for h in halls:
 		_hall(cells, rough, h[0], h[1], h[2], h[3])
-	for t in TUNNELS:
-		var a: Array = HALLS[t[0]]
-		var b: Array = HALLS[t[1]]
-		_worm(cells, Vector2(a[0], a[1]), Vector2(b[0], b[1]), float(t[2]), fix)
-	for m in MOUTHS:
-		var h: Array = HALLS[m[1]]
-		_worm(cells, Vector2(m[0], surf[m[0]] - 8), Vector2(h[0], h[1]), float(m[2]), fix)
+	# Gänge: Nachbarn in derselben Schicht, dazu je Halle eine Verbindung nach unten
+	for i in halls.size():
+		var a: Array = halls[i]
+		var right := -1
+		var down := -1
+		for j in halls.size():
+			if j == i:
+				continue
+			var b: Array = halls[j]
+			if b[7] == a[7] and b[0] > a[0] and (right < 0 or b[0] < halls[right][0]):
+				right = j
+			if b[7] == a[7] + 1 and (down < 0 or absi(b[0] - a[0]) < absi(halls[down][0] - a[0])):
+				down = j
+		for j in [right, down]:
+			if j >= 0 and absi(halls[j][0] - a[0]) < 260:
+				_worm(cells, Vector2(a[0], a[1]), Vector2(halls[j][0], halls[j][1]), float(fix.randi_range(7, 9)), fix)
+	var mouths := [SPAWN_X + 80, 262, 420, 640, 860, 1080, 1250, 1880, 2060, 2420, 2650, 2960]
+	for mx in mouths:
+		var best := 0
+		for j in halls.size():
+			if halls[j][7] == 0 and absi(halls[j][0] - mx) < absi(halls[best][0] - mx):
+				best = j
+		if mx == mouths[0]:
+			best = 0
+		_worm(cells, Vector2(mx, surf[mx] - 8), Vector2(halls[best][0], halls[best][1]), float(fix.randi_range(8, 10)), fix)
 
-	# --- Bergsee links oben
-	var wl := maxi(surf[152], surf[206]) + 2
-	for x in range(152, 207):
-		var basin := int(20.0 * sin(PI * float(x - 152) / 54.0))
-		for y in range(0, wl):
-			cells[y * W + x] = 0
-		for y in range(wl, wl + basin):
-			cells[y * W + x] = WA
-		for y in range(wl + basin, wl + basin + 4):
-			cells[y * W + x] = ST | F
-		surf[x] = wl
+	# --- Eismeer links: Wasser bis zum Meeresspiegel, Eisberge und Schollen
+	for x in range(0, SEA_END + 60):
+		for y in range(SEA_LEVEL, surf[x]):
+			if cells[y * W + x] == 0:
+				cells[y * W + x] = WA
+	for b in [[34, 16, 12], [92, 20, 15], [146, 12, 9]]:
+		var bx: int = b[0]
+		var rx: int = b[1]
+		var ry: int = b[2]
+		var top := SEA_LEVEL - ry / 2 - 4
+		for dy in range(-ry, ry + 1):
+			for dx in range(-rx, rx + 1):
+				var q := Vector2(float(dx) / rx, float(dy) / ry).length()
+				var x := bx + dx
+				var y := SEA_LEVEL + 2 + dy
+				if x < 2 or q > 0.9 + 0.12 * sin(dx * 0.9 + dy * 0.4):
+					continue
+				if y < top and dy < 0 and absi(dx) > rx * (0.4 + 0.5 * float(y - (SEA_LEVEL + 2 - ry)) / ry):
+					continue
+				cells[y * W + x] = (SN if y < top - ry / 3 + 2 else IC) | F
+	for x in range(2, SEA_END - 10):
+		if cells[SEA_LEVEL * W + x] == WA and sin(x * 0.21) + 0.6 * sin(x * 0.57) > 0.6:
+			cells[SEA_LEVEL * W + x] = IC | F
+
+	# --- Seen: Bergsee im Bambuswald, Teiche im Dschungel, Oase in der Wüste
+	for lk in [[690, 34, 16], [1060, 16, 8], [1190, 22, 10], [1290, 12, 6], [2560, 22, 9]]:
+		var cx: int = lk[0]
+		var hw: int = lk[1]
+		var depth: int = lk[2]
+		var wl := maxi(surf[cx - hw], surf[cx + hw]) + 2
+		for x in range(cx - hw, cx + hw + 1):
+			var basin := int(depth * sin(PI * float(x - cx + hw) / (2.0 * hw)))
+			for y in range(0, wl):
+				cells[y * W + x] = 0
+			for y in range(wl, wl + basin):
+				cells[y * W + x] = WA
+			var bed := SA if cx == 2560 else E
+			for y in range(wl + basin, wl + basin + 4):
+				cells[y * W + x] = bed | F
+			surf[x] = wl
 
 	# --- Vorkommen (Seed)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var replace := {E: true, ST: true, SA: true, BA: true}
+	var replace := {E: true, ST: true, SA: true, BA: true, SS: true, SN: true, IC: true}
 	var side := 1 if rng.randi() % 2 == 0 else -1
 	# garantiert in Startnähe: Knollen in der Erde
 	_blob(cells, SPAWN_X + side * rng.randi_range(25, 70), BASE + rng.randi_range(9, 15), 8, KN, replace, rng)
 	_blob(cells, SPAWN_X - side * rng.randi_range(30, 60), BASE + rng.randi_range(9, 15), 6, KN, replace, rng)
+	# Anzahl, Tiefe von/bis unter der Oberfläche, Größe von/bis; die letzte Spalte bevorzugt ein Biom
 	var spec := [
-		[E, 34, 25, 370, 7, 14],
-		[SA, 12, 20, 300, 6, 12],
-		[KN, 20, 10, 320, 5, 9],
-		[KO, 24, 40, 330, 6, 12],
-		[EI, 26, 50, 370, 5, 10],
-		[KU, 20, 70, 370, 5, 10],
-		[GO, 14, 190, 380, 4, 7],
-		[MA, 14, 220, 380, 4, 7],
-		[WA, 5, 60, 260, 4, 8],
+		[E, 100, 25, 460, 7, 14, -1],
+		[SA, 36, 20, 380, 6, 12, -1],
+		[KN, 50, 10, 380, 5, 9, 2],
+		[KO, 72, 40, 420, 6, 12, 1],
+		[EI, 78, 50, 460, 5, 10, 0],
+		[KU, 60, 70, 460, 5, 10, 4],
+		[GO, 42, 230, 470, 4, 7, 5],
+		[MA, 42, 270, 470, 4, 7, 0],
+		[WA, 15, 60, 330, 4, 8, -1],
 	]
 	for sp in spec:
 		for n in int(sp[1]):
 			var x := rng.randi_range(20, W - 20)
+			# ein Drittel landet im bevorzugten Biom
+			if int(sp[6]) >= 0 and n % 3 == 0:
+				var bi := int(sp[6])
+				var x0 := int(BIOMES[bi][1])
+				var x1 := W - 20 if bi == BIOMES.size() - 1 else int(BIOMES[bi + 1][1])
+				x = rng.randi_range(maxi(20, x0), x1)
 			var y := mini(surf[x] + rng.randi_range(int(sp[2]), int(sp[3])), H - 24)
 			_blob(cells, x, y, rng.randi_range(int(sp[4]), int(sp[5])), int(sp[0]), replace, rng)
 
-	# --- Höhlenböden mit Erde, hängende Wurzeln, Kristalle in der Tiefe
+	# --- Höhlenböden mit Erde, hängende Wurzeln (im Eis Eiszapfen), Kristalle in der Tiefe
 	for x in range(4, W - 4):
+		var b := bio[x]
+		var hang := IC if b == 0 else HO
+		var hang_n := 15 if b != 5 else 40
 		for y in range(surf[x] + 8, H - 14):
 			var i := y * W + x
 			if cells[i] != 0:
@@ -213,60 +380,111 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			var below := cells[i + W]
 			if below == (ST | F) or below == (BA | F):
 				if rough[(y % 64) * W + x] > 112:
+					var floor_m := SN if b == 0 and y < surf[x] + 120 else (SA if b == 5 and y < surf[x] + 120 else E)
 					for k in range(1, 3 + rough[i] / 48):
 						if cells[i + k * W] == (ST | F) or cells[i + k * W] == (BA | F):
-							cells[i + k * W] = E | F
-				elif y > 290 and fix.randi() % 46 == 0:
+							cells[i + k * W] = floor_m | F
+				elif y > 380 and fix.randi() % 46 == 0:
 					_crystal(cells, x, y, fix.randi_range(3, 8), MA)
 			var above := cells[i - W]
-			if (above == (ST | F) or above == (E | F)) and fix.randi() % 15 == 0:
-				var l := fix.randi_range(4, 17)
+			if (above == (ST | F) or above == (E | F) or above == (IC | F)) and fix.randi() % hang_n == 0:
+				var l := fix.randi_range(4, 17) if hang == HO else fix.randi_range(3, 9)
 				var rx := x
 				for k in l:
 					var ri := (y + k) * W + rx
 					if cells[ri] != 0:
 						break
-					cells[ri] = HO | F
-					if k < l / 2 and cells[ri + 1] == 0:
+					cells[ri] = hang | F
+					if hang == HO and k < l / 2 and cells[ri + 1] == 0:
 						cells[ri + 1] = HO | F
-					if fix.randi() % 4 == 0:
+					if hang == IC and k < l / 3 and cells[ri + 1] == 0:
+						cells[ri + 1] = IC | F
+					if hang == HO and fix.randi() % 4 == 0:
 						rx = clampi(rx + fix.randi_range(-1, 1), 4, W - 5)
 
-	# --- Flüssigkeiten in den Hallen
-	for h in HALLS:
+	# --- Flüssigkeiten in den Hallen: ein Becken in den Boden, dann bis knapp darüber auffüllen
+	for h in halls:
 		if h[4] == "":
 			continue
 		var liq := WA if h[4] == "wasser" else LA
-		var top: int = h[1] + int(h[3] * 0.35)
-		for y in range(top, h[1] + h[3] + 6):
-			for x in range(h[0] - h[2], h[0] + h[2]):
+		var cx: int = h[0]
+		var fy: int = h[1]
+		while fy < H - 20 and cells[fy * W + cx] == 0:
+			fy += 1
+		var pw := int(h[2] * 0.7)
+		var pd := int(h[3] * 0.55) + 4
+		for dx in range(-pw, pw + 1):
+			var d := int(pd * sqrt(maxf(0.0, 1.0 - pow(float(dx) / pw, 2.0))))
+			for y in range(fy - 1, mini(H - 14, fy + d)):
+				cells[y * W + cx + dx] = liq
+		for y in range(fy - 3, fy - 1):
+			for x in range(maxi(4, cx - h[2]), mini(W - 4, cx + h[2])):
 				if cells[y * W + x] == 0:
 					cells[y * W + x] = liq
 
 	# --- Truhen: auf Sockeln in den Hallen, dazu verschlossene Basaltkammern
 	var chests: Array = []
-	for h in HALLS:
+	for h in halls:
 		if int(h[5]) >= 0:
 			chests.append(_chest_place(cells, h[0] + h[6], h[1], int(h[5]), ST | F))
-	for v in VAULTS:
+	for k in 12:
+		var vx := 130 + k * 250 + fix.randi_range(-40, 40)
+		var vy := fix.randi_range(520, H - 40)
 		for dy in range(-17, 18):
 			for dx in range(-24, 25):
 				var q := Vector2(dx / 24.0, dy / 17.0).length()
 				if q <= 1.0:
-					cells[(v[1] + dy) * W + v[0] + dx] = 0 if q < 0.66 else BA | F
-		chests.append(_chest_place(cells, v[0], v[1], 2, BA | F))
+					cells[(vy + dy) * W + vx + dx] = 0 if q < 0.66 else BA | F
+		chests.append(_chest_place(cells, vx, vy, 2, BA | F))
 
-	# --- Bäume (Kartoffelkraut, mannshoch bis riesig)
-	var tx := 30
+	# --- Pflanzen je Biom
+	var tx := 8
 	while tx < W - 30:
-		tx += fix.randi_range(17, 40)
-		if absi(tx - (SPAWN_X - 25)) < 106 or tx >= W - 20 or absi(tx - int(MOUTHS[0][0])) < 16:
+		var b := biome_at(tx)
+		var step: int = [26, 5, 24, 28, 64, 34][b]
+		tx += fix.randi_range(step * 2 / 3, step * 4 / 3)
+		if tx >= W - 20 or absi(tx - (SPAWN_X - 25)) < 106 or absi(tx - mouths[0]) < 16:
 			continue
 		var gy := 1
 		while gy < H - 20 and cells[gy * W + tx] == 0:
 			gy += 1
-		if cells[gy * W + tx] == (E | F):
-			_tree(cells, tx, gy, fix)
+		var g := cells[gy * W + tx]
+		if gy > surf[tx] + 6:
+			continue                      # Höhleneingang: hier wächst nichts
+		match biome_at(tx):
+			0:
+				if tx > SEA_END + 10 and g == (SN | F) and fix.randf() < 0.55:
+					_conifer(cells, tx, gy, fix)
+			1:
+				if g == (E | F):
+					if fix.randf() < 0.07:
+						_tree(cells, tx, gy, fix)
+					else:
+						_bamboo(cells, tx, gy, fix)
+			2:
+				if g == (E | F):
+					if fix.randf() < 0.35:
+						_ellipse(cells, tx, gy - 3, fix.randi_range(5, 9), fix.randi_range(3, 5), Defs.mid("urwaldlaub"), fix)
+					else:
+						_jungle_tree(cells, tx, gy, fix)
+			3:
+				if g == (E | F):
+					_tree(cells, tx, gy, fix)
+			4:
+				if g == (E | F):
+					_acacia(cells, tx, gy, fix)
+			5:
+				if g == (SA | F):
+					if absi(tx - 2560) < 40:
+						_palm(cells, tx, gy, fix)
+					else:
+						_cactus(cells, tx, gy, fix)
+	for px in [2526, 2548, 2584, 2598]:
+		var gy := 1
+		while gy < H - 20 and cells[gy * W + px] == 0:
+			gy += 1
+		if cells[gy * W + px] == (SA | F):
+			_palm(cells, px, gy, fix)
 
 	# --- Ränder aus Grundgestein
 	for y in H:
@@ -277,6 +495,8 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		for y in range(H - bh, H):
 			cells[y * W + x] = BR | F
 
+	_settle_liquids(cells)
+
 	# Startplatz freiräumen
 	for x in range(SPAWN_X - 110, SPAWN_X + 60):
 		for y in range(0, BASE):
@@ -286,6 +506,199 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		"ziel": Vector2i(SPAWN_X - 92, BASE - int(Defs.machines["mutterknolle"]["h"])),
 		"chests": chests,
 	}
+
+
+## Flüssigkeit, die zur Seite oder nach unten ins Leere laufen würde, gleich entfernen.
+## So liegt jeder See schon beim Start ruhig, und die Simulation muss nichts nachfließen lassen.
+static func _settle_liquids(cells: PackedByteArray) -> void:
+	var kind: PackedByteArray = Defs.kind
+	var q := PackedInt32Array()
+	for i in range(W, W * (H - 1)):
+		var c := cells[i]
+		if c != 0 and c < F and kind[c] == Defs.LIQUID:
+			if cells[i + W] == 0 or cells[i - 1] == 0 or cells[i + 1] == 0:
+				q.append(i)
+	var head := 0
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		if cells[i] == 0:
+			continue
+		cells[i] = 0
+		for n in [i - 1, i + 1, i - W]:
+			if n < W or n >= W * (H - 1):
+				continue
+			var c := cells[n]
+			if c != 0 and c < F and kind[c] == Defs.LIQUID:
+				q.append(n)
+
+
+## Zelle setzen, wenn frei und in der Welt
+static func _put(cells: PackedByteArray, x: int, y: int, m: int) -> void:
+	if x < 3 or x > W - 4 or y < 1 or y >= H - 6:
+		return
+	if cells[y * W + x] == 0:
+		cells[y * W + x] = m | F
+
+
+## Weiche Ellipse aus einem Material (nur in freie Zellen)
+static func _ellipse(cells: PackedByteArray, cx: int, cy: int, rx: int, ry: int, m: int, fix: RandomNumberGenerator) -> void:
+	for dy in range(-ry, ry + 1):
+		for dx in range(-rx, rx + 1):
+			var q := Vector2(float(dx) / maxi(1, rx), float(dy) / maxi(1, ry)).length()
+			if q <= 0.82 + fix.randf() * 0.22:
+				_put(cells, cx + dx, cy + dy, m)
+
+
+## Tanne im Schnee
+static func _conifer(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var HO := Defs.mid("holz")
+	var LB := Defs.mid("laub")
+	var SN := Defs.mid("schnee")
+	var h := mini(fix.randi_range(16, 30), gy - 6)
+	if h < 10:
+		return
+	for k in range(4, h + 2):
+		var w := int((h - k) * 0.42) + 1
+		if (h - k) % 6 > 3:
+			w -= 2
+		for dx in range(-w, w + 1):
+			_put(cells, x + dx, gy - k, LB)
+		if (h - k) % 6 == 0:
+			for dx in range(-w, w + 1, 2):
+				_put(cells, x + dx, gy - k - 1, SN)
+	for k in range(-2, h - 3):
+		for dx in [0, 1]:
+			cells[(gy - k - 1) * W + x + dx] = HO | F
+
+
+## Bambushalm: dünn, hoch, mit Knoten und kleinen Blattbüscheln
+static func _bamboo(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var BB := Defs.mid("bambus")
+	var LB := Defs.mid("laub")
+	var h := mini(fix.randi_range(24, 62), gy - 6)
+	if h < 12:
+		return
+	var w := 2 if fix.randf() < 0.45 else 1
+	var lean := fix.randf_range(-0.06, 0.06)
+	for k in range(-2, h):
+		var xx := x + int(lean * k)
+		for dx in w:
+			var i := (gy - k - 1) * W + xx + dx
+			if k < 0 or cells[i] == 0:
+				cells[i] = BB | F
+		if k > h * 0.45 and k % 7 == 3:
+			var dir := 1 if (k / 7) % 2 == 0 else -1
+			for t in fix.randi_range(3, 6):
+				_put(cells, xx + (w if dir > 0 else -1) + dir * t, gy - k - 1 - t / 2, LB)
+				_put(cells, xx + (w if dir > 0 else -1) + dir * t, gy - k - t / 2, LB)
+
+
+## Urwaldriese: breiter Stamm mit Brettwurzeln, Kronen in zwei Etagen, Lianen
+static func _jungle_tree(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var HO := Defs.mid("holz")
+	var UL := Defs.mid("urwaldlaub")
+	var h := mini(fix.randi_range(40, 74), gy - 14)
+	if h < 18:
+		if h >= 8:
+			_ellipse(cells, x, gy - 4, 6, 4, UL, fix)     # Busch
+		return
+	var top := gy - h
+	# Kronen
+	for c in [[0, 0, 20, 8], [-16, 5, 13, 6], [16, 4, 14, 6], [3, -7, 13, 6], [-7, -4, 9, 5]]:
+		_ellipse(cells, x + c[0], top + c[1], c[2], c[3], UL, fix)
+	var mid := gy - h * 55 / 100
+	var ms := 1 if fix.randf() < 0.5 else -1
+	_ellipse(cells, x + ms * 10, mid, 11, 5, UL, fix)
+	_ellipse(cells, x - ms * 8, mid + h / 5, 8, 4, UL, fix)
+	# Lianen
+	for n in fix.randi_range(2, 5):
+		var lx := x + fix.randi_range(-15, 15)
+		var ly := top + fix.randi_range(4, 7)
+		for k in fix.randi_range(8, maxi(9, h - 14)):
+			var i := (ly + k) * W + lx
+			if ly + k >= gy - 2 or (cells[i] != 0 and cells[i] != (UL | F)):
+				break
+			cells[i] = UL | F
+	# Stamm
+	for k in range(-3, h - 2):
+		var w := 4 if k < h - 8 else 3
+		if k < 5:
+			w = 4 + (5 - k)
+		for dx in range(-(w / 2), w - w / 2):
+			cells[(gy - k - 1) * W + x + dx] = HO | F
+	# Ast zur mittleren Krone
+	for t in 9:
+		cells[(mid + 2 - t / 3) * W + x + ms * (2 + t)] = HO | F
+
+
+## Akazie: dünner, schiefer Stamm, flache breite Krone
+static func _acacia(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var HO := Defs.mid("holz")
+	var AL := Defs.mid("akazienlaub")
+	var h := mini(fix.randi_range(14, 26), gy - 8)
+	if h < 8:
+		return
+	var lean := fix.randf_range(-0.35, 0.35)
+	var tx := x + int(lean * h)
+	var top := gy - h
+	var rx := fix.randi_range(13, 19)
+	for dy in range(-3, 3):
+		var ww := rx - absi(dy + 1) * 3
+		for dx in range(-ww, ww + 1):
+			if fix.randf() < 0.92:
+				_put(cells, tx + dx, top + dy, AL)
+	for k in range(-2, h):
+		var xx := x + int(lean * k)
+		for dx in [0, 1]:
+			cells[(gy - k - 1) * W + xx + dx] = HO | F
+	# zwei Äste in die Krone
+	for s in [-1, 1]:
+		for t in 6:
+			cells[(top + 4 - t / 2) * W + tx + s * t] = HO | F
+
+
+## Kaktus mit ein bis zwei Armen
+static func _cactus(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var KA := Defs.mid("kaktus")
+	var h := mini(fix.randi_range(7, 17), gy - 6)
+	if h < 5:
+		return
+	for k in range(-1, h):
+		for dx in [0, 1]:
+			_put(cells, x + dx, gy - k - 1, KA)
+	for s in ([-1, 1] if h > 11 else [1 if fix.randf() < 0.5 else -1]):
+		var ay := gy - fix.randi_range(4, maxi(5, h - 4))
+		var ax := x + (2 if s > 0 else -1)
+		for t in 3:
+			_put(cells, ax + s * t, ay, KA)
+		var up := fix.randi_range(3, 6)
+		for t in up:
+			_put(cells, ax + s * 2, ay - t, KA)
+			_put(cells, ax + s * 2 + s, ay - t, KA)
+
+
+## Palme an der Oase
+static func _palm(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator) -> void:
+	var HO := Defs.mid("holz")
+	var LB := Defs.mid("laub")
+	var h := mini(fix.randi_range(18, 28), gy - 8)
+	if h < 10:
+		return
+	var bend := fix.randf_range(-7.0, 7.0)
+	var tx := x
+	for k in range(-2, h):
+		var f := float(maxi(k, 0)) / h
+		tx = x + int(bend * f * f)
+		for dx in [0, 1]:
+			cells[(gy - k - 1) * W + tx + dx] = HO | F
+	var top := gy - h
+	for a in [-2.6, -2.1, -1.4, -0.6, -0.1, 0.4]:
+		var d := Vector2(sin(a), -cos(a) * 0.5)
+		for t in 12:
+			var droop := t * t * 0.045
+			_put(cells, tx + int(d.x * t * 1.4), top + int(d.y * t + droop), LB)
+			_put(cells, tx + int(d.x * t * 1.4), top + int(d.y * t + droop) + 1, LB)
 
 
 ## Halle: Ellipse mit rauem Rand und flacherem Boden

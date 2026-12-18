@@ -5,14 +5,25 @@ shader_type canvas_item;
 // freiem Himmel wächst eine Grasnarbe mit Halmen, in Höhlen ein Hauch Moos.
 // Zellen-Byte wie in world.gd: Bits 0-6 Material, Bit 7 = gewachsen (fest im Gelände).
 
-uniform sampler2D zellen : filter_nearest;   // R8, 1024 x 512
-uniform sampler2D relief : filter_nearest;   // R = Körnung 0-3, G = Felsplatte 0-7, B = 1 nahe der Oberfläche
+uniform sampler2D zellen : filter_nearest;   // R8, W x H (neue Welten 3072 x 640)
+uniform sampler2D relief : filter_nearest;   // R = Körnung 0-3, G = Felsplatte 0-7, B >= 128 nahe der Oberfläche (Wert = Grasart des Bioms)
 uniform sampler2D farben : filter_nearest;   // 128 x 16: Zeilen 0-13 Töne, 14 Akzent, 15 Info (Muster*16, Leuchten, Art)
 uniform sampler2D muster : filter_nearest;   // 512 x 512, 16 Kacheln zu 128 (= 32 Zellen)
 uniform vec3 umgebung = vec3(1.0);           // Farbe des CanvasModulate: Leuchtendes wird davon ausgenommen
 
-const int W = 1024;
-const int H = 512;
+uniform int W = 1024;
+uniform int H = 512;
+
+// Grasfarben je Biom (Blau-Kanal des Reliefs): 255 Wiese, 230 Dschungel, 205 Bambus, 180 Savanne, 155 Wüste, 130 Eis
+void grasfarbe(float b, out vec3 g0, out vec3 g1) {
+	int k = int(b * 255.0 + 0.5);
+	if (k >= 243) { g0 = vec3(0.42, 0.76, 0.3); g1 = vec3(0.66, 0.9, 0.42); }
+	else if (k >= 218) { g0 = vec3(0.2, 0.58, 0.26); g1 = vec3(0.38, 0.78, 0.32); }
+	else if (k >= 193) { g0 = vec3(0.56, 0.8, 0.32); g1 = vec3(0.78, 0.94, 0.5); }
+	else if (k >= 168) { g0 = vec3(0.78, 0.68, 0.3); g1 = vec3(0.95, 0.86, 0.48); }
+	else if (k >= 143) { g0 = vec3(0.7, 0.66, 0.36); g1 = vec3(0.86, 0.82, 0.5); }
+	else { g0 = vec3(0.82, 0.9, 0.96); g1 = vec3(0.97, 0.99, 1.0); }
+}
 
 int zelle(ivec2 c) {
 	if (c.x < 0 || c.x >= W || c.y >= H) return 255;
@@ -124,8 +135,8 @@ void fragment() {
 			bool frei = texelFetch(relief, c, 0).b > 0.5;
 			float wel = 0.55 + 0.08 * sin(p.x * 3.0);
 			if (dist < wel) {
-				vec3 g0 = frei ? vec3(0.42, 0.76, 0.3) : vec3(0.36, 0.72, 0.66);
-				vec3 g1 = frei ? vec3(0.66, 0.9, 0.42) : vec3(0.55, 0.88, 0.8);
+				vec3 g0 = vec3(0.36, 0.72, 0.66), g1 = vec3(0.55, 0.88, 0.8);
+				if (frei) grasfarbe(texelFetch(relief, c, 0).b, g0, g1);
 				col = mix(g0, g1, smoothstep(wel, 0.0, dist));
 				leucht = frei ? 0.0 : 0.25;
 			}
@@ -181,11 +192,16 @@ void fragment() {
 				float hoehe = 0.3 + h * h * 0.65;
 				float y = float(c.y + 1) - p.y;             // Höhe über der Zellkante
 				float breit = 0.42 * (1.0 - y / hoehe);
+				vec3 h0, h1;
+				float gb = texelFetch(relief, below, 0).b;
+				grasfarbe(gb, h0, h1);
+				bool savanne = gb < 0.73 && gb > 0.66;
+				if (savanne) { hoehe *= 1.6; breit = 0.42 * (1.0 - y / hoehe); }   // hohes, trockenes Gras
 				if (y < hoehe && abs(fx) < breit) {
-					vec3 g = mix(vec3(0.42, 0.76, 0.3), vec3(0.7, 0.93, 0.45), y / hoehe);
+					vec3 g = mix(h0, h1 * 1.05, y / hoehe);
 					outc = vec4(mix(g, outc.rgb, outc.a), 1.0);
 				}
-				if (hash(vec2(id, 3.0)) > 0.93) {
+				if (hash(vec2(id, 3.0)) > (gb > 0.95 ? 0.93 : 0.985)) {
 					vec2 bl = vec2(id / 5.0 + 0.1, float(c.y + 1) - 0.62);
 					float r = length((p - bl) * vec2(1.0, 1.0));
 					if (r < 0.13) {

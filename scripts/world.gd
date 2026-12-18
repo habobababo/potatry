@@ -5,11 +5,14 @@ extends Node2D
 ## Zelle = 1 Byte: Bits 0–6 Material-ID, Bit 7 (FIXED) = fest im Gelände.
 ## Gelände bleibt stehen, bis man es abbaut; loses Material fällt.
 
-const W := 1024
-const H := 512
+## Größe je Welt: neue Welten 3072 x 640, Welten bis 0.7 behalten 1024 x 512 (set_size)
+const NEW_W := 3072
+const NEW_H := 640
 const CS := 32            # Chunkgröße in Zellen
-const CW := W / CS
-const CH := H / CS
+var W := NEW_W
+var H := NEW_H
+var CW := W / CS
+var CH := H / CS
 const CELL := 2           # Pixel je Zelle
 const FIXED := 128
 const MAX_FLY := 6000
@@ -53,15 +56,34 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
+## Andere Weltgröße (alter Spielstand, Beitritt): alles neu anlegen
+func set_size(w: int, h: int) -> void:
+	if w == W and h == H and cells.size() == W * H:
+		return
+	W = w
+	H = h
+	CW = W / CS
+	CH = H / CS
+	init_empty()
+
+
 func init_empty() -> void:
 	cells.resize(W * H); cells.fill(0)
 	stamp.resize(W * H); stamp.fill(0)
 	owner_map.resize(W * H); owner_map.fill(0)
-	shade.resize(W * H)
+	# Körnung: zufällige Zeilen, versetzt wiederholt (schneller als jede Zelle einzeln)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
-	for i in W * H:
-		shade[i] = rng.randi() & 3
+	var pool: Array = []
+	for k in 61:
+		var row := PackedByteArray()
+		row.resize(W)
+		for x in W:
+			row[x] = rng.randi() & 3
+		pool.append(row)
+	shade = PackedByteArray()
+	for y in H:
+		shade.append_array(pool[(y * 17) % 61])
 	rock = preload("res://scripts/worldgen.gd").rock_texture(W, H)
 	active.resize(CW * CH); active.fill(1)
 	next_active.resize(CW * CH); next_active.fill(1)
@@ -99,6 +121,8 @@ func _build_sprites() -> void:
 	mat.set_shader_parameter("relief", _relief_tex)
 	mat.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
 	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	mat.set_shader_parameter("W", W)
+	mat.set_shader_parameter("H", H)
 	sp.material = mat
 	add_child(sp)
 	_ground = sp
@@ -109,10 +133,12 @@ func _build_sprites() -> void:
 
 
 ## Spalten der Oberfläche: dort wächst Gras statt Moos
-func set_surface(surf: PackedInt32Array) -> void:
+## gras: je Spalte die Grasart (Blau-Kanal ab 128, siehe gelaende.gdshader), leer = Wiese
+func set_surface(surf: PackedInt32Array, gras: PackedByteArray = PackedByteArray()) -> void:
 	for x in mini(W, surf.size()):
-		for y in range(maxi(0, surf[x] - 40), mini(H, surf[x] + 10)):
-			_relief.set_pixel(x, y, Color8(shade[y * W + x], rock[y * W + x], 255))
+		var g := 255 if x >= gras.size() else gras[x]
+		for y in range(maxi(0, surf[x] - 70), mini(H, surf[x] + 10)):
+			_relief.set_pixel(x, y, Color8(shade[y * W + x], rock[y * W + x], g))
 	_relief_tex.update(_relief)
 
 
@@ -153,8 +179,19 @@ func is_solid(x: int, y: int) -> bool:
 	return c != 0 and _kind[c & 127] != Defs.LIQUID
 
 
-## Für Spieler: Türen sind offen
+## Für Spieler: Türen sind offen, und einzelne Krümel aus 1–2 Zellen halten niemanden auf
 func is_solid_player(x: int, y: int) -> bool:
+	if not _psolid(x, y):
+		return false
+	if x < 0 or x >= W or y < 0 or y >= H:
+		return true
+	var c := cells[y * W + x]
+	if c == _MACH or _kind[c & 127] == Defs.STATIC:
+		return true
+	return not _is_speck(x, y)
+
+
+func _psolid(x: int, y: int) -> bool:
 	if not is_solid(x, y):
 		return false
 	if x < 0 or x >= W or y >= H:
@@ -163,6 +200,25 @@ func is_solid_player(x: int, y: int) -> bool:
 	if cells[i] >= FIXED and Defs.passable[cells[i] & 127] == 1:
 		return false
 	return not (cells[i] == _MACH and owner_map[i] != 0 and machines.is_door(owner_map[i]))
+
+
+const _N8 := [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1)]
+
+## Gehört die Zelle zu einem Krümel aus höchstens 2 Zellen (übrig gebliebenes Pixel beim Abbauen)?
+func _is_speck(x: int, y: int) -> bool:
+	var other := Vector2i(-99999, 0)
+	for d in _N8:
+		if _psolid(x + d.x, y + d.y):
+			if other.x != -99999:
+				return false
+			other = Vector2i(x + d.x, y + d.y)
+	if other.x == -99999:
+		return true
+	for d in _N8:
+		var q: Vector2i = other + d
+		if (q.x != x or q.y != y) and _psolid(q.x, q.y):
+			return false
+	return true
 
 
 ## Für Gegner und Haus-Prüfung: gewachsene Bäume und Wurzeln sind kein Hindernis
