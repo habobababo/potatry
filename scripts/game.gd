@@ -243,7 +243,7 @@ func _fill_chest(m: Dictionary, t: int, rng: RandomNumberGenerator) -> void:
 
 ## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
 func _build_background() -> void:
-	RenderingServer.set_default_clear_color(Color("#54479c"))
+	RenderingServer.set_default_clear_color(Color("#78a8f4"))
 	surf.resize(WorldGen.W)
 	for x in WorldGen.W:
 		surf[x] = WorldGen.surface_at(x, map_version)

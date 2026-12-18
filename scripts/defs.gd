@@ -227,24 +227,16 @@ func _build_tables() -> void:
 		colors[id] = c
 		level[id] = clampi(int(m.get("level", 0)), 0, 9)
 		passable[id] = 1 if m.get("pass", false) else 0
-		var shades: Array = [c.darkened(0.10), c, c.lightened(0.07), c.darkened(0.04)]
+		# Stil „weich“: ruhige Töne, Zeile 7 = Grundton fest, 12 = Lichtkante oben, 13 = Schattenkante unten
 		var g := Color.from_string(str(m.get("grund", "")), c)
-		c = Color(g, c.a)
-		if m.get("rock", false) or m.has("grund"):
-			# Plattenfels wie in POTATUM: dunkle Risse, violette Lichtkanten
-			shades.append(c.darkened(0.52))
-			for k in 6:
-				shades.append(c.darkened(0.24 - k * 0.05))
-			shades.append(c.lerp(Color("#9c8fb4"), 0.32))
-			shades.append(c.lerp(Color("#b9a9cf"), 0.5))
-			shades.append(c.darkened(0.42))
-		else:
-			shades.append(c.darkened(0.15))
-			for k in 6:
-				shades.append(c.darkened(0.12 - k * 0.025))
-			shades.append(c.lightened(0.05))
-			shades.append(c.lightened(0.2))
-			shades.append(c.darkened(0.3))
+		var b := Color(g, c.a)
+		var shades: Array = [c.darkened(0.05), c, c.lightened(0.06), c.darkened(0.03), b.darkened(0.16)]
+		for k in 6:
+			shades.append(b.darkened(0.06 - k * 0.022))
+		shades.append(b.lightened(0.12))
+		shades.append(b.lerp(Color("#fff4dc"), 0.42))
+		shades.append(b.lerp(Color("#5a4a8a"), 0.38))
+		c = b
 		for s in shades.size():
 			var sc: Color = shades[s]
 			var o := id * 64 + s * 4

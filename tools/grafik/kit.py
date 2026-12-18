@@ -96,52 +96,52 @@ def memo(f):
 
 @memo
 def plain(c, rough=.6, spec=.4):
-    s = N("plain", rough, spec); s.col(c); return s.m
+    s = N("plain", min(rough, .55), spec); s.col(c); s.b.inputs["Coat Weight"].default_value = .25; return s.m
 
 @memo
 def glow(c, f=1.5):
     s = N("glow", .3); s.col(c); s.emit(c, f); return s.m
 
+# Stil „weich“ (18.12.): glatte, leicht glänzende Oberflächen wie Spielzeug, helle Farben, keine Maserung/Rost/Risse
+
+def _soft(s, c, lo=-.16, hi=.14, sc_=.25):
+    """sanfter Verlauf von unten (dunkler) nach oben (heller) plus ganz leichtes Wolkenmuster"""
+    X, Y, Z = s.xyz(); a = s.noise(sc_, 2)
+    k = s.mix(s.mr(a, .3, .7), shade(c, lo * .5), shade(c, hi * .5))
+    return k
+
 @memo
 def wood(c="#9a6a3a", st=(.35, 1, 2.2), sc_=.55):
-    """st: Maserung läuft entlang der Achse mit dem kleinen Wert"""
-    s = N("holz", .72, .25); a = s.noise(sc_, 5, st); b = s.noise(sc_ * 3.2, 5, st, .65); d = s.noise(.13, 2)
-    k = s.mix(s.mr(a, .32, .68), shade(c, -.34), c); k = s.mix(s.mul(s.mr(b, .55, .7), .65), k, shade(c, .25))
-    k = s.mix(s.mul(s.mr(b, .45, .3), .6), k, shade(c, -.5)); k = s.mix(s.mul(s.mr(d, .5, .7), .25), k, shade(c, -.4))
-    s.col(k); s.bump(s.add(a, b), .6, .25); return s.m
+    """lackiertes Holz: glatt, nur feine helle Streifen in Faserrichtung"""
+    c = shade(c, .18); s = N("holz", .42, .45); b = s.noise(sc_ * 1.4, 2, st, .4)
+    k = s.mix(s.mul(s.mr(b, .45, .62), .22), _soft(s, c), shade(c, .2)); s.col(k)
+    s.b.inputs["Coat Weight"].default_value = .35; s.b.inputs["Coat Roughness"].default_value = .3; return s.m
 
 @memo
 def metal(c="#8c94a6", rough=.38, rust=0.0):
-    s = N("metall", rough, .7); s.b.inputs["Metallic"].default_value = .35
-    a = s.noise(.5, 5); b = s.noise(3, 4, (1, 1, .25))
-    k = s.mix(s.mr(a, .3, .7), shade(c, -.22), shade(c, .12)); k = s.mix(s.mul(s.mr(b, .58, .72), .4), k, shade(c, .4))
-    if rust: k = s.mix(s.mul(s.mr(s.noise(.8, 6), .52, .64), rust), k, "#8a4a26")
-    s.col(k); s.bump(a, .25, .2); return s.m
+    c = shade(c, .12); s = N("metall", .28, .6); s.b.inputs["Metallic"].default_value = .25
+    s.col(_soft(s, c, -.2, .2)); s.b.inputs["Coat Weight"].default_value = .5; s.b.inputs["Coat Roughness"].default_value = .2; return s.m
 
 @memo
 def stone(c="#6d6779", sc_=.45):
-    s = N("stein", .85, .2); a = s.noise(sc_, 6, None, .65); b = s.noise(sc_ * 4, 4)
-    k = s.mix(s.mr(a, .34, .66), shade(c, -.35), shade(c, .12)); k = s.mix(s.mul(s.mr(b, .56, .68), .5), k, shade(c, .32))
-    s.col(k); s.bump(s.add(a, s.mul(b, .4)), .9, .5); return s.m
+    c = shade(c, .2); s = N("stein", .62, .3); s.col(_soft(s, c, -.25, .2, sc_ * .6)); s.b.inputs["Coat Weight"].default_value = .15; return s.m
 
 @memo
 def leather(c="#b98a4e"):
-    s = N("leder", .6, .35); a = s.noise(1.4, 5); s.col(s.mix(s.mr(a, .3, .7), shade(c, -.3), c)); s.bump(s.noise(5, 3), .4, .1); return s.m
+    c = shade(c, .15); s = N("leder", .5, .35); s.col(_soft(s, c)); s.b.inputs["Coat Weight"].default_value = .25; return s.m
 
 @memo
 def cloth(c):
-    s = N("stoff", .9, .1); a = s.noise(.5, 4); s.col(s.mix(s.mr(a, .3, .7), shade(c, -.22), shade(c, .1))); s.bump(s.noise(5, 2), .3, .1); return s.m
+    s = N("stoff", .8, .15); s.col(_soft(s, shade(c, .08), -.12, .1)); s.b.inputs["Sheen Weight"].default_value = .5; return s.m
 
 @memo
 def bark(c="#a97a48", dark=None):
-    dark = dark or shade(c, -.55); s = N("rinde", .8, .25)
-    r = s.noise(1.1, 6); r2 = s.noise(3.2, 5, (1, 1, .4))
-    k = s.mix(s.mr(r, .35, .65), shade(c, -.38), c); k = s.mix(s.mul(s.mr(r2, .55, .68), .7), k, dark)
-    s.col(k); s.bump(s.add(r, r2), .8, .3); return s.m
+    c = shade(c, .15); s = N("rinde", .55, .3); s.col(_soft(s, c, -.25, .15, .5)); s.b.inputs["Coat Weight"].default_value = .2; return s.m
 
 @memo
 def crystal(c="#2bc4d6", e="#12a0b8", f=.7):
-    s = N("kristall", .08, .9); a = s.noise(.5, 2); s.col(s.mix(s.mr(a, .35, .65), shade(c, -.25), shade(c, .3))); s.emit(e, f); return s.m
+    s = N("kristall", .1, .7); s.col(shade(c, .35)); s.emit(e, f * .7); s.b.inputs["Coat Weight"].default_value = .8
+    s.b.inputs["Transmission Weight"].default_value = .25; return s.m
 
 @memo
 def leafmat(c0="#4d8a35", c1="#9ccf57", v="#d3ee93", gl=0.0):
@@ -244,14 +244,14 @@ def ribbon(pts, wid, side, outer, inner, th=.16):
 # ---------------------------------------------------------------- Licht, Rendern, Nachbearbeitung
 
 def lights(size, at=(0, 0), k=1.0):
-    """Lichtaufbau passend zur Bildgröße (in Einheiten)"""
+    """weiches, helles Licht passend zur Bildgröße (in Einheiten)"""
     f = size / 22.0; c = Vector((at[0], 0, at[1]))
     def area(loc, en, col, sz):
         l = bpy.data.lights.new("l", "AREA"); l.energy = en * f * f * k; l.color = lin(col)[:3]; l.size = sz * f
         o = bpy.data.objects.new("l", l); o.location = c + Vector(loc) * f; o.rotation_euler = (-Vector(loc)).to_track_quat("-Z", "Y").to_euler(); sc.collection.objects.link(o)
-    area((-13, -17, 17), 7600, "#fff0d8", 7); area((15, -6, 4), 1000, "#8fdcff", 6); area((8, 14, 12), 5200, "#ffc9a0", 6); area((2, -16, -14), 650, "#9a86ff", 12)
+    area((-10, -18, 16), 6200, "#fff6e8", 16); area((14, -8, 2), 1400, "#cfe8ff", 14); area((4, 14, 14), 3000, "#ffe1c8", 10)
     w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = lin("#8f86b8"); w.node_tree.nodes["Background"].inputs[1].default_value = .42
+    w.node_tree.nodes["Background"].inputs[0].default_value = lin("#d8d0f0"); w.node_tree.nodes["Background"].inputs[1].default_value = .7
 
 def shot(x0, z0, x1, z1, ppu, spp=40):
     """Ausschnitt in Einheiten rendern -> numpy RGBA (oben zuerst), nicht vormultipliziert"""
@@ -265,19 +265,23 @@ def shot(x0, z0, x1, z1, ppu, spp=40):
     im = bpy.data.images.load(p); im.colorspace_settings.name = "Non-Color"; a = np.array(im.pixels[:], dtype=np.float32).reshape(H, W, 4)[::-1].copy(); bpy.data.images.remove(im)
     return a
 
-def grade(a, sat=1.18, con=1.1, gain=1.04):
+def grade(a, sat=1.08, con=1.04, gain=1.02):
     c = a[..., :3]; g = c.mean(-1, keepdims=True); c = g + (c - g) * sat; c = (c - .42) * con + .42
     a = a.copy(); a[..., :3] = np.clip(c * gain, 0, 1); return a
 
-def outline(a, r, col="#21131a", strength=1.0):
-    """dunkler Umriss mit Radius r (Bildpunkte) unter das Bild legen"""
-    R = int(math.ceil(r)); H0, W0 = a.shape[:2]; a = np.pad(a, ((R, R), (R, R), (0, 0))); al = a[..., 3]; m = np.zeros_like(al)
+def outline(a, r, col=None, strength=1.0, dark=.45):
+    """Umriss unter das Bild legen: ohne col in einer dunkleren Fassung der angrenzenden Farbe"""
+    r = r * .85; R = int(math.ceil(r)); H0, W0 = a.shape[:2]; a = np.pad(a, ((R, R), (R, R), (0, 0))); al = a[..., 3]
+    m = np.zeros_like(al); cc = np.zeros(a.shape[:2] + (3,), np.float32)
     for dy in range(-R, R + 1):
         for dx in range(-R, R + 1):
             w = np.clip(r + .5 - math.hypot(dx, dy), 0, 1)
-            if w > 0: m = np.maximum(m, np.roll(np.roll(al, dy, 0), dx, 1) * w)
-    m *= strength; c = np.array([int(col[i:i + 2], 16) / 255 for i in (1, 3, 5)]); out = np.zeros_like(a)
-    A = al + m * (1 - al); out[..., 3] = A
+            if w <= 0: continue
+            sh = np.roll(np.roll(a, dy, 0), dx, 1); v = sh[..., 3] * w; better = v > m
+            m = np.where(better, v, m); cc = np.where(better[..., None], sh[..., :3], cc)
+    m *= strength
+    c = np.array([int(col[i:i + 2], 16) / 255 for i in (1, 3, 5)]) if col else cc * dark
+    out = np.zeros_like(a); A = al + m * (1 - al); out[..., 3] = A
     out[..., :3] = (a[..., :3] * al[..., None] + c * (m * (1 - al))[..., None]) / np.maximum(A, 1e-4)[..., None]
     return out[R:R + H0, R:R + W0]
 

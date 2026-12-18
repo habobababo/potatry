@@ -1,16 +1,16 @@
 extends RefCounted
-## Aussehen der Oberfläche: Basalt, Gold und Mana (angelehnt an POTATUM)
+## Aussehen der Oberfläche im Stil „weich“: sanftes Violett, Gold und Mana, runde Ecken
 
-const BASALT := Color("#1c1827")
-const STONE := Color("#2f2940")
-const EDGE := Color("#5d5274")
+const BASALT := Color("#2b2550")
+const STONE := Color("#4a4088")
+const EDGE := Color("#8d82d6")
 const GOLD := Color("#e7b862")
 const MANA := Color("#1fbecc")
 const MANA_LIGHT := Color("#befffa")
 const TEXT := Color("#f4ecd8")
 
 
-static func box(bg: Color, border: Color, width: int = 1, radius: int = 5, margin: int = 8) -> StyleBoxFlat:
+static func box(bg: Color, border: Color, width: int = 1, radius: int = 10, margin: int = 8) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.border_color = border
@@ -21,27 +21,38 @@ static func box(bg: Color, border: Color, width: int = 1, radius: int = 5, margi
 
 
 static func panel(alpha: float) -> StyleBoxFlat:
-	var s := box(Color(BASALT, alpha), Color(EDGE, minf(1.0, alpha + 0.15)), 1, 6)
+	var s := box(Color(BASALT, alpha), Color(EDGE, minf(1.0, alpha + 0.15)), 1, 14)
 	s.border_width_top = 2
 	s.shadow_color = Color(0, 0, 0, 0.25 * alpha)
 	s.shadow_size = 4
 	return s
 
 
+## runder Knopf mit weichem Schatten darunter
+static func _knopf(bg: Color, border: Color, width: int = 1) -> StyleBoxFlat:
+	var s := box(bg, border, width, 14, 7)
+	s.border_width_bottom = width + 2
+	s.border_color = border
+	s.shadow_color = Color(0.1, 0.06, 0.25, 0.25)
+	s.shadow_size = 3
+	s.shadow_offset = Vector2(0, 2)
+	return s
+
+
 static func theme() -> Theme:
 	var t := Theme.new()
 	for c in ["Button", "OptionButton"]:
-		t.set_stylebox("normal", c, box(STONE, EDGE, 1, 5, 7))
-		t.set_stylebox("hover", c, box(STONE.lightened(0.09), MANA, 1, 5, 7))
-		t.set_stylebox("pressed", c, box(Color("#1d4450"), MANA_LIGHT, 2, 5, 7))
-		t.set_stylebox("hover_pressed", c, box(Color("#235260"), MANA_LIGHT, 2, 5, 7))
-		t.set_stylebox("disabled", c, box(Color(STONE, 0.45), Color(EDGE, 0.4), 1, 5, 7))
+		t.set_stylebox("normal", c, _knopf(STONE, EDGE))
+		t.set_stylebox("hover", c, _knopf(STONE.lightened(0.12), MANA))
+		t.set_stylebox("pressed", c, _knopf(Color("#2f7f8c"), MANA_LIGHT, 2))
+		t.set_stylebox("hover_pressed", c, _knopf(Color("#3a909c"), MANA_LIGHT, 2))
+		t.set_stylebox("disabled", c, box(Color(STONE, 0.45), Color(EDGE, 0.4), 1, 14, 7))
 		t.set_stylebox("focus", c, StyleBoxEmpty.new())
 		t.set_color("font_color", c, TEXT)
 		t.set_color("font_hover_color", c, Color.WHITE)
 		t.set_color("font_pressed_color", c, MANA_LIGHT)
-	t.set_stylebox("normal", "LineEdit", box(Color("#14111d"), EDGE, 1, 5, 7))
-	t.set_stylebox("focus", "LineEdit", box(Color("#14111d"), MANA, 1, 5, 7))
+	t.set_stylebox("normal", "LineEdit", box(Color("#221d40"), EDGE, 1, 10, 7))
+	t.set_stylebox("focus", "LineEdit", box(Color("#221d40"), MANA, 1, 10, 7))
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("default_color", "RichTextLabel", TEXT)
 	t.set_stylebox("panel", "TooltipPanel", panel(0.97))

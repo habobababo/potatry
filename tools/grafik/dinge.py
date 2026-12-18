@@ -25,52 +25,89 @@ def eyes(sf, x0, dx, z, r, white, pupil, brow, ang, gl=None):
         ball((x + r * .28, fy + .1, z - r * .05), r * .5, pupil, (1, .35, 1.1)); ball((x + r * .12, fy - r * .18, z + r * .22), r * .16, glow("#ffffff", .9))
         curve([(x - r * 1.15, fy, z + r * (.95 + ang * -sx)), (x, fy - r * .2, z + r * 1.12), (x + r * 1.15, fy, z + r * (.95 + ang * sx))], [r * .16, r * .34, r * .16], brow)
 
+def egg_mesh(R, ribs=0, ribd=0.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=72, ring_count=44, radius=1); o = bpy.context.object
+    for v in o.data.vertices:
+        d = v.co.normalized(); az = math.atan2(d.y, d.x); r = 1.0
+        if ribs: r -= ribd * abs(math.sin(az * ribs / 2 + .5)) ** 6 * (1 - abs(d.z) ** 4) + .1 * math.exp(-((1 - d.z) / .14) ** 2)
+        v.co = Vector((d.x * R[0] * r, d.y * R[1] * r, d.z * R[2] * r))
+    for f in o.data.polygons: f.use_smooth = True
+    bvh = BVHTree.FromPolygons([v.co.copy() for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons])
+    def sf(x, z, off=0):
+        q = bvh.ray_cast(Vector((x, -40, z)), Vector((0, 1, 0))); return (q[0] + q[1] * off) if q[0] else Vector((x, 0, z))
+    return o, sf
+
+
+def cute_eyes(sf, x0, gap, z, er, eye, brow=None, tilt=.45, blush=None, lid=None):
+    """große Glanzaugen; brow = Farbe der Brauen (grimmig nach innen geneigt), lid = Farbe für halb geschlossene Lider"""
+    hl = plain("#ffffff", .15, .2)
+    for sx in (-1, 1):
+        x = x0 + sx * gap; p = sf(x, z)
+        ball((p.x, p.y + .25, p.z), er, eye, (1, .42, 1.25))
+        ball((p.x - .3 * er, p.y - .22, p.z + .45 * er), .36 * er, hl, (1, .3, 1)); ball((p.x + .32 * er, p.y - .2, p.z - .45 * er), .16 * er, hl, (1, .3, 1))
+        if lid: ball((p.x, p.y + .05, p.z + er * .55), er * 1.08, plain(lid, .5), (1.05, .45, .62))
+        if brow:
+            q = sf(x, z + er * 1.55)
+            curve([(q.x - sx * er * .85, q.y - .15, q.z - tilt * er * .7), (q.x + sx * er * .8, q.y - .15, q.z + tilt * er * .5)], [er * .27, er * .22], plain(brow, .5))
+        if blush: ball(sf(x + sx * er * 1.25, z - er * 1.2, -.15), er * .62, plain(blush, .7, .2), (1.15, .22, .7))
+
+
 def tomate(kind):
-    c, hi, dk, R, ribs = {"kirschtomate": ("#ff4a32", "#ff9a6a", "#a81c14", (7.4, 7, 7.6), 0), "tomate": ("#e2321f", "#ff7a4a", "#8e1512", (8.2, 7.4, 7.0), 6), "fleischtomate": ("#b5231f", "#e0603a", "#5f0f14", (8.6, 7.6, 7.2), 9)}[kind]
-    s = N("tomate", .16, .7); a = s.noise(.25, 4); b = s.noise(1.6, 4, (1, 1, .3)); X, Y, Z = s.xyz()
-    k = s.mix(s.mr(a, .3, .7), shade(c, -.12), c); k = s.mix(s.mul(s.mr(Z, 2, 7), .5), k, hi if kind != "kirschtomate" else "#ffb27a"); k = s.mix(s.mul(s.mr(b, .58, .72), .3), k, hi); k = s.mix(s.mul(s.mr(Z, -2, -7), .65), k, dk)
-    v = s.voro(.9); k = s.mix(s.mul(s.inv(s.mr(v, .05, .1)), .5), k, "#ffd08a"); s.col(k); s.bump(a, .15, .2); s.b.inputs["Coat Weight"].default_value = .6
-    o, sf = blobmesh(R, ribs + 1, .05, ribs, .07); o.data.materials.append(s.m)
-    g = N("kelch", .6); q = g.noise(1.3, 5); g.col(g.mix(g.mr(q, .3, .7), "#2f6a2a", "#6fb04a")); g.bump(q, .6, .3); g = g.m
-    for i in range(6):
-        a_ = i * math.tau / 6 + .25; L = R[0] * (.72 if i % 2 else .6); d = Vector((math.cos(a_), math.sin(a_), 0)); top = R[2] * (.98 if not ribs else .9)
-        ribbon([tuple(d * L * t + Vector((0, 0, top + .9 * math.sin(t * 2.4) - 2.9 * t * t))) for t in [j / 7 for j in range(8)]], [.35 + 1.3 * math.sin(math.pi * (j / 7) ** .6) * (1 - j / 7) ** .35 for j in range(8)], [(-d.y, d.x, 0)] * 8, g, g, .3)
-    curve([(0, 0, R[2] * .85), (.2, 0, R[2] + 1.6), (1.3, -.2, R[2] + 2.9)], [.95, .75, .9], g)
-    ln = plain("#2a0808", .6); fl = kind == "fleischtomate"; eyes(sf, 1.1, 2.7, .9, 1.75 if not fl else 1.6, plain("#fff3df" if not fl else "#ffe36a", .2, .6), plain("#200a0a", .15, .7), ln, .42)
-    if kind == "kirschtomate":
-        curve([sf(x, z, .06) for x, z in ((-.5, -2.2), (1.2, -3.0), (3.1, -2.0))], [.15, .4, .15], ln); p = sf(2.1, -2.75, .1); poly([(1.6, -2.5), (2.6, -2.4), (2.2, -3.4)], plain("#fff3df"), p.y - .2, .3, .06)
-    else:
-        w = 3.4 if fl else 2.7; up = [(-w + 1.1, -1.9), (-w * .4 + 1.1, -2.5), (1.1 + w * .4, -2.5), (1.1 + w, -1.7)]; lo = [(1.1 + w * .7, -3.8 - fl * .5), (1.1, -4.5 - fl * .7), (1.1 - w * .7, -3.9 - fl * .5)]
-        y = min(sf(x, z).y for x, z in up + lo) + .35; poly(up + lo, plain("#33060a", .7), y, .5, .25)
-        for i in range(5): x = 1.1 - w * .72 + i * w * .36; poly([(x - .48, -2.3), (x + .48, -2.3), (x, -3.5 - (i % 2) * .4)], plain("#fff3df", .3), y - .35, .4, .08)
-        if fl:
-            for x in (-.6, 2.6): poly([(x - .5, -5.0), (x + .5, -5.0), (x, -3.5)], plain("#fff3df", .3), y - .4, .4, .08)
-            curve([sf(x, z, .05) for x, z in ((-5.6, 4.0), (-4.6, 2.2), (-5.0, .2))], [.1, .32, .1], plain("#6a0f12")); 
-            for z in (3.2, 2.0, .9): curve([sf(x, z, .1) for x in (-5.8, -5, -4.2)], [.06, .18, .06], plain("#6a0f12"))
+    c, hi, dk, R, ribs = {"kirschtomate": ("#ff4a3c", "#ff9a7a", "#c8261f", (7.2, 6.8, 7.0), 0), "tomate": ("#f2402f", "#ff8a6a", "#b8221c", (7.8, 7.0, 7.0), 6),
+                          "fleischtomate": ("#e2352c", "#ff7a5e", "#a01c1c", (8.2, 7.4, 7.0), 8)}[kind]
+    s = N("tomate", .25, .6); X, Y, Z = s.xyz(); k = s.mix(s.mr(Z, -6, 5), dk, c); k = s.mix(s.mr(Z, 2, 7), k, hi)
+    s.col(k); s.b.inputs["Coat Weight"].default_value = .7; s.b.inputs["Coat Roughness"].default_value = .15
+    o, sf = egg_mesh(R, ribs, .06); o.data.materials.append(s.m)
+    g = N("kelch", .45); g.col("#56b84a"); g.b.inputs["Coat Weight"].default_value = .3; g = g.m
+    for i in range(5):
+        a = i * math.tau / 5 + .3; d = Vector((math.cos(a), math.sin(a), 0)); ball(Vector((0, 0, R[2] - .4)) + d * 1.7, 1.35, g, (1.7, .95, .35), (0, 0, a))
+    curve([(0, 0, R[2] - .6), (.2, 0, R[2] + .9), (1.1, 0, R[2] + 1.8)], [.55, .45, .5], g)
+    eye = plain("#2a1216", .12, .7); line = plain("#5a1018", .5)
+    cute_eyes(sf, 1.4, 2.0, .5, 1.15 if kind != "fleischtomate" else 1.25, eye, "#5a1018", .5 if kind != "kirschtomate" else .3, "#ff8f8f")
+    if kind == "kirschtomate":      # freches Grinsen mit einem Zähnchen
+        curve([sf(x, z, .04) for x, z in ((.3, -1.5), (1.4, -2.2), (2.6, -1.4))], [.13, .18, .13], line)
+        p = sf(1.7, -2.15, -.02); poly([(p.x - .35, p.z), (p.x + .35, p.z), (p.x, p.z - .6)], plain("#ffffff", .4), p.y - .1, .3, .12)
+    elif kind == "tomate":          # Schmollmund
+        curve([sf(x, z, .04) for x, z in ((.7, -2.3), (1.4, -1.9), (2.1, -2.3))], [.13, .17, .13], line)
+    else:                           # Brummer mit Pflaster und zwei runden Hauern
+        curve([sf(x, z, .04) for x, z in ((.2, -2.0), (1.4, -2.6), (2.6, -2.0))], [.15, .2, .15], line)
+        for x in (.6, 2.2): p = sf(x, -2.35, -.05); ball((p.x, p.y, p.z - .3), .42, plain("#fffaf0", .35), (.8, .5, 1.1))
+        p = sf(-3.4, 3.2, -.05); box(p.x - 1.4, p.z - .5, p.x + 1.4, p.z + .5, plain("#ffd9b8", .6), p.y, .3, .2)
+        for dx in (-.45, 0, .45): ball((p.x + dx, p.y - .25, p.z), .12, plain("#e8b08f"), (1, .3, 1))
+
 
 def faul(kind):
-    c, hi, dk = {"faulspross": ("#8a7450", "#b59a68", "#4c3d28"), "faulspucker": ("#757f42", "#a3ad5c", "#3c4420"), "faulbrocken": ("#665343", "#8d755c", "#30261f")}[kind]
-    s = N("faul", .62, .35); a = s.noise(.3, 6); b = s.noise(1.5, 6, None, .65); k = s.mix(s.mr(a, .34, .66), dk, c); k = s.mix(s.mul(s.mr(b, .5, .7), .7), k, hi)
-    v = s.voro(.24, "SMOOTH_F1"); mold = s.inv(s.mr(s.add(v, s.mul(b, .35)), .42, .62)); edge = s.mul(mold, s.inv(mold)); k = s.mix(mold, k, "#3d5626"); k = s.mix(s.mul(s.mul(mold, s.mr(s.noise(2.6, 4), .5, .62)), .9), k, "#a5c84a"); k = s.mix(s.mul(edge, 2.2), k, "#23170f")
-    s.col(k); s.bump(s.add(b, s.mul(mold, -1.2)), .9, .6); big = kind == "faulbrocken"
-    o, sf = blobmesh((8.3, 7.4, 7.6) if big else (7.6, 7, 7.8), {"faulspross": 3, "faulspucker": 9, "faulbrocken": 14}[kind], .13 if big else .1); o.data.materials.append(s.m)
-    random.seed(len(kind)); rb = bark("#6b563c" if not big else "#4d3f35")
-    for x in (-5, -2.4, 2.4, 5): curve([(x, -1, -5.2), (x * 1.18, -2, -7), (x * 1.3 + .5, -2, -8.6)], [1.0, .75, .22], rb)
-    gl = glow("#b4f03c", 1.0); sh = N("schimmel", .9); q = sh.noise(3, 4); sh.col(sh.mix(sh.mr(q, .35, .65), "#5c8030", "#c4de72")); sh = sh.m
-    for _ in range(9 if big else 6):
-        an = random.uniform(.4, 2.75); rr = random.uniform(.9, 1.02); p = Vector((math.cos(an) * 7.6 * rr, -1.5, math.sin(an) * 7.4 * rr)); ball(p, random.uniform(.6, 1.25), sh, (1, 1, .85))
-    if kind == "faulspross": curve([(-1, 0, 7), (-1.8, 0, 9.4), (-.4, -.3, 11)], [.6, .45, .3], rb); leaf((-.4, -.3, 10.8), .35, 4, 2.2, -.5, leafmat("#4a4a24", "#93893f", "#c9bd6a")); leaf((-.4, -.3, 10.8), 2.9, 3.4, 2, -.5, leafmat("#4a4a24", "#93893f", "#c9bd6a"))
-    if kind == "faulspucker":
-        for x, z, r in ((-3.4, 6.3, 1.9), (.4, 7.6, 1.5), (3.4, 6.4, 1.2)): ball((x, -1, z), r, plain("#a9c94a", .25, .7), (1, 1, 1.05)); ball((x - r * .2, -1 - r * .8, z + r * .3), r * .42, glow("#e6ff8a", .5), (1, .4, 1))
-    if big:
-        st = stone("#57506a", .4)
-        for x, z, r, sd in ((-5.6, 4.6, 2.6, 1), (-1.5, 7.2, 2.9, 2), (3.4, 6.2, 2.4, 3), (-7, -.6, 2.1, 4)): rock(x, z, r, st, -1.5, sd, (1, 1, .8), .5, 2, True)
-    eyes(sf, 1.2, 2.8, 1.1, 1.6, glow("#b9f03f", .55), plain("#131c06", .2, .7), plain("#1c130c"), .48); w = 3.0; mk = plain("#170e0a", .8)
-    if kind == "faulspucker":
-        p = sf(2.2, -2.9); ball((p.x, p.y + .4, p.z), 2.0, plain("#4c5526"), (1.1, .7, 1)); ball((p.x, p.y - .5, p.z), 1.4, mk, (1.1, .5, 1)); ball((p.x + .3, p.y - .8, p.z - .6), .75, gl, (1.2, .4, .6)); curve([(p.x + .5, p.y - 1.1, p.z - 1), (p.x + .6, p.y - 1.2, p.z - 3)], [.4, .12], plain("#c9ee5a", .15, .8))
+    c, hi, dk = {"faulspross": ("#9bae5c", "#c8d885", "#5f7a3c"), "faulspucker": ("#7fb07a", "#b6dca8", "#4f7d52"), "faulbrocken": ("#8a8aa8", "#b9b8d4", "#5c5c7e")}[kind]
+    big = kind == "faulbrocken"; R = (8.0, 7.2, 7.4) if big else (7.4, 6.8, 7.4)
+    s = N("faul", .45, .4); X, Y, Z = s.xyz(); k = s.mix(s.mr(Z, -6, 5), dk, c); k = s.mix(s.mr(Z, 2, 7), k, hi)
+    v = s.voro(.3); spots = s.inv(s.mr(v, .1, .17)); k = s.mix(s.mul(spots, .55), k, "#b48ad6")
+    s.col(k); s.b.inputs["Coat Weight"].default_value = .3
+    o, sf = egg_mesh(R); o.data.materials.append(s.m)
+    ft = plain(shade(dk, -.1), .5)
+    for x in (-3.4, 3.4): ball((x * 1.05, -1.4, -R[2] + .3), 1.55, ft, (1.25, 1, .75))
+    eye = plain("#1d2a12", .12, .7)
+    cute_eyes(sf, 1.3, 2.05, .7, 1.2, eye, None, 0, "#d68fd0", lid=shade(c, -.08))
+    line = plain("#2c3a1a", .5)
+    if kind == "faulspucker":       # Spuckmund (rundes O) und Blasen
+        p = sf(1.4, -2.2); ball((p.x, p.y + .2, p.z), .75, plain("#3a2440", .5), (1, .4, 1.1)); ball((p.x, p.y - .05, p.z - .35), .42, plain("#c6f06a", .4), (1, .3, .6))
+        for x, z, r in ((-3.2, 6.6, 1.1), (-1.2, 7.6, .8), (.6, 7.9, .55)): ball((x, -.5, z), r, glass_bubble(), (1, 1, 1))
     else:
-        pts = [(-w + 1.2, -2.0), (1.2, -2.7), (1.2 + w, -1.8), (1.2 + w * .7, -4.2), (1.2, -4.9), (1.2 - w * .7, -4.2)]; y = min(sf(x, z).y for x, z in pts) + .35; poly(pts, mk, y, .5, .25)
-        for x, z, h in ((-.6, -2.35, -1.4), (1.1, -2.6, -1.0), (3.0, -2.2, -1.5), (.3, -4.6, 1.1), (2.3, -4.5, 1.3)): poly([(x - .45, z), (x + .45, z), (x + .1, z + h)], plain("#e8ddb0", .5), y - .35, .4, .08)
+        curve([sf(x, z, .04) for x, z in ((.5, -2.2), (1.0, -1.9), (1.5, -2.2), (2.0, -1.9), (2.5, -2.2))], [.12, .14, .14, .14, .12], line)
+    if kind == "faulspross":        # welker Spross mit Pilz
+        curve([(-1, 0, 6.8), (-1.6, 0, 8.6), (-.4, -.3, 10)], [.55, .42, .3], plain("#7a9a4a", .5)); leaf((-.4, -.3, 9.8), .35, 3.6, 2.1, -.5, leafmat("#7a9a4a", "#b8cf72", "#e6f0b0")); leaf((-.4, -.3, 9.8), 2.9, 3.1, 1.9, -.5, leafmat("#7a9a4a", "#b8cf72", "#e6f0b0"))
+        cap = plain("#b08ae0", .45)
+        curve([(3.2, -1.4, 6.0), (3.4, -1.4, 7.4)], .4, plain("#f4ecff", .6)); ball((3.4, -1.4, 7.7), 1.3, cap, (1.1, 1, .6)); ball((3.0, -2.6, 7.9), .25, plain("#ffffff"), (1, .4, 1))
+    if big:                         # Kieselbuckel auf dem Rücken, zwei Pilze
+        st = stone("#9a96b8")
+        for x, z, r in ((-5.4, 4.8, 2.3), (-2.0, 7.0, 2.4), (2.6, 6.6, 2.0), (-7.0, .6, 1.8)): ball((x, .8, z), r, st, (1.1, 1, .85))
+        cap = plain("#ff8a8a", .45)
+        for x, z, q in ((4.6, 5.4, 1.0), (5.6, 4.4, .7)):
+            curve([(x, -1.6, z - .5), (x, -1.6, z + .4)], .35 * q, plain("#fff2e8", .6)); ball((x, -1.6, z + .6), 1.1 * q, cap, (1.1, 1, .6))
+
+
+@memo
+def glass_bubble():
+    s = N("blase", .05, .8); s.col("#d8ffb0"); s.b.inputs["Transmission Weight"].default_value = .6; s.b.inputs["Coat Weight"].default_value = 1; return s.m
 
 
 # ---------------------------------------------------------------- Waffen: u = Griff (-20) nach Spitze (+20), v = oben (+) / unten (-); liegt waagrecht, wird um 45 Grad gedreht

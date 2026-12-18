@@ -670,18 +670,6 @@ func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
 	var glanz := Icons.art("figur_%s_glanz" % bild)
 	if glanz:
 		draw_texture_rect(glanz, rect, false, Color(mana_color.lerp(MANA_LIGHT, beat * 0.5), 0.45 + 0.35 * beat))
-	if face != "zu":
-		var look := (aim - position - c).limit_length(60.0) / 60.0 if aim != Vector2.ZERO else Vector2(facing, 0)
-		look.x *= facing
-		var pu := Icons.art("auge_pupille")
-		for s in [-1.0, 1.0]:
-			var e := c + Vector2(0.75 + s * 1.82, -1.05)
-			var r := 0.62 if face == "normal" else 0.42
-			var o: Vector2 = e + look * Vector2(0.62, 0.5)
-			if pu:
-				draw_texture_rect(pu, Rect2(o - Vector2(r, r), Vector2(r, r) * 2.0), false)
-			else:
-				draw_circle(o, r, Color("#221810"))
 	draw_set_transform_matrix(_xf)
 	if schild:
 		var sp := 0.5 + 0.5 * sin(_t * 3.0)

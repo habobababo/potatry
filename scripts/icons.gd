@@ -79,30 +79,8 @@ func art(name: String) -> Texture2D:
 
 ## Figur mit eingesetzten Pupillen (Blick leicht nach vorn) für Menü und HUD
 func portrait(bild: String, face: String = "normal") -> Texture2D:
-	var ck := "p:%s_%s" % [bild, face]
-	if _art.has(ck):
-		return _art[ck]
-	var t := art("figur_%s_%s" % [bild, face])
-	var pu := art("auge_pupille")
-	if t == null or pu == null or face == "zu":
-		_art[ck] = t
-		return t
-	var img := t.get_image().duplicate()
-	img.clear_mipmaps()
-	img.convert(Image.FORMAT_RGBA8)
-	var pi := pu.get_image().duplicate()
-	pi.clear_mipmaps()
-	pi.convert(Image.FORMAT_RGBA8)
-	var ppu: float = img.get_width() / 22.0
-	var r := int(round(0.62 * 2.0 * ppu))
-	pi.resize(r, r, Image.INTERPOLATE_LANCZOS)
-	for sx in [-1.0, 1.0]:
-		var c: Vector2 = Vector2((11.0 + 0.75 + sx * 1.82 + 0.3) * ppu, (13.0 - 1.05 + 0.15) * ppu)
-		img.blend_rect(pi, Rect2i(Vector2i.ZERO, pi.get_size()), Vector2i(c) - Vector2i(r / 2, r / 2))
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	_art[ck] = tex
-	return tex
+	# Stil „weich“: die Augen sind schon in die Figur gerendert
+	return art("figur_%s_%s" % [bild, face])
 
 
 ## Name der gerenderten Grafik für ein Icon ("" = selbst zeichnen)

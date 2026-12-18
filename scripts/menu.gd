@@ -596,40 +596,46 @@ func _open_mods() -> void:
 	OS.shell_open(ProjectSettings.globalize_path("user://mods"))
 
 
-## Hintergrund: Dämmerhimmel, Basaltsäulen und die schlafende Manaknolle
+## Hintergrund: heller Himmel, Bauschwolken, sanfte Hügel und die schlafende Manaknolle
 class _Deco extends Control:
-	const VEINS := [[[150, 1.0], [157, 0.8], [170, 0.66], [178, 0.45]], [[157, 0.8], [140, 0.62]], [[30, 1.0], [24, 0.78], [10, 0.62], [4, 0.42]],
-		[[24, 0.78], [40, 0.6]], [[265, 1.0], [272, 0.8], [262, 0.6], [274, 0.42]], [[272, 0.8], [290, 0.66]], [[215, 1.0], [222, 0.76], [212, 0.56]], [[322, 1.0], [316, 0.78], [328, 0.58]]]
 	var t := 0.0
 	func _process(dt: float) -> void:
 		t += dt
 		queue_redraw()
 	func _draw() -> void:
 		var sz := size
-		var top := Color("#3c3276")
-		var mid := Color("#8d5590")
-		var low := Color("#e59a86")
+		# heller Himmel, Bauschwolken und zwei Ketten sanfter Hügel (Stil „weich und hell“)
+		var top := Color("#73a6f2")
+		var mid := Color("#acd0ff")
+		var low := Color("#ffe2cc")
 		var h := sz.y * 0.7
 		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(sz.x, 0), Vector2(sz.x, h * 0.6), Vector2(0, h * 0.6)]), PackedColorArray([top, top, mid, mid]))
-		draw_polygon(PackedVector2Array([Vector2(0, h * 0.6), Vector2(sz.x, h * 0.6), Vector2(sz.x, h * 1.3), Vector2(0, h * 1.3)]), PackedColorArray([mid, mid, low, low]))
+		draw_polygon(PackedVector2Array([Vector2(0, h * 0.6), Vector2(sz.x, h * 0.6), Vector2(sz.x, sz.y), Vector2(0, sz.y)]), PackedColorArray([mid, mid, low, low]))
+		for i in 7:
+			var cx := fmod(i * sz.x * 0.23 + t * (6.0 + i % 3 * 3.0), sz.x + 300.0) - 150.0
+			var cy := sz.y * (0.1 + 0.06 * (i % 3))
+			var r := sz.y * (0.045 + 0.012 * (i % 2))
+			for b in [[-1.3, 0.25, 0.75], [-0.5, -0.15, 1.0], [0.4, 0.0, 0.9], [1.25, 0.25, 0.7]]:
+				draw_circle(Vector2(cx + b[0] * r, cy + b[1] * r + r * 0.12), r * b[2], Color("#c9d3f2"))
+			for b in [[-1.3, 0.25, 0.75], [-0.5, -0.15, 1.0], [0.4, 0.0, 0.9], [1.25, 0.25, 0.7]]:
+				draw_circle(Vector2(cx + b[0] * r, cy + b[1] * r), r * b[2] * 0.94, Color.WHITE)
 		for lay in 2:
-			var w: float = [24.0, 38.0][lay]
-			var col: Color = [Color("#5b4672"), Color("#2a2438")][lay]
-			for i in int(sz.x / w) + 2:
-				var edge := absf(i * w / sz.x - 0.5) * 2.0
-				# sechseckige Säulen: drei Flächen, schräger Bruch oben
-				var y: float = sz.y * ([0.76, 0.93][lay] - [0.16, 0.36][lay] * edge * edge) + sin(i * 2.7 + lay) * 12.0 + sin(i * 0.6) * 14.0
-				var x := i * w
-				var tilt := sin(i * 4.1) * 5.0
-				for q in [[0.0, 0.3, 0.1], [0.3, 0.72, 0.0], [0.72, 1.0, -0.28]]:
-					var ya: float = y + tilt * (q[0] - 0.5) * 2.0 + (5.0 if q[0] == 0.0 else 0.0)
-					var yb: float = y + tilt * (q[1] - 0.5) * 2.0 + (5.0 if q[1] == 1.0 else 0.0)
-					var face: Color = col.lightened(q[2]) if q[2] > 0.0 else col.darkened(-q[2])
-					draw_colored_polygon(PackedVector2Array([Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Vector2(x + q[1] * w, sz.y), Vector2(x + q[0] * w, sz.y)]), face)
-					draw_line(Vector2(x + q[0] * w, ya), Vector2(x + q[1] * w, yb), Color("#9c8fb4", 0.8 if lay == 1 else 0.3), 2.0)
+			var col: Color = [Color("#8fc0c4"), Color("#77c46a")][lay]
+			var base: float = [0.72, 0.86][lay]
+			var pts := PackedVector2Array()
+			var n := 64
+			for i in n + 1:
+				var x := sz.x * i / n
+				var edge := absf(float(i) / n - 0.5) * 2.0
+				var y: float = sz.y * (base - [0.1, 0.18][lay] * edge * edge) + sin(x * 0.006 + lay * 2.0) * sz.y * 0.03 + sin(x * 0.015 + lay) * sz.y * 0.012
+				pts.append(Vector2(x, y))
+			var rim := pts.duplicate()
+			pts.append(Vector2(sz.x, sz.y)); pts.append(Vector2(0, sz.y))
+			draw_colored_polygon(pts, col)
+			draw_polyline(rim, col.lightened(0.25), 4.0, true)
 		var mt := Icons.art("bau_mutter_wach" if fmod(t, 5.0) > 0.14 else "bau_mutter_schlaf")
 		if mt:
-			# Mutterpotato schaut zwischen den Säulen hervor
+			# Mutterpotato schaut hinter dem Hügel hervor
 			var mw := minf(sz.x * 0.4, sz.y * 0.75)
 			var mh := mw * 48.0 / 68.0
 			var mr := Rect2(sz.x * 0.5 - mw * 0.5, sz.y - mh * 0.62 + sin(t * 1.1) * 3.0, mw, mh)
@@ -648,7 +654,7 @@ class _Deco extends Control:
 		for i in 46:
 			var x := fmod(i * 97.3 + sin(t * 0.4 + i) * 14.0, sz.x)
 			var y := sz.y - fmod(i * 53.1 + t * (9.0 + (i % 7) * 4.0), sz.y + 20.0)
-			draw_rect(Rect2(x, y, 3 + i % 3, 3 + i % 3), Color("#1fbecc" if i % 4 else "#e7b862", 0.5 * y / sz.y))
+			draw_circle(Vector2(x, y), 2.0 + i % 3, Color("#ffffff" if i % 4 else "#ffe08a", 0.6 * y / sz.y))
 		# die fünf Knollen stehen vorn und wippen
 		var keys: Array = Defs.charakter_order
 		var fx := [0.07, 0.18, 0.82, 0.93, 0.29]

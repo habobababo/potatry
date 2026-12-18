@@ -39,47 +39,53 @@ def pack(L, A=None, H=None):
     return np.stack([np.clip(.5 + L, 0, 1), np.clip(A, 0, 1), np.clip(.5 + H * .5, 0, 1)], -1)
 
 P = []
-# 0 Erde: Körnung, kleine Kiesel (Akzent), Wurzelfasern
-n = fbm(1.6, 2, 1) * .09 + fbm(.8, 8, 2) * .05; peb = blob_layer(40, 1.6, 3.0, 3, 1.3); peb2 = blob_layer(160, .8, 1.5, 33)
-L = n + (peb - .35) * .14 * (peb > 0) - .1 * (peb2 > .2) * (peb < .1)
-P.append(pack(L, (peb > .05) * (.55 + peb * .45), n + peb * .8))
-# 1 Sand: feines Korn, Wellen, Glitzer
-g = fbm(.3, 20, 4) * .055; rip = np.sin((xx + 6 * fbm(2, 1, 5) * 3) * 2 * np.pi / 16 + yy * 2 * np.pi / 64) * .035; sp = (rng.random((T, T)) > .985) * 1.0
-P.append(pack(g + rip, sp, g + rip * 2))
-# 2 Fels: Platten (Worley-Kanten), Risse, Mineralpunkte
-d1, d2, idx = worley(5, 6, .9); edge = sm(0, 3.5, d2 - d1); tone = ((idx * 37) % 11) / 11 - .5; nn = fbm(1.4, 3, 7)
-L = .07 * tone + .045 * nn - .2 * (1 - edge) + .06 * sm(.75, 1, edge) * (yy % 2 == 0) * 0; facet = .06 * np.clip(-(np.gradient(d1)[0] + np.gradient(d1)[1]) * 3, -1, 1)
-P.append(pack(L + facet, (rng.random((T, T)) > .992) * 1.0, nn * .4 + edge * .9 - .4))
-# 3 Erz: Fels + große Erzklumpen (Akzent mit Glanzkante)
-ore = blob_layer(46, 3.5, 7.5, 8, 1.2) * (fbm(1, 2, 9) > -.9); P.append(pack(L + facet - .05 * ore, sm(.05, .3, ore), edge * .7 + ore * 1.2 - .4))
-# 4 Holz: senkrechte Fasern, Astlöcher
-wv = fbm(2.2, 1, 10) * 6; fib = np.sin((xx + wv) * 2 * np.pi / 5.3) * .5 + .5; fib2 = fbm(.4, 6, 11); knot = blob_layer(5, 3, 4.5, 12, .6)
-P.append(pack(-.1 * fib ** 3 + .05 * fib2 * np.sign(fib2) * .5 - .2 * sm(.4, .9, knot) + .08 * (knot > 0) * (knot < .4), knot * 0, fib * .8 + knot))
-# 5 Laub: Blätterbüschel mit Lichtkante
-lf = blob_layer(110, 2.0, 4.0, 13, .8); lf2 = blob_layer(80, 1.5, 3, 14, .8); hl = np.roll(np.roll(lf, 1, 0), 1, 1)
-P.append(pack(.18 * lf - .14 * (lf < .08) + .08 * (lf2 - .3), sm(.6, 1, lf - hl * .6) * .8 + (rng.random((T, T)) > .997), lf * 1.3))
-# 6 Kristall: Facetten, Glanzlinien
-d1, d2, idx = worley(4, 15, 1.0); ang = ((idx * 53) % 7) / 7; fac = ang - .5 + .25 * np.sin((xx - yy) * .5) * 0; ln = (np.abs(((xx + yy * .5 + idx * 9) % 17) - 8.5) < .6) * 1.0
-P.append(pack(.16 * fac - .3 * (1 - sm(0, 2, d2 - d1)), np.clip(ln + sm(.8, 1, ang), 0, 1), fac))
-# 7 Kohle: Bruchkanten mit Glanz
-d1, d2, idx = worley(7, 16, 1.0); e = sm(0, 2, d2 - d1); t = ((idx * 29) % 5) / 5
-P.append(pack(.12 * t - .18 * (1 - e), (sm(.9, 1, e) * (t > .6)) + (rng.random((T, T)) > .99), t + e))
-# 8 Mauer: Ziegel 8 x 4 Bildpunkte im Verband, Fugen
-row = (yy // 4).astype(int); off = (row % 2) * 4; bx = ((xx + off) // 8).astype(int); fx = (xx + off) % 8; fy = yy % 4; joint = (fx == 0) | (fy == 3)
-brick = ((bx * 31 + row * 17) % 7) / 7 - .5; P.append(pack(np.where(joint, -.25, .1 * brick + .04 * fbm(.5, 8, 17) + .06 * (fy == 0)), joint * 1.0, np.where(joint, -1, .4 + .3 * (fy == 0))))
-# 9 Basalt: Säulen mit Querfugen
-col = (xx // 6).astype(int); cf = xx % 6; seg = ((yy + col * 7) % 22) < 1; ct = ((col * 13) % 5) / 5 - .5
-P.append(pack(.08 * ct + .07 * (cf == 1) - .14 * (cf == 5) - .22 * seg + .03 * fbm(.6, 6, 18), (cf == 1) * .5, np.where(seg, -1, .3 - .2 * (cf == 5))))
-# 10 Grundgestein: dunkle Schraffur
-P.append(pack(-.1 * (((xx + yy) % 6) < 1) + .05 * fbm(1.2, 3, 19), None, fbm(1.2, 3, 19)))
-# 11 Knollen in der Erde: eingebettete Kartoffeln
-kn = blob_layer(14, 5, 8, 20, 1.5); P.append(pack(.1 * kn - .12 * (kn > 0) * (kn < .18) + P[0][..., 0] - .5, sm(.12, .3, kn), kn * 1.5))
-# 12 Metall (lose Barren-/Kupferkörner)
-P.append(pack(.06 * fbm(.4, 10, 21) + .08 * np.sin(yy * 2 * np.pi / 4), (rng.random((T, T)) > .97) * 1.0, np.sin(yy * 2 * np.pi / 4)))
-# 13 Flüssigkeit: Wellen (wird im Shader verschoben)
-P.append(pack(.08 * fbm(1.8, 2, 22) + .04 * fbm(.8, 6, 23), sm(1.1, 1.8, fbm(1.6, 3, 24)), fbm(1.8, 2, 22)))
-# 14 Gras/Moos (Kante oben)
-P.append(pack(.08 * fbm(.5, 8, 25), (rng.random((T, T)) > .5) * 1.0))
+def dome(h): return np.sqrt(np.clip(h, 0, 1))
+def soft_cells(n, seed, jit=.8, gap=2.2):
+    """weiche Kissen (abgerundete Zellen) statt Platten mit Rissen"""
+    d1, d2, idx = worley(n, seed, jit); e = sm(0, gap, d2 - d1); return e, idx, d1
+# Stil „weich und hell“: ruhige Flächen, runde Formen, kaum Kontrast. R = Helligkeit, G = Akzent, B = Höhe
+# 0 Erde: weich gewölkt, ein paar runde Kieselchen
+n = fbm(1.9, 1, 1) * .05; peb = blob_layer(14, 1.8, 2.8, 3, 1.25)
+P.append(pack(n + .05 * dome(peb), sm(.05, .4, peb) * .75, n * .6 + dome(peb) * .9))
+# 1 Sand: sehr fein, sanfte Dünenwellen, wenig Glitzer
+rip = np.sin((xx + 4 * fbm(2.2, 1, 5)) * 2 * np.pi / 32 + yy * 2 * np.pi / 128) * .03; sp = (rng.random((T, T)) > .996) * 1.0
+P.append(pack(fbm(1.4, 4, 4) * .025 + rip, sp * .8, rip * 2))
+# 2 Stein: ruhige Fläche, große weiche Flecken, ein paar runde eingebettete Kiesel
+big = fbm(2.4, 1, 6); stp = blob_layer(9, 3.0, 5.0, 26, 1.2); sd = dome(stp)
+P.append(pack(.045 * big + .06 * sd, sm(.3, 1, sd) * .25, big * .4 + sd * .5))
+# 3 Erz: Stein + runde, glänzende Nuggets
+nug = blob_layer(10, 3.2, 5.5, 8, 1.1); nd = dome(nug)
+P.append(pack(.045 * big + .04 * nd, sm(.0, .15, nug), np.maximum(big * .5, nd * 1.6 - .4)))
+# 4 Holz: breite, weiche Bretter mit sanfter Maserung
+wv = fbm(2.4, 1, 10) * 3; fib = np.sin((xx + wv) * 2 * np.pi / 10.67) * .5 + .5; board = ((xx // 32) % 2) * .03
+P.append(pack(-.04 * fib ** 2 + board - .1 * sm(.9, 1, np.abs(((xx % 32) - 16) / 16)), None, fib * .4))
+# 5 Laub: runde Blätterbällchen mit Lichtpunkt
+lf = blob_layer(46, 3.0, 5.5, 13, .9); hl = np.roll(np.roll(lf, 2, 0), 2, 1)
+P.append(pack(.12 * dome(lf) - .1 * (lf <= 0), sm(.55, 1, lf - hl * .5) * .7, dome(lf) * 1.3 - .3))
+# 6 Kristall: große, glatte Facetten mit einem Glanzstreifen
+d1, d2, idx = worley(3, 15, 1.0); ang = ((idx * 53) % 5) / 5; ln = (np.abs(((xx + yy * .6 + idx * 21) % 48) - 24) < 1.5) * 1.0
+P.append(pack(.1 * (ang - .5) - .12 * (1 - sm(0, 2.5, d2 - d1)), np.clip(ln * .9 + sm(.8, 1, ang) * .5, 0, 1), ang - .5))
+# 7 Kohle: glänzende runde Brocken
+co = blob_layer(18, 4, 6.5, 16, 1.0); cd = dome(co)
+P.append(pack(.1 * cd - .08 * (co <= 0), sm(.75, 1, cd - np.roll(np.roll(cd, 2, 0), 2, 1) * .3) * .8, cd * 1.4 - .4))
+# 8 Mauer: gerundete Ziegel 16 x 8 Texel, helle Fugen
+row = (yy // 8).astype(int); off = (row % 2) * 8; bx = ((xx + off) // 16).astype(int); fx = (xx + off) % 16; fy = yy % 8
+ex = np.minimum(fx, 15 - fx) / 2.0; ey = np.minimum(fy, 7 - fy) / 2.0; br = sm(0, 1, np.minimum(ex, ey)); brick = ((bx * 31 + row * 17) % 5) / 5 - .5
+P.append(pack(.035 * brick + .05 * br - .06 * (1 - br), (1 - br) * .6, br * 1.2 - .5))
+# 9 Basalt: weiche, runde Säulenköpfe (dunkler Zierstein)
+col = (xx // 16).astype(int); cf = (xx % 16) / 15.0; seg = ((yy + col * 11) % 32) / 31.0; cyl = np.sin(cf * np.pi); cap = sm(0, .08, seg) * sm(1, .92, seg)
+P.append(pack(.06 * cyl * cap - .06 * (1 - cap) + .02 * (((col * 13) % 3) - 1), sm(.85, 1, cyl) * cap * .4, cyl * cap - .4))
+# 10 Grundgestein: ruhig, große dunkle Wolken
+g10 = fbm(2.6, 1, 19); P.append(pack(.05 * g10, None, g10 * .6))
+# 11 Knollen in der Erde: eingebettete runde Kartoffeln
+kn = blob_layer(8, 6, 9, 20, 1.35); kd = dome(kn)
+P.append(pack(P[0][..., 0] - .5 + .06 * kd, sm(.0, .12, kn), np.maximum(P[0][..., 2] * 2 - 1, kd * 1.5 - .3)))
+# 12 Metall: weiche Barrenrillen mit Glanz
+P.append(pack(.04 * np.sin(yy * 2 * np.pi / 16) + .02 * fbm(.8, 6, 21), sm(.8, 1, np.sin(yy * 2 * np.pi / 16)) * .5, np.sin(yy * 2 * np.pi / 16)))
+# 13 Flüssigkeit: ruhige Wellen (wird im Shader verschoben)
+P.append(pack(.06 * fbm(2.2, 1, 22) + .02 * fbm(1.2, 4, 23), sm(1.2, 1.9, fbm(2.0, 2, 24)), fbm(2.2, 1, 22)))
+# 14 Gras/Moos
+P.append(pack(.04 * fbm(1.2, 4, 25), None))
 # 15 glatt
 P.append(pack(np.zeros((T, T))))
 

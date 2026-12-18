@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 – unveröffentlicht
+
+* **Neuer Stil „weich und hell“:** Statt kantig und rustikal ist das Spiel jetzt rund, freundlich und hell.
+* **Figuren und Gegner neu:** Die fünf Knollen sind jetzt runde, glänzende Figuren mit großen dunklen Augen,
+  Bäckchen und eigenem Schmuck (Blume, Mooskappe, Schwimmbrille …). Tomaten und Faulknollen sind eher grummelig
+  als gruselig.
+* **Maschinen wie Spielzeug:** bunte, runde Formen statt Holz und Rost. Die Mutterpotato ist eine goldene Knolle mit
+  großen Augen.
+* **Gelände komplett neu:** weiche, runde Kanten statt Pixeltreppen, weiche Übergänge zwischen den Materialien,
+  Lichtkante oben und Schatten unten, ruhige Flächen statt Plattenmuster. Dazu helle Materialfarben, runde
+  Erznuggets und Kohlebrocken, dichtere Grasnarbe und höhere Halme.
+* **Hintergrund:** heller Taghimmel mit Bauschwolken und drei Ketten sanfter Hügel mit Bäumchen statt Basaltsäulen,
+  dazu eine ruhige, weiche Höhlenwand.
+* **Menü und Oberfläche:** Hügel und Wolken im Hauptmenü, rundere Knöpfe und Fenster in sanftem Violett.
+
 ## 0.6.0 – 18.12.2026
 
 * **Fünf spielbare Figuren mit eigenem Perk:** Rissling (Manaentladung), Goldi (Nahrhaft), Wurzelbert (Wurzelgriff),
