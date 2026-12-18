@@ -116,6 +116,10 @@ func _art_name(ck: String) -> String:
 
 
 ## Icon aus der gerenderten Grafik: quadratisch, 128 px mit Mipmaps, meldet sich als 32×32
+## Symbole mit drehendem Teil: Bild, Nabe (x, z) über der linken unteren Ecke, liegt es hinter dem Gestell?
+const DREHTEILE := {"k:windrad": ["bau_windrad_fluegel", 8.0, 37.0, false], "k:wasserrad": ["bau_wasserrad_rad", 14.0, 12.0, false], "k:faeller": ["bau_faeller_blatt", 10.0, 14.5, true], "k:wickler": ["bau_wickler_rolle", 12.0, 10.6, true], "k:schalter": ["bau_schalter_hebel", 4.0, 8.4, true], "k:schleifer": ["bau_schleifer_linse", 10.0, 11.0, true]}
+
+
 func _art_icon(ck: String) -> Texture2D:
 	var n := _art_name(ck)
 	if n == "":
@@ -142,6 +146,21 @@ func _art_icon(ck: String) -> Texture2D:
 			big.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(50, 50))
 			var piv := Vector2i(50 + 100, 50 + img.get_height() - 126)
 			big.blend_rect(ai, Rect2i(Vector2i.ZERO, ai.get_size()), piv - Vector2i(80, 40))
+			img = big
+	if DREHTEILE.has(ck):
+		var teil := art(DREHTEILE[ck][0])
+		if teil:
+			var ti := teil.get_image().duplicate()
+			ti.clear_mipmaps()
+			ti.convert(Image.FORMAT_RGBA8)
+			var big := Image.create(img.get_width() + 400, img.get_height() + 400, false, Image.FORMAT_RGBA8)
+			var nabe := Vector2i(240 + int(DREHTEILE[ck][1] * 10.0), 200 + img.get_height() - 40 - int(DREHTEILE[ck][2] * 10.0))
+			var ecke: Vector2i = nabe - ti.get_size() / 2
+			if DREHTEILE[ck][3]:
+				big.blend_rect(ti, Rect2i(Vector2i.ZERO, ti.get_size()), ecke)
+			big.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(200, 200))
+			if not DREHTEILE[ck][3]:
+				big.blend_rect(ti, Rect2i(Vector2i.ZERO, ti.get_size()), ecke)
 			img = big
 	# auf den sichtbaren Teil zuschneiden, quadratisch auffüllen
 	var used := img.get_used_rect()

@@ -47,8 +47,8 @@ func _draw() -> void:
 		var zeilen: Array = ["%d / Min." % roundi(rate)]
 		var col := Color(Style.BASALT, 0.92)
 		if warn > 0:
-			col = ROT if warn <= 3 else GELB
-			zeilen.append("✕ " + ["", "Kohle fehlt", "staut sich", "Loch leer", "voll"][warn])
+			col = ROT if warn != 4 else GELB
+			zeilen.append("✕ " + ["", "Kohle fehlt", "staut sich", "Loch leer", "voll", "nichts da", "Wasser fehlt", "Antrieb fehlt", "zu wenig Strom", "kein Ziel", "keine Ader", "kein Himmel", "kein Empfänger"][warn])
 		elif u >= 0.0:
 			zeilen.append("%d %%" % roundi(u * 100.0))
 			if m.beh == "prozessor":

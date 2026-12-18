@@ -46,7 +46,7 @@ func handle(tool: String, mc: Vector2i, edge: bool, held: bool, released: bool) 
 	var rect := Rect2i(mini(a.x, mc.x), mini(a.y, mc.y), absi(a.x - mc.x) + 1, absi(a.y - mc.y) + 1)
 	rect.size = Vector2i(mini(rect.size.x, MAX_W), mini(rect.size.y, MAX_H))
 	var demolish := tool == "*abriss"
-	machines.select_color = Color("#ff6a55") if demolish else Color("#5fe8ee")
+	machines.select_color = Color("#ff6a55") if demolish else Color("#ffd84a") if tool == "*siegel" else Color("#5fe8ee")
 	machines.select = rect if dragging else Rect2i()
 	machines.select_ids = ids_in(rect, filter if demolish else "alles", demolish)
 	if not dragging and not machines.select_ids.is_empty():
@@ -55,6 +55,9 @@ func handle(tool: String, mc: Vector2i, edge: bool, held: bool, released: bool) 
 	if not released or _start.x < 0:
 		return
 	_start = Vector2i(-1, -1)
+	if tool == "*siegel":
+		game._send("req_siegel", [rect])
+		return
 	if demolish:
 		if rect.size == Vector2i.ONE and machines.select_ids.is_empty():
 			# einzelner Klick auf eine Mauer: ein kleines Stück, ohne Maschinen daneben zu treffen
@@ -148,14 +151,14 @@ func mirror() -> void:
 	clip.walls = clip.walls.map(func(c): return Vector2i(clip.w - 1 - c.x, c.y))
 
 
-func clip_cost() -> Dictionary:
+func clip_cost(c: Dictionary = clip) -> Dictionary:
 	var sum := {}
-	if clip.is_empty():
+	if c.is_empty():
 		return sum
-	for it in clip.items:
+	for it in c.items:
 		_add(sum, _cost(it))
-	if not clip.walls.is_empty():
-		_add(sum, Defs.cost_ids("wand", clip.walls.size()))
+	if not c.walls.is_empty():
+		_add(sum, Defs.cost_ids("wand", c.walls.size()))
 	return sum
 
 
@@ -165,6 +168,8 @@ func _handle_paste(mc: Vector2i, edge: bool) -> void:
 		return
 	var o := mc - Vector2i(clip.w / 2, clip.h / 2)
 	var near: bool = game.local.position.distance_to(Vector2(mc) * 2.0) <= (game.DIG_RANGE + 40) * 2.0
+	var fern: bool = not near and game.kann("fernbau")      # Pollen-Drohnen
+	near = near or fern
 	var items: Array = []
 	var all_ok := near
 	for it in clip.items:
@@ -180,6 +185,8 @@ func _handle_paste(mc: Vector2i, edge: bool) -> void:
 		var walls := PackedInt32Array()
 		for c in clip.walls:
 			walls.append_array([c.x + o.x, c.y + o.y])
+		if fern:
+			game.zug.schwarm(Vector2(mc) * 2.0)
 		game._send("req_paste", [clip.items.map(func(it): return [it.type, it.x + o.x, it.y + o.y, it.w, it.h, it.dir, it.cfg]), walls])
 
 
@@ -192,7 +199,7 @@ func _add(sum: Dictionary, c: Dictionary) -> void:
 
 func _cost(m: Dictionary) -> Dictionary:
 	var lane := str(Defs.machines[m.type].get("line", "")) != ""
-	return Defs.cost_ids(m.type, (int(m.h) if m.beh == "aufzug" else int(m.w)) if lane else 0)
+	return Defs.cost_ids(m.type, (int(m.h) if m.beh == "aufzug" else maxi(int(m.w), int(m.h)) if m.beh == "rohr" else int(m.w)) if lane else 0)
 
 
 ## Nimmt eine Maschine weg, Kosten und Inhalt gehen ins Inventar. Gibt eine leere Kopie zurück.
@@ -219,11 +226,15 @@ func remove_machine(inv: Dictionary, id: int) -> Dictionary:
 ## Baut aus einer Kopie. id > 0 = unter der alten Nummer. Ergebnis: "" oder Grund
 func place_machine(inv: Dictionary, t: Dictionary, id: int = 0) -> Array:
 	var d: Dictionary = Defs.machines.get(t.type, {})
-	if d.is_empty() or not d.get("buildable", true) or str(d.behavior) == "wand" or not game.unlocked.has(t.type):
+	if d.is_empty() or not d.get("buildable", true) or str(d.behavior) in ["wand", "setzling"] or not game.unlocked.has(t.type):
 		return [0, "gesperrt"]
 	var line := str(d.get("line", ""))
 	var w := clampi(int(t.w), 2, int(d.get("max_len", 200))) if line == "h" else int(d.w)
 	var h := clampi(int(t.h), 4, int(d.get("max_len", 200))) if line == "v" else int(d.h)
+	if str(d.behavior) == "rohr":
+		# liegt oder steht, immer gleich dick
+		w = clampi(int(t.w), 2, int(d.max_len)) if int(t.w) >= int(t.h) else int(d.h)
+		h = int(d.h) if int(t.w) >= int(t.h) else clampi(int(t.h), 2, int(d.max_len))
 	if not machines.can_place(t.type, int(t.x), int(t.y), w, h):
 		return [0, "platz"]
 	var cost := _cost({"type": t.type, "beh": str(d.behavior), "w": w, "h": h})

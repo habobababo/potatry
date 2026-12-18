@@ -206,6 +206,32 @@ def stoff(k):
         for x, z, r in ((-6, 4, 2.9), (1, 6.5, 2.2), (5.8, 1.5, 3.2), (-2, -1.5, 3.4), (-8, -5, 2.3), (3.5, -6.5, 2.8), (9.6, -8.8, 2.2)): rock(x, z, r, om, -5.6 if r < 2.5 or x < 9 else -8.4, x + 9, rough=.5, sub=2, flat=True)
     elif k == "glas": gm = crystal("#c6f2fa", "#8fe0ee", .18); [poly(p, gm, y, 1.6, .5) for p, y in (([(-11, -11), (-4.5, -12.5), (-1, 4), (-6.5, 11)], 0), ([(-3, -12.5), (5.5, -11), (4.4, 1), (.6, 7.5)], -3), ([(5, -12.4), (12, -9.5), (9.4, 3.5), (5.6, -2)], 0))]; [curve([(a, -5, b), (c, -5, d)], .4, glow("#ffffff", .9)) for a, b, c, d in ((-8, -6, -5.4, 4), (0, -8, 1.6, 1), (8, -8, 8.4, -2))]
     elif k in ("kupfer", "eisen", "gold"): m = metal({"kupfer": "#e07f44", "eisen": "#c3cbda", "gold": "#ffca38"}[k], .2); barren(-6.2, -11, m, -2, 12); barren(6.2, -11, m, -2, 12); barren(0, -4.4, m, 0, 12); barren(0, -4.4, m, 0, 12); ball((-4.6, -5, 0.6), .7, glow("#ffffff", .9), (1.6, .3, .4))
+    elif k == "asche":
+        am = stone("#b9b4c4", .9); rock(0, -6, 11, am, 0, 3, (1.1, .8, .55), .2, 5); rock(-1, -1.6, 7, stone("#cdc9d6", .9), -1, 4, (1.1, .8, .6), .2, 5)
+        for i in range(7): random.seed(i); rock(random.uniform(-9, 9), random.uniform(-10, 0), 1.1, stone("#6d6779"), -7, i)
+    elif k == "schlacke":
+        for x, z, r, y in ((-6, -6, 6.4, 0), (5.6, -6.4, 6.8, -1), (0, 2, 6.6, 0), (-1, -9, 4, -6)): rock(x, z, r, stone("#6a5568", .3), y, int(x + 20), (1, .8, .9), .5, 3)
+        for x, z in ((-5, -4), (5, -4), (1, 3.6), (-1, -8)): ball((x, -6.6, z), 1.3, glow("#ff8a3a", 1.3), (1.5, .4, .7))
+    elif k == "spule":
+        for i in range(7): box(-8.4 + i * 2.4, -8, -6.3 + i * 2.4, 8, metal("#f08a5a", .2), 0, 15, 1)
+        for x in (-11, 8.6): box(x, -11, x + 2.4, 11, plain("#f4ecd8", .5), 0, 19, .5)
+        box(-13, -1.6, 13, 1.6, metal("#aab4c8", .25), 0, 3, .4)
+    elif k == "batterie":
+        box(-7.6, -12, 7.6, 8, metal("#8d82d6", .35), 0, 12, 1.4); box(-7.9, 3, 7.9, 8.4, metal("#ffc84a", .3), 0, 12.6, 1); box(-3, 8, 3, 11.6, metal("#aab4c8", .25), 0, 5, .6)
+        poly([(0, 1), (-4, -4.6), (-.6, -4.6), (-2, -10), (4.4, -3.4), (1, -3.4), (3.2, 1)], glow("#ffe27a", 1.2), -6.6, .7, .1)
+    elif k == "manalinse":
+        disc(0, 0, 12, metal("#ffc84a", .25), 0, 4, .9); disc(0, 0, 9.6, glow("#7ff0f8", .6), -2, 2.6, 1.2); curve([(-5.4, -4.4, 2), (-2.6, -4.4, 5.4), (1.6, -4.4, 6.4)], .8, plain("#ffffff", .1))
+    elif k == "treibstoff":
+        box(-8.6, -12, 8.6, 8, metal("#e5484d", .35), 0, 10, 1.6); box(-9, -4.6, 9, -2.4, metal("#ffc84a", .3), 0, 10.8, .4); curve([(-5, 0, 8), (-5, 0, 11.6), (3, 0, 11.6), (3, 0, 8)], .9, metal("#aab4c8", .25)); box(4.6, 7.4, 8, 10.6, metal("#aab4c8", .25), 0, 4, .5)
+        poly([(0, 5.6), (-3, .6), (-2.4, -1.4), (0, -2), (2.4, -1.4), (3, .6)], glow("#ffd27a", 1), -5.6, .6, .3)
+    elif k == "platte":
+        for i in range(3): box(-12.4 + i * 1.6, -11 + i * 6.6, 9.2 + i * 1.6, -5.4 + i * 6.6, metal(("#aab4c8", "#bcc6d8", "#d3dbe8")[i], .22), -i * 1.4, 12, .7); ball((-10 + i * 1.6, -6.4 - i * 1.4, -8.2 + i * 6.6), .9, metal("#ffc84a", .3)); ball((6.8 + i * 1.6, -6.4 - i * 1.4, -8.2 + i * 6.6), .9, metal("#ffc84a", .3))
+    elif k == "zahnrad":
+        pts = []
+        for i in range(10):
+            a_ = i * math.tau / 10
+            for da, rr in ((-.33, 9.6), (-.19, 13), (.19, 13), (.33, 9.6)): pts.append((rr * math.cos(a_ + da * .63), rr * math.sin(a_ + da * .63)))
+        poly(pts, metal("#e0a04c", .25), 0, 4, .6); disc(0, 0, 7.2, metal("#c98538", .3), -2.4, 1, .3); disc(0, 0, 3.4, plain("#3a2a3a", .9), -3.2, .8, .1)
     elif k == "ofenkartoffel":
         kartoffel(0, -3, 10.2, "#a8642c", 0, -.12, 4); s = N("inn", .7); a = s.noise(1.1, 5); s.col(s.mix(s.mr(a, .35, .65), "#ffe07a", "#fff6cc")); s.bump(a, .9, .6); ball((0, -6.5, 1.0), 5.4, s.m, (1.35, .7, .62), (0, -.12, 0)); box(-2, 1.8, 2.4, 4.8, plain("#ffd23a", .3, .5), -10, 3.4, .7); [curve([(x, 0, 8), (x + 1.4, 0, 10.5), (x - .6, 0, 13.5)], [.2, .5, .08], plain("#efe9f7", .9)) for x in (-5, .5, 5.5)]
     elif k == "staerke": s = cloth("#f1ead8"); o = rock(0, -3.5, 10.5, s, 0, 3, (1, .8, 1.0), .12, 5); ball((0, 0, 8), 4.6, s, (1.2, .9, .6)); curve([(-4.4, -2.4, 6.4), (0, -4.4, 6.0), (4.4, -2.4, 6.4)], .7, leather("#a5743f")); kartoffel(0, -4.4, 3.4, "#d3a05c", -8.2, -.2, 2)
@@ -235,7 +261,7 @@ def tomate_frucht():
     for i in range(6): a_ = i * math.tau / 6 + .25; d = Vector((math.cos(a_), math.sin(a_), 0)); ribbon([tuple(d * 9 * t + Vector((0, 0, 7 + 1.6 * math.sin(t * 2.4) - 4.2 * t * t))) for t in [j / 7 for j in range(8)]], [.5 + 2 * math.sin(math.pi * (j / 7) ** .6) * (1 - j / 7) ** .35 for j in range(8)], [(-d.y, d.x, 0)] * 8, g, g, .4)
     curve([(0, 0, 6.5), (.2, 0, 10), (2, -.2, 12.5)], [1.4, 1.1, 1.3], g)
 
-MATS = "erde sand stein grundgestein wasser lava knolle kohle kupfererz glas kupfer ofenkartoffel staerke mauer tomate ketchup holz laub eisenerz eisen golderz gold manakristall basalt".split()
+MATS = "erde sand stein grundgestein wasser lava knolle kohle kupfererz glas kupfer ofenkartoffel staerke mauer tomate ketchup holz laub eisenerz eisen golderz gold manakristall basalt platte zahnrad asche schlacke spule batterie manalinse treibstoff".split()
 
 
 def main(only):

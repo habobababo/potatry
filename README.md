@@ -28,6 +28,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | Strg + Z / Strg + Y | rückgängig / wiederholen |
 | Strg + X / C / V | ausschneiden / kopieren / einfügen |
 | T | Forschung (Tech-Tree) |
+| M | Karte · Mausrad vergrößert, Ziehen verschiebt |
 | E | Maschine unter der Maus einstellen · Truhe öffnen · am Bett: schlafen |
 | F | Waffe ziehen, nochmal F = nächste Waffe · Linksklick = angreifen |
 | C | Werkbank (Spitzhacken und Waffen) |
@@ -50,7 +51,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | B | Spitzhacke / Fenster schließen · halten = einrollen und losrollen |
 | Steuerkreuz | links drehen, ohne Werkzeug Fabrikansicht · rechts essen · hoch/runter zoomen |
 | L3 / R3 | rückgängig / Maschine nachbauen |
-| Ansicht / Menü | Forschung / Pause |
+| Ansicht / Menü | Buch öffnen und blättern / Pause |
 
 In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 
@@ -80,6 +81,25 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus. Über einer tiefen Ader liefert er ohne Ende
   150 Teile pro Minute (Welten ab 0.10).
+* **Setzling, Fäller** (ab 0.11) – Baumfarm: Der Fäller erntet Bäume bis 28 Zellen zu jeder Seite, sie wachsen nach.
+* **Windrad, Wasserrad** (ab 0.11) – Antrieb: versorgte Maschinen (`kraft`) laufen bis doppelt so schnell.
+* **Gießerei** (Stufe 3, ab 0.11) – 2 Eisen → Eisenplatte, Eisenplatte + Kupfer → Zahnrad. Braucht Kohle.
+* **Pumpe, Rohr** (Stufe 3, ab 0.11) – Flüssigkeit von unten in alles, was die Rohre berühren. Ab 150 Zellen endlos.
+* **Dampfkessel** (Stufe 4, ab 0.11) – 2 Wasser + Kohle oder Ketchup → starker Antrieb, aus 4 Kohle bleibt 1 Asche.
+* **Dampfhammer** (Stufe 4, ab 0.11) – 2 Eisenerz → Eisenplatte + Schlacke, 3 Eisen → 2 Platten. Nur mit Antrieb.
+* **Müllgrube** (ab 0.11) – vernichtet alles, was hineinkommt.
+* **Generator, Strommast, Stromspeicher** (Stufe 5, ab 0.11) – 12 Antrieb → 12 Strom; ein Mast versorgt 48 Zellen
+  ringsum und verbindet sich bis 95 Zellen weit.
+* **Wickelmaschine, Lichtbogenofen** (Stufe 5, ab 0.11) – Spulen und Batterien; Schmelzen ohne Kohle, nur mit Antrieb.
+* **Sensor, Schalter** (Stufe 5, ab 0.11) – schalten Funkfarben, auf die Maschinen hören.
+* **Bahnhof, Bahnstütze** (Stufe 5, ab 0.11) – Schwebebahn, 300 Teile je Wagen, Stützen bis 150 Zellen auseinander.
+* **Manaherd** (Stufe 6, ab 0.11) – 60 Antrieb ohne Brennstoff, steht über einer Manakristall-Ader bis 400 Zellen tief.
+* **Basaltbohrer** (Stufe 6, ab 0.11) – 400 Zellen tief, zapft die tiefste Ader an, 600 pro Minute.
+* **Teleport-Trichter** (Stufe 6, ab 0.11) – Sender und Empfänger derselben Farbe, nur der Sender braucht Antrieb.
+* **Gewächshaus** (Stufe 6, ab 0.11) – 2 Wasser + Erde → 2 Tomaten, mit Asche → 4.
+* **Raffinerie, Linsenschleifer** (Stufe 6, ab 0.11) – Ketchup + Stärke → 2 Treibstoff; 2 Glas + Manakristall →
+  Manalinse. Nur mit Antrieb.
+* **Startrampe** (letzte Stufe, ab 0.11) – baut eine Sonde, die Manakristalle und Gold holt. Braucht freien Himmel.
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
 
 ## Evolution
@@ -114,6 +134,7 @@ Am Anfang reichen die Wurzeln 45 Zellen.
 In Welten ab 0.10 (Regelwerk 3) zählt der **Appetit**: Teile pro Minute, die eine Zeit lang gleichzeitig ankommen müssen
 (`appetit` und `halten` in `data/progress.json`). Bekommt sie auch den Appetit der vorigen Stufe weiter, laufen alle
 Maschinen 25 % schneller. Ältere Welten sammeln wie bisher die Summen aus `goal`.
+Welten ab 0.11 (Regelwerk 4) nehmen die Werte aus `ab11` der jeweiligen Stufe.
 
 ## Tag, Nacht und Tomaten
 
@@ -243,6 +264,14 @@ Aufbau:
 | `scripts/tipps.gd` | Hinweise über der Figur |
 | `scripts/fabrik.gd` | tiefe Adern, Durchsatzmessung, Appetit der Mutterpotato |
 | `scripts/fabrikansicht.gd` | Fabrikansicht (Alt) |
+| `scripts/antrieb.gd` | Wind- und Wasserrad, Baumfarm, zielende Werfer, Blattkrone |
+| `scripts/karte.gd` | Karte (M) |
+| `scripts/rohre.gd` | Pumpen, Rohrnetze, Dampfkessel |
+| `scripts/strom.gd` | Stromnetz, Sensoren, Schalter, Funkfarben |
+| `scripts/zug.gd` | Schwebebahn, Pollen-Drohnen |
+| `scripts/siegel.gd` | Werke messen und versiegeln |
+| `scripts/mana.gd` | Teleport-Trichter, Startrampe und Sonde |
+| `scripts/bauplan.gd` | Baupläne (N), gespeichert in `user://bauplaene.json` |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |
 | `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Mustern, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Höhlenwand |

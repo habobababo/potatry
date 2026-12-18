@@ -434,11 +434,16 @@ func try_output(x: int, y: int, mat: int, from_id: int) -> bool:
 	if c == 0:
 		cells[i] = mat
 		_touch(i)
+		if machines.game.siegel.misst:
+			machines.game.siegel.fluss(from_id, 0, x, y, mat)
 		return true
 	if c == _MACH:
 		var o := owner_map[i]
 		if o != 0 and o != from_id:
-			return machines.absorb_id(o, mat, x, y)
+			machines.von = from_id
+			var ok: bool = machines.absorb_id(o, mat, x, y)
+			machines.von = 0
+			return ok
 	return false
 
 

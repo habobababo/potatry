@@ -36,9 +36,21 @@ func default_cfg(beh: String) -> Dictionary:
 			return {"mode": "reihum", "outs": [["", 1], ["", 1], ["", 1]]}
 		"werfer":
 			return {"angle": 45, "power": 8, "interval": 3, "spread": 1}
+		"faeller":
+			return {"filter": ""}
 		"lager":
 			# was seitlich herauskommt: "-" = nichts, "" = alles, sonst ein Material
 			return {"out": "-"}
+		"sensor":
+			return {"was": "", "ab": 500, "mehr": true, "kanal": 1}
+		"schalter":
+			return {"an": false, "kanal": 1}
+		"teleport":
+			return {"auf": true, "kanal": 1}
+		"rampe":
+			return {"auto": false}
+		"bahnhof":
+			return {"auf": true, "filter": "", "name": ""}
 	return {}
 
 
@@ -65,6 +77,8 @@ func can_place(type: String, x: int, y: int, w: int = 0, hh: int = 0) -> bool:
 		for xx in range(x, x + w):
 			if world.cells[yy * world.W + xx] != 0:
 				return false
+	if str(d.behavior) == "setzling":
+		return game.antrieb.pflanzbar(x + w / 2, y + h)
 	return true
 
 
@@ -109,6 +123,8 @@ func remove(id: int) -> Dictionary:
 	if not list.has(id):
 		return {}
 	var m: Dictionary = list[id]
+	if int(m.get("sg", 0)) > 0 and game.is_host:
+		game.siegel.oeffne(int(m.sg))
 	_clear_cells(m)
 	list.erase(id)
 	queue_redraw()
@@ -221,6 +237,19 @@ func absorb_id(id: int, mat: int, x: int = -1, y: int = -1) -> bool:
 
 
 func absorb(m: Dictionary, mat: int, x: int = -1, y: int = -1) -> bool:
+	if int(m.get("sg", 0)) > 0:
+		return game.siegel.nimm(m, mat)
+	if not _absorb(m, mat, x, y):
+		return false
+	if game.siegel.misst:
+		game.siegel.fluss(von, m.id, x, y, mat)
+	return true
+
+
+var von := 0          # wer gerade abgibt (0 = fällt frei), fürs Messen beim Versiegeln
+
+
+func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 	var d: Dictionary = Defs.machines[m.type]
 	match m.beh:
 		"band":
@@ -240,12 +269,34 @@ func absorb(m: Dictionary, mat: int, x: int = -1, y: int = -1) -> bool:
 			if m.n >= buffer(m, 100):
 				return false
 		"prozessor":
-			if not Defs.accepts.get(m.type, {}).has(mat):
+			if not Defs.accepts.get(m.type, {}).has(mat) or not _passt_rezept(m, mat):
 				return false
 			if d.has("fuel") and mat == Defs.mid(str(d.fuel)) and _fuel_free(m):
 				return true        # gemischte Bänder laufen weiter, die Kohle verglüht
 			if int(m.buf.get(mat, 0)) >= 40:
 				return false
+		"kessel":
+			if not game.rohre.kessel_nimmt(m, mat):
+				return false
+		"grube":
+			m.mv = world.tick
+			return true
+		"teleport":
+			if not m.cfg.get("auf", true) or m.n >= game.mana.PUFFER:
+				return false
+		"rampe":
+			if not game.mana.rampe_nimmt(m, mat):
+				return false
+		"bahnhof":
+			if not m.cfg.get("auf", true) or m.n >= game.zug.LAGER or not game.zug.nimmt(m, mat):
+				return false
+		"faeller":
+			# Asche düngt: zehn Stück je Baum
+			if mat != Defs.mid("asche") or m.fuel >= 100:
+				return false
+			m.fuel += 1
+			game.fabrik.verbraucht(mat, 1)
+			return true
 		"ziel":
 			game.deliver(mat)
 			game.fabrik.geliefert(mat)
@@ -278,7 +329,16 @@ func _first(dict: Dictionary) -> int:
 
 
 func tick_all() -> void:
+	var sg: Node2D = game.siegel
 	for m in list.values():
+		if int(m.get("sg", 0)) > 0:
+			if m.beh == "aufzug" and world.tick % 2 == 0:
+				_scoop(m)
+			continue
+		if int(m.cfg.get("sig", 0)) != 0 and not game.strom.darf(m):
+			m.warn = 0
+			continue
+		sg.wer = m.id
 		match m.beh:
 			"band":
 				_tick_band(m)
@@ -300,16 +360,46 @@ func tick_all() -> void:
 				_tick_bohrer(m)
 			"lager":
 				_tick_lager(m)
+			"faeller":
+				game.antrieb.tick_faeller(m)
+			"kessel":
+				game.rohre.tick_kessel(m)
 		if game.fabrik.bonus and world.tick % 4 == 0:
-			match m.beh:
-				"sieb":
-					_tick_sieb(m)
-				"prozessor":
-					_tick_prozessor(m)
-				"bohrer":
-					_tick_bohrer(m)
+			_schritt(m)
+		if game.antrieb.extra(m):
+			_schritt(m)
 		if world.tick % 30 == 0:
 			_check_warn(m)
+	sg.wer = 0
+
+
+## Ein zusätzlicher Arbeitsschritt (Dank der Mutterpotato, Antrieb)
+func _schritt(m: Dictionary) -> void:
+	match m.beh:
+		"sieb":
+			_tick_sieb(m)
+		"prozessor":
+			_tick_prozessor(m)
+		"bohrer":
+			_tick_bohrer(m)
+		"faeller":
+			game.antrieb.tick_faeller(m)
+
+
+## Gewähltes Rezept einer Maschine (Material-ID des Ergebnisses, 0 = automatisch)
+func rezept(m: Dictionary) -> int:
+	return maxi(0, Defs.mid(str(m.cfg.get("rezept", ""))))
+
+
+## Nimmt die Maschine bei ihrem gewählten Rezept dieses Material an?
+func _passt_rezept(m: Dictionary, mat: int) -> bool:
+	var rz := rezept(m)
+	if rz == 0 or mat == Defs.mid(str(Defs.machines[m.type].get("fuel", ""))):
+		return true
+	for r in Defs.recipes:
+		if r.machine == m.type and r.out.has(rz) and r.in.has(mat):
+			return true
+	return false
 
 
 ## Lagertruhe: gibt auf Wunsch seitlich aus
@@ -325,7 +415,7 @@ func _tick_lager(m: Dictionary) -> void:
 
 # ---------------------------------------------------------------- Warnzeichen
 
-const WARN_TEXT := ["", "Kohle fehlt", "Verstopft – die Ausgabe ist blockiert", "Bohrloch leer – hier gibt es nichts mehr", "Voll"]
+const WARN_TEXT := ["", "Kohle fehlt", "Verstopft – die Ausgabe ist blockiert", "Bohrloch leer – hier gibt es nichts mehr", "Voll", "Keine Flüssigkeit darunter", "Wasser fehlt", "Antrieb fehlt: Dampfkessel, Rad oder Strommast in die Nähe bauen", "Zu wenig Strom: mehr Generatoren oder Antrieb bauen", "Kein Bahnhof nimmt die Ladung: Stützen, Filter und Platz prüfen", "Keine Manakristall-Ader darunter", "Kein freier Himmel über der Rampe", "Kein Empfänger in dieser Farbe"]
 
 
 ## Was fehlt der Maschine? 0 = nichts, sonst Nummer in WARN_TEXT
@@ -335,9 +425,39 @@ func _trouble(m: Dictionary) -> int:
 		"prozessor":
 			if m.on >= 40:
 				return 2
+			if Defs.machines[m.type].get("braucht", false) and float(m.get("kraft", 0.0)) <= 0.0 and (m.prog > 0 or _has_recipe(m)):
+				return 7
 			var fuel := Defs.mid(str(Defs.machines[m.type].get("fuel", "")))
 			if fuel >= 0 and m.prog <= 0 and m.fuel <= 0 and m.n > 0 and int(m.buf.get(fuel, 0)) <= 0 and not _fuel_free(m) and _has_recipe(m):
 				return 1
+		"kessel":
+			return game.rohre.kessel_warn(m)
+		"pumpe":
+			if m.get("leer", false):
+				return 5
+		"generator":
+			if float(m.get("kraft", 0.0)) <= 0.0:
+				return 7
+			if m.get("knapp", false):
+				return 8
+		"managlut":
+			if float(m.get("kraft", 0.0)) <= 0.0:
+				return 10
+		"rampe":
+			if m.get("zu", false):
+				return 11
+		"teleport":
+			if m.cfg.get("auf", true) and m.n > 0:
+				if m.get("kein_ziel", false):
+					return 12
+				if float(m.get("kraft", 0.0)) <= 0.0:
+					return 7
+		"bahnhof":
+			if m.get("kein_ziel", false) and m.on > 0:
+				return 9
+		"faeller":
+			if m.n > 500 and stuck:
+				return 2
 		"bohrer":
 			if m.n >= buffer(m, 60) and stuck:
 				return 2
@@ -359,8 +479,9 @@ func _trouble(m: Dictionary) -> int:
 
 
 func _has_recipe(m: Dictionary) -> bool:
+	var rz := rezept(m)
 	for r in Defs.recipes:
-		if r.machine != m.type:
+		if r.machine != m.type or rz > 0 and not r.out.has(rz):
 			continue
 		var ok := true
 		for k in r.in:
@@ -465,7 +586,7 @@ func _band_hand_off(m: Dictionary, mat: int) -> bool:
 		var ax: int = m.x + m.w if m.dir > 0 else m.x - 1
 		for yy in [m.y, m.y + 1, m.y + 2]:
 			if world.inside(ax, yy) and world.owner_map[yy * world.W + ax] != 0 and world.cells[yy * world.W + ax] == Defs.MACH:
-				return absorb_id(world.owner_map[yy * world.W + ax], mat, ax, yy)
+				return _weiter(m, world.owner_map[yy * world.W + ax], mat, ax, yy)
 		return world.try_output(ax, m.y, mat, m.id)
 	var ex: int = m.x + m.w if m.dir > 0 else m.x - 1
 	for yy in [m.y - 1, m.y, m.y + 1]:
@@ -473,8 +594,15 @@ func _band_hand_off(m: Dictionary, mat: int) -> bool:
 			continue
 		var o: int = world.owner_map[yy * world.W + ex]
 		if o != 0 and o != m.id and world.cells[yy * world.W + ex] == Defs.MACH:
-			return absorb_id(o, mat, ex, yy)
+			return _weiter(m, o, mat, ex, yy)
 	return world.try_output(ex, m.y - 1, mat, m.id) or world.try_output(ex, m.y, mat, m.id)
+
+
+func _weiter(m: Dictionary, o: int, mat: int, x: int, y: int) -> bool:
+	von = m.id
+	var ok := absorb_id(o, mat, x, y)
+	von = 0
+	return ok
 
 
 ## Aufzug: loses Material links und rechts am Fuß aufschaufeln
@@ -487,16 +615,18 @@ func _scoop(m: Dictionary) -> void:
 			var c: int = world.cells[i]
 			if c == 0 or c >= world.FIXED or c == Defs.MACH or Defs.kind[c] == Defs.STATIC or Defs.hardness[c] == 0:
 				continue
-			if _band_put(m, c, 0.5):
+			if game.siegel.nimm(m, c) if int(m.get("sg", 0)) > 0 else _band_put(m, c, 0.5):
 				world.cells[i] = 0
 				world._touch(i)
+				if game.siegel.misst and int(m.get("sg", 0)) == 0:
+					game.siegel.fluss(0, m.id, side, yy, c)
 			return
 
 
 ## Clients bewegen Bandinhalte selbst weiter (nur Anzeige, der Host bleibt maßgeblich)
 func tick_bands_visual() -> void:
 	for m in list.values():
-		if not carries(m) or m.ip.is_empty():
+		if not carries(m) or m.ip.is_empty() or int(m.get("sg", 0)) > 0 or not game.strom.darf(m):
 			continue
 		var ip: PackedFloat32Array = m.ip
 		var limit := float(length(m)) - 0.5
@@ -566,6 +696,30 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 			plan.why = "Kein Platz"
 		elif n < want:
 			plan.why = "gekürzt (Hindernis)"
+		return plan
+	if beh == "rohr":
+		var hoch := absi(y1 - y0) > absi(x1 - x0)
+		var step := (1 if y1 > y0 else -1) if hoch else (1 if x1 >= x0 else -1)
+		var want := mini((absi(y1 - y0) if hoch else absi(x1 - x0)) + 1, maxlen)
+		if want < 2:
+			want = int(d.get("w", 12))
+		var los := 0
+		# in einem Rohr oder einer Maschine angesetzt: an ihrem Rand beginnen
+		while los < 14 and at_cell(x0 + (0 if hoch else los * step), y0 + (los * step if hoch else 0)).size() > 0:
+			los += 1
+		var n := 0
+		for k in range(los, maxi(want, los + 2)):
+			if not (_free_row(x0, y0 + k * step, th) if hoch else _free_col(x0 + k * step, y0, th)):
+				break
+			n += 1
+		plan.len = n
+		plan.w = th if hoch else n
+		plan.h = n if hoch else th
+		plan.x = x0 if hoch else (x0 + los if step > 0 else x0 - los - n + 1)
+		plan.y = y0 if not hoch else (y0 + los if step > 0 else y0 - los - n + 1)
+		plan.ok = n >= 2
+		if not plan.ok:
+			plan.why = "Kein Platz"
 		return plan
 	# Mauer
 	var vertical := absi(y1 - y0) > absi(x1 - x0)
@@ -840,6 +994,8 @@ func werfer_muzzle(m: Dictionary) -> Array:
 
 
 func _tick_werfer(m: Dictionary) -> void:
+	if game.antrieb.bewacht(m):
+		return
 	m.timer += 1
 	if m.timer < int(m.cfg.get("interval", 3)):
 		return
@@ -872,6 +1028,12 @@ func _tick_prozessor(m: Dictionary) -> void:
 				m.out[mat] = c
 			m.on -= 1
 			game.fabrik.raus(m)
+	if d.get("braucht", false):
+		# läuft nur mit Antrieb, und so schnell, wie er reicht
+		m.kb = float(m.get("kb", 0.0)) + float(m.get("kraft", 0.0))
+		if m.kb < 1.0:
+			return
+		m.kb -= 1.0
 	if m.prog > 0:
 		game.fabrik.arbeitet(m)
 		m.prog = maxi(0, m.prog - work(m))
@@ -886,9 +1048,10 @@ func _tick_prozessor(m: Dictionary) -> void:
 	if m.on >= 40:
 		return
 	var fuel_id := Defs.mid(str(d.get("fuel", "")))
+	var rz := rezept(m)
 	for ri in Defs.recipes.size():
 		var r: Dictionary = Defs.recipes[ri]
-		if r.machine != m.type:
+		if r.machine != m.type or rz > 0 and not r.out.has(rz):
 			continue
 		var ok := true
 		for k in r.in:
@@ -1172,6 +1335,43 @@ func _part(tex: Texture2D, at: Vector2, box: Rect2, rot: float = 0.0, sc: Vector
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## Kleiner Pfeil: auf = hinauf in den Wagen, sonst herunter
+func _pfeil(p: Vector2, auf: float) -> PackedVector2Array:
+	return PackedVector2Array([p + Vector2(-2.6, 1.6 * auf), p + Vector2(0, -2.2 * auf), p + Vector2(2.6, 1.6 * auf)])
+
+
+## Dampfwölkchen über einem Schlot
+func _dampf(p: Vector2, t: float, id: int) -> void:
+	for k in 4:
+		var f := fmod(t * 0.5 + k * 0.25 + id * 0.13, 1.0)
+		draw_circle(p + Vector2(sin(f * 5.0 + k) * 2.0 + f * 5.0, -f * 18.0), 1.5 + f * 3.5, Color(1, 1, 1, 0.45 * (1.0 - f)))
+
+
+## Rohr mit Sichtfenster: Farbe und Füllstand zeigen, was darin fließt
+func _draw_rohr(m: Dictionary, r: Rect2) -> void:
+	var hoch: bool = m.h > m.w
+	var quer := Vector2(1, 0) if hoch else Vector2(0, 1)
+	var lang := Vector2(0, 1) if hoch else Vector2(1, 0)
+	var l: float = r.size.dot(lang)
+	draw_rect(r, Color("#7a3f34"))
+	draw_rect(Rect2(r.position + quer * 0.5, r.size - quer), Color("#d9785c"))
+	draw_rect(Rect2(r.position + quer * 0.8, lang * l + quer * 0.7), Color("#ffb79c"))
+	var mat := int(m.rec)
+	draw_rect(Rect2(r.position + quer * 1.6 + lang, lang * maxf(0.0, l - 2.0) + quer * 1.2), Color("#3a2340"))
+	if mat > 0 and mat < Defs.materials.size() and m.prog > 0:
+		draw_rect(Rect2(r.position + quer * 1.6 + lang, lang * maxf(0.0, l - 2.0) + quer * 1.2), Color(Defs.colors[mat].lightened(0.15), 0.35 + 0.65 * minf(1.0, m.prog / 60.0)))
+	var k := 0.0
+	while k < l:
+		draw_rect(Rect2(r.position + lang * k - quer * 0.4, lang * 1.4 + quer * (r.size.dot(quer) + 0.8)), Color("#ffc84a"))
+		k += 16.0
+	draw_rect(Rect2(r.position + lang * (l - 1.4) - quer * 0.4, lang * 1.4 + quer * (r.size.dot(quer) + 0.8)), Color("#ffc84a"))
+
+
+## Drehwinkel eines Rads; steht still, wenn es keinen Antrieb liefert
+func _dreh(m: Dictionary, t: float, tempo: float) -> float:
+	return fmod(t * tempo, TAU) + int(m.id) if float(m.get("kraft", 0.0)) > 0.0 else 0.4
+
+
 ## Ausgabe-Rutsche an der Seite
 func _chute(x: float, y: float, dir: int) -> void:
 	var tex := _art("rutsche")
@@ -1325,11 +1525,96 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 					stroke = 1.0 - pow(1.0 - stroke, 3.0)
 				_spr(tex, r)
 				_part(kol, Vector2(r.position.x + 10.0, r.end.y - 13.4 + stroke * 5.0), Rect2(-7, -8, 14, 10))
+			elif m.type == "giesserei":
+				var tex := _art("giesserei")
+				var glut := _art("giesserei_glut")
+				if tex == null:
+					return false
+				_spr(tex, r)
+				if glut and m.prog > 0:
+					_spr(glut, r, false, Color(1, 1, 1, 0.75 + 0.25 * sin(t * 9.0)))
+			elif m.type == "hammer":
+				var tex := _art("hammer")
+				var kopf := _art("hammer_kopf")
+				if tex == null or kopf == null:
+					return false
+				var hub := 0.0
+				if m.prog > 0 and float(m.get("kraft", 0.0)) > 0.0:
+					hub = 1.0 - pow(absf(sin(t * 5.0 + int(m.id))), 0.5)
+					_dampf(Vector2(r.position.x + 12, r.position.y), t, int(m.id))
+				_part(kopf, Vector2(r.position.x + 12.0, r.end.y - 15.5 + hub * 2.6), Rect2(-7, -9, 14, 12))
+				_spr(tex, r)
+			elif m.type == "eofen":
+				var tex := _art("eofen")
+				var glut := _art("eofen_glut")
+				if tex == null:
+					return false
+				_spr(tex, r)
+				if glut and m.prog > 0 and float(m.get("kraft", 0.0)) > 0.0:
+					_spr(glut, r, randf() < 0.5, Color(1, 1, 1, 0.6 + 0.4 * randf()))
+			elif m.type == "wickler":
+				var tex := _art("wickler")
+				var rolle := _art("wickler_rolle")
+				if tex == null or rolle == null:
+					return false
+				_spr(tex, r)
+				var dreh := absf(sin(t * 12.0 + int(m.id))) * 0.22 + 0.78 if m.prog > 0 else 1.0
+				_part(rolle, Vector2(r.position.x + 12.0, r.end.y - 10.6), Rect2(-9, -6, 18, 12), 0.0, Vector2(1, dreh))
+			elif m.type == "schleifer":
+				var tex := _art("schleifer")
+				var linse := _art("schleifer_linse")
+				if tex == null or linse == null:
+					return false
+				_spr(tex, r)
+				var an_: bool = m.prog > 0 and float(m.get("kraft", 0.0)) > 0.0
+				_part(linse, Vector2(r.position.x + 10.0, r.end.y - 11.0), Rect2(-5, -5, 10, 10), t * 9.0 if an_ else 0.0)
+				if an_:
+					for k in 3:
+						var sf := fmod(t * 4.0 + k / 3.0, 1.0)
+						draw_circle(Vector2(r.position.x + 10.0 + (k - 1) * sf * 6.0, r.end.y - 14.5 + sf * sf * 8.0), 0.6, Color("#c8fbff", 1.0 - sf))
+			elif m.type in ["raffinerie", "gewaechshaus"]:
+				var tex := _art(m.type)
+				if tex == null:
+					return false
+				_spr(tex, r)
+				if m.type == "raffinerie" and m.prog > 0 and float(m.get("kraft", 0.0)) > 0.0:
+					_dampf(Vector2(r.position.x + 6, r.position.y + 2), t, int(m.id))
 			else:
 				return false
 			if m.fuel > 0:
 				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 1.4, Color("#1c1827"))
 				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 0.9, Color("#ffae3a"))
+		"bohrer" when m.type == "basaltbohrer":
+			var tex := _art("basaltbohrer")
+			var tip := _art("basaltbohrer_spitze")
+			if tex == null or tip == null:
+				return false
+			_part(tip, Vector2(r.position.x + 10.0 + sin(t * 34.0) * 0.4, r.end.y - 3.6), Rect2(-7, -10, 14, 13), 0.0, Vector2(1.0 if fmod(t * 16.0, 2.0) < 1.0 else -1.0, 1))
+			_spr(tex, r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 5.0, m.dir)
+			_fill_bar(m, r, buffer(m, 120))
+		"managlut":
+			var tex := _art("managlut")
+			if tex == null:
+				return false
+			if float(m.get("kraft", 0.0)) > 0.0:
+				for k in 3:
+					draw_circle(r.position + Vector2(14, 8), 10.0 + k * 4.0 + sin(t * 2.0 + k) * 1.5, Color("#4fe6f0", 0.10))
+			_spr(tex, r)
+		"teleport":
+			var tex := _art("teleport")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			var tc: Color = game.strom.FARBEN[clampi(int(m.cfg.get("kanal", 1)), 1, 6) - 1][1]
+			draw_colored_polygon(_pfeil(Vector2(r.position.x + 8.0, r.end.y - 10.0), 1.0 if m.cfg.get("auf", true) else -1.0), tc)
+			_fill_bar(m, r, game.mana.PUFFER)
+		"rampe":
+			var tex := _art("rampe")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 4.0, m.dir)
 		"bohrer":
 			var tex := _art("bohrer")
 			var tip := _art("bohrer_spitze")
@@ -1341,6 +1626,86 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			_spr(tex, r)
 			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 5.0, m.dir)
 			_fill_bar(m, r, buffer(m, 60))
+		"rohr":
+			_draw_rohr(m, r)
+		"pumpe":
+			var tex := _art("pumpe")
+			if tex == null:
+				return false
+			var q: Vector2i = game.rohre.quelle(m.x, m.y + m.h, m.w)
+			if q.x >= 0:
+				var fuss := Vector2((q.x + 0.5) * CELL, (q.y + 1.5) * CELL)
+				draw_line(Vector2(fuss.x, r.end.y - 1), fuss, Color("#4a3a5a"), 2.4)
+				draw_line(Vector2(fuss.x, r.end.y - 1), fuss, Color("#8d82d6"), 1.0)
+			_spr(tex, r, false, Color.WHITE, Vector2(0, sin(t * 16.0) * 0.25 if int(m.prog) < 100 and q.x >= 0 else 0.0))
+		"kessel":
+			var tex := _art("kessel")
+			var glut := _art("kessel_glut")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			if m.prog > 0:
+				if glut:
+					_spr(glut, r, false, Color(1, 1, 1, 0.75 + 0.25 * sin(t * 11.0)))
+				_dampf(Vector2(r.position.x + 19.2, r.position.y - 1), t, int(m.id))
+		"generator", "mast", "stuetze", "bahnhof", "sensor":
+			var tex := _art(m.beh)
+			if tex == null:
+				return false
+			var wackelt: bool = m.beh == "generator" and float(m.get("kraft", 0.0)) > 0.0
+			_spr(tex, r, false, Color.WHITE, Vector2(0, sin(t * 26.0 + int(m.id)) * 0.2 if wackelt else 0.0))
+			if m.beh == "sensor":
+				var c: Color = game.strom.FARBEN[clampi(int(m.cfg.get("kanal", 1)), 1, 6) - 1][1]
+				draw_circle(r.get_center(), 1.8, c if m.prog > 0 else c.darkened(0.65))
+			elif m.beh == "bahnhof":
+				draw_colored_polygon(_pfeil(r.position + Vector2(5.0, 12.5), 1.0 if m.cfg.get("auf", true) else -1.0), Color("#7fe08a") if m.cfg.get("auf", true) else Color("#ffd84a"))
+				var zeigt := _first(m.buf) if m.n > 0 else Defs.mid(str(m.cfg.get("filter", "")))
+				if zeigt > 0:
+					draw_texture_rect(Icons.mat(zeigt), Rect2(r.position + Vector2(12, 9), Vector2(8, 8)), false)
+				_fill_bar(m, r, game.zug.LAGER)
+		"speicher":
+			var tex := _art("speicher")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			for k in 5:
+				draw_rect(Rect2(r.position.x + 3.4, r.end.y - 5.0 - k * 1.5, 9.2, 1.1), Color("#7fe08a") if m.prog >= k * 20 + 10 else Color("#3a3350"))
+		"schalter":
+			var tex := _art("schalter")
+			var hebel := _art("schalter_hebel")
+			if tex == null or hebel == null:
+				return false
+			_spr(tex, r)
+			_part(hebel, Vector2(r.position.x + 4.0, r.end.y - 5.4), Rect2(-3, -2, 6, 10), 0.6 if m.cfg.get("an", false) else -0.6)
+			var fc: Color = game.strom.FARBEN[clampi(int(m.cfg.get("kanal", 1)), 1, 6) - 1][1]
+			draw_circle(Vector2(r.position.x + 4.0, r.end.y - 2.6), 1.0, fc if m.cfg.get("an", false) else fc.darkened(0.65))
+		"grube":
+			var tex := _art("grube")
+			if tex == null:
+				return false
+			_spr(tex, r)
+		"faeller":
+			var tex := _art("faeller")
+			var blatt := _art("faeller_blatt")
+			if tex == null or blatt == null:
+				return false
+			_part(blatt, Vector2(r.position.x + 10.0, r.position.y - 0.5), Rect2(-6, -6, 12, 12), t * 22.0 if m.prog > 0 else 0.0)
+			_spr(tex, r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 4.0, m.dir)
+		"windrad":
+			var tex := _art("windrad")
+			var fl := _art("windrad_fluegel")
+			if tex == null or fl == null:
+				return false
+			_spr(tex, r)
+			_part(fl, Vector2(r.position.x + 8.0, r.end.y - 37.0), Rect2(-18, -18, 36, 36), _dreh(m, t, 0.9))
+		"wasserrad":
+			var tex := _art("wasserrad")
+			var rad := _art("wasserrad_rad")
+			if tex == null or rad == null:
+				return false
+			_spr(tex, r)
+			_part(rad, Vector2(r.position.x + 14.0, r.end.y - 12.0), Rect2(-15, -15, 30, 30), _dreh(m, t, 0.2))
 		"lager":
 			var tex := _art("lager")
 			if tex == null:
@@ -1632,7 +1997,7 @@ func _draw_ghost() -> void:
 	draw_rect(r, col)
 	draw_rect(r, Color(col, 0.9), false, 1.0)
 	var beh: String = d.behavior
-	if beh in ["band", "bohrer", "sieb", "lager"]:
+	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe"]:
 		var c := r.get_center()
 		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
@@ -1672,6 +2037,10 @@ func _draw_line_ghost(d: Dictionary) -> void:
 		draw_line(c, c + Vector2(plan.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(plan.dir * 8, 0), c + Vector2(plan.dir * 5, -3), Color.WHITE, 1.5)
 		draw_line(c + Vector2(plan.dir * 8, 0), c + Vector2(plan.dir * 5, 3), Color.WHITE, 1.5)
+	elif str(d.behavior) == "rohr":
+		var r := Rect2(plan.x * CELL, plan.y * CELL, int(plan.w) * CELL, int(plan.h) * CELL)
+		draw_rect(r, good)
+		draw_rect(r, Color(good, 0.95), false, 1.0)
 	else:
 		var r := Rect2(plan.x * CELL, plan.y * CELL, int(plan.w) * CELL, int(plan.h) * CELL)
 		draw_rect(r, Color(1, 1, 1, 0.08))

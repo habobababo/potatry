@@ -14,6 +14,12 @@ const BuilderScript := preload("res://scripts/builder.gd")
 const MobsScript := preload("res://scripts/mobs.gd")
 const EvoScript := preload("res://scripts/evolution.gd")
 const FabrikScript := preload("res://scripts/fabrik.gd")
+const AntriebScript := preload("res://scripts/antrieb.gd")
+const RohreScript := preload("res://scripts/rohre.gd")
+const StromScript := preload("res://scripts/strom.gd")
+const ZugScript := preload("res://scripts/zug.gd")
+const SiegelScript := preload("res://scripts/siegel.gd")
+const ManaScript := preload("res://scripts/mana.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -35,6 +41,12 @@ var machines: Node2D
 var mobs: Node2D
 var builder: Node
 var fabrik: Node2D         # Adern, Appetit, Durchsatz
+var antrieb: Node2D
+var rohre: Node            # Pumpen, Rohre, Kessel
+var strom: Node2D          # Stromnetz und Funkfarben
+var zug: Node2D            # Schwebebahn
+var siegel: Node2D         # versiegelte Werke
+var mana: Node2D           # Manaherd, Teleport-Trichter, Startrampe
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
 var hud: CanvasLayer
@@ -132,6 +144,30 @@ func _ready() -> void:
 	fabrik.name = "Fabrik"
 	fabrik.game = self
 	add_child(fabrik)
+	antrieb = AntriebScript.new()
+	antrieb.name = "Antrieb"
+	antrieb.game = self
+	add_child(antrieb)
+	rohre = RohreScript.new()
+	rohre.name = "Rohre"
+	rohre.game = self
+	add_child(rohre)
+	strom = StromScript.new()
+	strom.name = "Strom"
+	strom.game = self
+	add_child(strom)
+	zug = ZugScript.new()
+	zug.name = "Zug"
+	zug.game = self
+	add_child(zug)
+	siegel = SiegelScript.new()
+	siegel.name = "Siegel"
+	siegel.game = self
+	add_child(siegel)
+	mana = ManaScript.new()
+	mana.name = "Mana"
+	mana.game = self
+	add_child(mana)
 	daylight = CanvasModulate.new()
 	add_child(daylight)
 	players_node = Node2D.new()
@@ -256,8 +292,14 @@ func _new_world(s: int) -> void:
 	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
-	evo.setze([3, 0, 0])
+	evo.setze([4, 0, 0])
 	fabrik.lade({})
+	antrieb.lade({})
+	strom.lade()
+	zug.lade()
+	siegel.lade({})
+	mana.lade({})
+	_recompute_unlocks()
 	fabrik.lege_adern(s)
 	evo.bereite_welt(s)
 	if _smoke or _ft or _test_schau or "--test-actions" in OS.get_cmdline_user_args():
@@ -392,6 +434,12 @@ func _physics_process(_dt: float) -> void:
 		mobs.tick()
 		evo.tick()
 		fabrik.tick()
+		antrieb.tick()
+		rohre.tick()
+		strom.tick()
+		zug.tick()
+		mana.tick()
+		siegel.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
 		play_t += 1.0 / 60.0
@@ -729,8 +777,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 				KEY_V:
 					set_tool("*einfuegen")
 			return
-		if is_edit_tool(tool) and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + hud.EDIT_MODES.size():
-			set_tool(hud.EDIT_MODES[k.physical_keycode - KEY_1][0])
+		if is_edit_tool(tool) and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + hud.edit_modes().size():
+			set_tool(hud.edit_modes()[k.physical_keycode - KEY_1][0])
 		elif k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
 			hud.inventory.use_slot(k.physical_keycode - KEY_1)
 		elif k.physical_keycode == KEY_0 or k.physical_keycode == KEY_ESCAPE and tool != "":
@@ -859,7 +907,7 @@ func _pad_button(b: int) -> void:
 			zoom = clampf(zoom * (1.15 if b == JOY_BUTTON_DPAD_UP else 1.0 / 1.15), 1.0, 6.0)
 			cam.zoom = Vector2(zoom, zoom)
 		JOY_BUTTON_BACK:
-			hud.techtree.toggle()
+			hud.inventory.toggle()
 		JOY_BUTTON_START:
 			hud.toggle_pause()
 
@@ -887,7 +935,7 @@ func _pad_use() -> void:
 
 
 func _next_edit() -> void:
-	var modes: Array = hud.EDIT_MODES.map(func(e): return e[0])
+	var modes: Array = hud.edit_modes().map(func(e): return e[0])
 	var i := modes.find(tool)
 	for k in modes.size():
 		i = (i + 1) % modes.size()
@@ -897,7 +945,7 @@ func _next_edit() -> void:
 
 
 func is_edit_tool(t: String) -> bool:
-	return t in ["*ausschneiden", "*kopieren", "*einfuegen", "*abriss"]
+	return t in ["*ausschneiden", "*kopieren", "*einfuegen", "*abriss", "*siegel"]
 
 
 ## X: Menü zum Bearbeiten öffnen (mit dem zuletzt benutzten Punkt) oder schließen
@@ -913,6 +961,8 @@ var _edit_last := "*ausschneiden"
 
 func set_tool(t: String) -> void:
 	if t != "" and braucht_arme():
+		return
+	if t == "*siegel" and not siegel.frei():
 		return
 	if t == "*einfuegen" and builder.clip.is_empty():
 		hud.toast("Noch nichts kopiert. Strg+C, dann einen Rahmen um die Anlage ziehen.")
@@ -1089,7 +1139,7 @@ func use_weapon(key: String) -> void:
 func build_list() -> Array:
 	var out: Array = []
 	for k in Defs.machine_order:
-		if Defs.machines[k].get("buildable", true):
+		if Defs.machines[k].get("buildable", true) and int(Defs.machines[k].get("regeln", 0)) <= evo.regeln:
 			out.append(k)
 	return out
 
@@ -1182,6 +1232,12 @@ func _handle_tools() -> void:
 		return
 	var gx := mc.x - int(d.w) / 2
 	var gy := mc.y - int(d.h) / 2
+	if str(d.behavior) == "setzling":
+		for k in 24:          # rastet am Boden unter oder über der Maus ein
+			var v := (k + 1) / 2 * (1 if k % 2 == 0 else -1)
+			if machines.can_place(tool, gx, gy + v):
+				gy += v
+				break
 	var ok: bool = in_range and machines.can_place(tool, gx, gy) and _can_afford(my_inv, tool)
 	machines.ghost = {"type": tool, "x": gx, "y": gy, "dir": build_dir, "angle": build_angle, "ok": ok}
 	if _lmb_edge and ok:
@@ -1303,7 +1359,7 @@ func _schau() -> void:
 	var x0 := spawn.x - 60
 	var y0 := spawn.y - 70
 	var x := x0
-	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager"]:
+	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager", "giesserei", "faeller", "wasserrad", "windrad", "pumpe", "kessel", "hammer", "grube", "generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze", "basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport", "rampe"]:
 		var d: Dictionary = Defs.machines[t]
 		var m: Dictionary = machines.create(t, x, y0 - int(d.h), 1, 60)
 		m.prog = 1
@@ -1412,7 +1468,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(),
+		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(),
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -1536,13 +1592,10 @@ func _fell(pid: int, inv: Dictionary, x: int, y: int) -> void:
 		for k in range(stumps.size() - 1, -1, -1):
 			if not world.is_tree(int(stumps[k][0]), int(stumps[k][1]) - 1) and not world.is_tree(int(stumps[k][0]), int(stumps[k][1])):
 				stumps.remove_at(k)
-	elif res.stump.x >= 0 and res.cells.size() >= 15:
-		var known := false
-		for st in stumps:
-			if absi(int(st[0]) - res.stump.x) <= 2 and absi(int(st[1]) - res.stump.y) <= 2:
-				known = true
-		if not known:
-			stumps.append([res.stump.x, res.stump.y, play_t + randf_range(REGROW_MIN, REGROW_MAX)])
+		antrieb.gefaellt(res, true)
+	else:
+		merke_stumpf(res, REGROW_MIN, REGROW_MAX)
+		antrieb.gefaellt(res, false)
 	var got := 0
 	var mats: Dictionary = res.mats
 	for m in mats:
@@ -1564,6 +1617,17 @@ func _fell(pid: int, inv: Dictionary, x: int, y: int) -> void:
 			if Defs.tree_wood[mm] == 0:
 				break
 		mobs._event(["brocken", i % world.W, i / world.W, m])
+
+
+## Aus diesem Stumpf wächst nach lo bis hi Sekunden ein neuer Baum
+func merke_stumpf(res: Dictionary, lo: float, hi: float) -> void:
+	if res.stump.x < 0 or res.cells.size() < 15:
+		return
+	res.stump = antrieb.heimholen(res.stump)
+	for st in stumps:
+		if absi(int(st[0]) - res.stump.x) <= 2 and absi(int(st[1]) - res.stump.y) <= 2:
+			return
+	stumps.append([res.stump.x, res.stump.y, play_t + randf_range(lo, hi)])
 
 
 ## Stümpfe treiben neu aus, sobald sie fällig sind und darüber Platz ist
@@ -1803,6 +1867,11 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictiona
 		inv[id] = int(inv[id]) - c[id]
 		if inv[id] <= 0:
 			inv.erase(id)
+	if str(Defs.machines[type].behavior) == "setzling":
+		var sd: Dictionary = Defs.machines[type]
+		antrieb.pflanze(x + int(sd.w) / 2, y + int(sd.h))
+		_mark_inv(pid)
+		return
 	var m: Dictionary = machines.create(type, x, y, dir, angle)
 	if not cfg.is_empty():
 		apply_cfg(m, cfg)
@@ -1835,7 +1904,7 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) 
 	var cost := Defs.cost_ids(type, plan.len)
 	if not _has(inv, cost):
 		return
-	if str(d.behavior) in ["band", "aufzug"]:
+	if str(d.behavior) in ["band", "aufzug", "rohr"]:
 		if not machines.can_place(type, plan.x, plan.y, plan.w, plan.h):
 			return
 		var m: Dictionary = machines.create(type, plan.x, plan.y, plan.dir, 0, plan.w, plan.h)
@@ -2136,7 +2205,7 @@ func _tick_health() -> void:
 		var pname: String = peer_names.get(pid, "")
 		if pname == "" or float(hp.get(pname, max_hp())) >= max_hp():
 			continue
-		if now - float(_hurt_at.get(pname, -100.0)) > 6.0:
+		if now - float(_hurt_at.get(pname, -100.0)) > 6.0 or antrieb.gleitet() and antrieb.sonne(players[pid]):
 			_set_hp(pid, minf(max_hp(), float(hp[pname]) + fx("mal_heilung", 1.0)))
 	# Basaltpanzer: Schild wächst nach einer Weile ohne Treffer
 	for pid in players:
@@ -2252,8 +2321,15 @@ func _update_daylight() -> void:
 const CFG_KEYS := {
 	"trichter": ["filter", "interval"],
 	"verteiler": ["mode", "outs"],
-	"werfer": ["angle", "power", "interval", "spread"],
+	"werfer": ["angle", "power", "interval", "spread", "ziel"],
 	"lager": ["out"],
+	"prozessor": ["rezept"],
+	"faeller": ["filter"],
+	"sensor": ["was", "ab", "mehr", "kanal"],
+	"schalter": ["an", "kanal"],
+	"bahnhof": ["auf", "filter", "name"],
+	"teleport": ["auf", "kanal"],
+	"rampe": ["auto"],
 }
 
 
@@ -2264,6 +2340,7 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 	var m: Dictionary = machines.list.get(id, {})
 	if m.is_empty():
 		return
+	siegel.oeffne(int(m.get("sg", 0)))
 	if dir != 0:
 		var nd := 1 if dir > 0 else -1
 		if m.beh == "band" and nd != m.dir:
@@ -2287,11 +2364,31 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 	for k in CFG_KEYS.get(m.beh, []):
 		if cfg.has(k):
 			m.cfg[k] = cfg[k].duplicate(true) if cfg[k] is Array else cfg[k]
+	if cfg.has("sig") and m.beh in strom.HOERT:
+		m.cfg.sig = clampi(int(cfg.sig), -6, 6)
+	if m.cfg.has("kanal"):
+		m.cfg.kanal = clampi(int(m.cfg.kanal), 1, 6)
+	if m.beh == "sensor":
+		m.cfg.ab = clampi(int(m.cfg.ab), 0, 100000)
+		m.cfg.mehr = bool(m.cfg.mehr)
+	if m.beh == "schalter":
+		m.cfg.an = bool(m.cfg.an)
+	if m.beh == "teleport":
+		m.cfg.auf = bool(m.cfg.auf)
+	if m.beh == "rampe":
+		m.cfg.auto = bool(m.cfg.auto)
+		if cfg.has("start"):
+			mana.starte(m)
+	if m.beh == "bahnhof":
+		m.cfg.auf = bool(m.cfg.auf)
+		m.cfg.name = str(m.cfg.name).left(24)
 	if m.beh == "werfer":
 		m.cfg.angle = posmod(int(m.cfg.angle), 360)
 		m.cfg.power = clampi(int(m.cfg.power), 1, 24)
 		m.cfg.interval = clampi(int(m.cfg.interval), 1, 30)
 		m.cfg.spread = clampi(int(m.cfg.spread), 0, 10)
+		if m.cfg.has("ziel"):
+			m.cfg.ziel = bool(m.cfg.ziel)
 	if m.beh == "lager":
 		m.cfg.out = str(m.cfg.out)
 	if m.beh == "trichter":
@@ -2309,7 +2406,7 @@ func deliver(mat: int) -> void:
 	delivered[mat] = int(delivered.get(mat, 0)) + 1
 	_research(mat)
 	_progress_dirty = true
-	if tier < Defs.tiers.size() and fabrik.appetit(tier).is_empty():
+	if tier < stufen() and fabrik.appetit(tier).is_empty():
 		var goal: Dictionary = Defs.tiers[tier].get("goal", {})
 		for k in goal:
 			if int(delivered.get(Defs.mid(k), 0)) < int(goal[k]):
@@ -2319,19 +2416,44 @@ func deliver(mat: int) -> void:
 
 ## Nächste Stufe der Mutterpotato (Host)
 func stufe_auf() -> void:
-	var text: String = Defs.tiers[tier].get("text", "Neue Stufe!")
+	var text: String = stufe_daten(tier).get("text", "Neue Stufe!")
 	tier += 1
 	_progress_dirty = true
 	_recompute_unlocks()
 	_broadcast_toast(text)
 
 
+## So viele Stufen hat die Mutterpotato nach den Regeln dieser Welt
+func stufen() -> int:
+	var n := 0
+	for d in Defs.tiers:
+		if int(d.get("regeln", 0)) <= evo.regeln:
+			n += 1
+	return n
+
+
+## Hat die Mutterpotato diese Fähigkeit schon freigeschaltet? (gleiten, fernbau, siegel)
+func kann(was: String) -> bool:
+	for i in mini(tier, stufen()):
+		if stufe_daten(i).get(was, false):
+			return true
+	return false
+
+
+## Daten einer Mutterpotato-Stufe, in Welten ab 0.11 mit den Werten aus "ab11"
+func stufe_daten(i: int) -> Dictionary:
+	if i < 0 or i >= stufen():
+		return {}
+	var d: Dictionary = Defs.tiers[i]
+	return d.merged(d.ab11, true) if evo.regeln >= 4 and d.has("ab11") else d
+
+
 func _recompute_unlocks() -> void:
 	unlocked = {}
-	for k in Defs.start_unlocked:
+	for k in Defs.start_unlocked + (Defs.start_unlocked_ab11 if evo.regeln >= 4 else []):
 		unlocked[k] = true
-	for i in mini(tier, Defs.tiers.size()):
-		for k in Defs.tiers[i].get("unlock", []):
+	for i in mini(tier, stufen()):
+		for k in stufe_daten(i).get("unlock", []):
 			unlocked[k] = true
 	_fx = {}
 	for key in tech_done:
@@ -2528,6 +2650,9 @@ func rx_init(data: Dictionary) -> void:
 	tech_prog = data.tech[2]
 	evo.setze(data.evo)
 	fabrik.lade(data.fabrik)
+	strom.lade()
+	zug.lade()
+	siegel.empfange(data.get("siegel", [{}, []]))
 	my_inv = data.inv
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
@@ -2701,6 +2826,56 @@ func rx_fabrik(raten: Dictionary, bilanz: Dictionary) -> void:
 	fabrik.bilanz = bilanz
 
 
+@rpc("any_peer", "call_remote", "reliable")
+func req_siegel(rect: Rect2i) -> void:
+	if not is_host or not evo.arme() or not siegel.frei():
+		return
+	if rect.size.x > builder.MAX_W or rect.size.y > builder.MAX_H or rect.size.x < 1 or rect.size.y < 1:
+		return
+	_toast_to(_sid(), siegel.rahmen(rect))
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_siegel(a: Array) -> void:
+	siegel.empfange(a)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_strom(an: Array, info: Array) -> void:
+	strom.empfange(an, info)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_zug(z: Dictionary) -> void:
+	zug.empfange(z)
+
+
+## Bauplan an alle Mitspieler weitergeben
+@rpc("any_peer", "call_remote", "reliable")
+func req_bauplan(text: String) -> void:
+	if not is_host or text.length() > hud.bauplan.MAX_CODE:
+		return
+	var pid := _sid()
+	var von: String = peer_names.get(pid, "")
+	if von == "":
+		return
+	for peer in ready_peers:
+		if peer != pid:
+			rpc_id(peer, "rx_bauplan", text, von)
+	if pid != 1:
+		hud.bauplan.empfange(text, von)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_bauplan(text: String, von: String) -> void:
+	hud.bauplan.empfange(text, von)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_antrieb(netz: Array) -> void:
+	antrieb.empfange(netz)
+
+
 @rpc("authority", "call_remote", "reliable")
 func rx_appetit(zufluss: Dictionary, satt: float, bonus: bool) -> void:
 	fabrik.zufluss = zufluss
@@ -2770,7 +2945,7 @@ func save_game(quiet: bool = false) -> void:
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
-		"stumps": stumps, "play_t": play_t, "evo": evo.stand(), "fabrik": fabrik.stand(),
+		"stumps": stumps, "play_t": play_t, "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.stand(), "mana": mana.stand(),
 		"saved": Time.get_datetime_string_from_system(),
 	}
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -2859,6 +3034,12 @@ func load_game(n: String) -> bool:
 	play_t = float(data.get("play_t", 0.0))
 	evo.setze(data.get("evo", [1, EvoScript.ARME, 0]))     # Welten bis 0.8 behalten die alten Regeln
 	fabrik.lade(data.get("fabrik", {}))
+	antrieb.lade(data.get("antrieb", {}))
+	strom.lade()
+	zug.lade()
+	siegel.lade(data.get("siegel", {}))
+	mana.lade(data.get("mana", {}))
+	_recompute_unlocks()
 	map_version = int(data.get("map", 1))
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2

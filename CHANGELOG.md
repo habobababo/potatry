@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.11.0 – 18.12.2026
+
+Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln, Maschinen und Ziele.
+
+* **Baumfarm:** Setzlinge pflanzen, einen Fäller danebenstellen, fertig. Er fällt die Bäume bis 28 Zellen links und
+  rechts, sie wachsen in etwa zwei Minuten nach. Holz und Laub kommen gleichmäßig seitlich heraus.
+* **Wind- und Wasserrad:** Angetriebene Maschinen in der Nähe laufen bis doppelt so schnell. Das Windrad braucht freien
+  Himmel, das viel stärkere Wasserrad Wasser unter sich, gern auch selbst in eine Grube geschüttet.
+* **Gießerei:** macht aus Eisen Platten und aus Platten und Kupfer Zahnräder. Die Mutterpotato verlangt beides ab Stufe 3.
+* **Blattkrone:** Ab Stufe 3 gleitet man mit gehaltener Leertaste, und in der Sonne heilt man auch mitten im Kampf.
+* **Werfer als Wache:** Auf Wunsch zielen Werfer selbst auf Tomaten. Die Munition kommt vom Band.
+* **Pumpe und Rohre** (Stufe 3): Die Pumpe saugt bis 40 Zellen tief und füllt Rohre, die sich berühren. Die beliefern
+  Stampfer, Kessel, Trichter und Lagertruhe. Ein See ab 150 Zellen wird nie leer, eine Pfütze schon.
+* **Dampfkessel** (Stufe 4): der stärkste Antrieb, aus Wasser und Kohle oder Ketchup. Er verheizt nur, was gerade
+  genutzt wird.
+* **Dampfhammer** (Stufe 4): schlägt Platten direkt aus Eisenerz, ohne Kohle, aber nur mit Antrieb.
+* **Abfall lohnt sich:** Asche aus dem Kessel düngt den Fäller, die Bäume wachsen dann doppelt so schnell nach. Schlacke
+  vom Hammer macht der Stampfer zu Sand. Was trotzdem weg soll, schluckt die Müllgrube.
+* **Stromzeit** (Stufe 5): Ein Generator macht aus Antrieb Strom, Masten tragen ihn weit, Speicher puffern ihn. Der
+  Lichtbogenofen schmilzt ohne Kohle, die Wickelmaschine baut Spulen und Batterien.
+* **Sensor und Schalter:** Sie schalten sechs Funkfarben. Fast jede Maschine kann auf eine Farbe hören, zum Beispiel
+  „Bohrer aus, wenn das Lager voll ist“.
+* **Schwebebahn:** Bahnhöfe und Stützen verbinden sich von selbst. Der Wagen trägt 300 Teile zwischen den Biomen, mit
+  Antrieb doppelt so schnell, und du kannst mitfahren.
+* **Werke versiegeln** (X, dann 5): Läuft eine Anlage fünf Minuten gleichmäßig, stehen ihre Maschinen danach still und
+  das Spiel rechnet nur noch, was pro Minute hinein- und herausgeht. Öffnen geht jederzeit.
+* **Pollen-Drohnen:** Ab der Stromzeit fügst du kopierte Anlagen auch dort ein, wo deine Wurzeln nicht hinreichen.
+* **Manazeit** (Stufe 6): Nach der Stromzeit verlangt die Mutterpotato Spulen, Batterien und Manakristalle. Dafür gibt es
+  den Manaherd, einen starken Antrieb ohne Brennstoff über einer Manakristall-Ader, und den Basaltbohrer. Der reicht
+  400 Zellen tief und zapft die tiefste Ader unter sich doppelt so schnell an.
+* **Teleport-Trichter:** Was hineinfällt, kommt bei den Empfängern derselben Farbe heraus, egal wie weit weg.
+* **Gewächshaus, Raffinerie, Linsenschleifer:** Zahme Tomaten werden zu Ketchup, Ketchup und Stärke zu Treibstoff, Glas
+  und Manakristall zu Manalinsen. Treibstoff brennt im Dampfkessel sechsmal so lange wie Kohle.
+* **Startrampe** (letzte Stufe): Baut die erste Sonde und schickt sie los. Nach anderthalb Minuten bringt sie
+  Manakristalle und Gold zurück.
+
+Gilt überall:
+
+* **Baumenü in zwei Spalten**, damit alle Maschinen auf den Bildschirm passen.
+* **Karte (M):** Biome, Adern, Truhen, verstopfte Maschinen und Mitspieler auf einen Blick. Mausrad vergrößert.
+* **Baupläne (N):** kopierte Anlagen benennen, speichern und in jeder Welt wieder bauen. Pläne lassen sich an Mitspieler
+  schicken oder als Text weitergeben.
+* **Ein Buch statt vieler Fenster:** Tasche, Werkbank, Forschung, Karte und Baupläne haben gemeinsame Reiter. Am Gamepad öffnet
+  die Ansicht-Taste das Buch und blättert weiter.
+* **Rezept wählen:** Ofen, Stampfer und Gießerei lassen sich mit E auf ein einziges Erzeugnis festlegen.
+* Meldungen liegen nicht mehr über offenen Fenstern.
+
 ## 0.10.0 – 18.12.2026
 
 Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln und Ziele.

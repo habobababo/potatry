@@ -187,6 +187,9 @@ func _physics_process(dt: float) -> void:
 		jump_now = false
 	if Defs.pad.stick(false).y > 0.5 and not ui_block:
 		down = true
+	if game.zug.faehrt(self, jump_now):
+		queue_redraw()
+		return
 	_step(dt, dir, up, down, jump_now, jump_held)
 	queue_redraw()
 
@@ -216,7 +219,7 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	# springen: kurz nach der Kante und kurz vor der Landung zählt der Druck noch
 	_coyote = 0.09 if on_ground else maxf(0.0, _coyote - dt)
 	_jump_buf = 0.1 if jump_now else maxf(0.0, _jump_buf - dt)
-	flags &= ~4
+	flags &= ~(4 | 128)
 	if _jump_buf > 0.0 and hanging:
 		# loslassen: Schwung mitnehmen
 		release_roots()
@@ -235,6 +238,10 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 		vel.y = move_toward(vel.y, -26.0, 2400.0 * dt)
 		hover -= dt
 		flags |= 4
+	elif jump_held and not on_ground and not hanging and vel.y > 0.0 and game.antrieb.gleitet():
+		# Blattkrone: langsam sinken und dabei weit kommen
+		vel.y = move_toward(vel.y, minf(vel.y, 42.0), 2600.0 * dt)
+		flags |= 128
 	elif not jump_held and not hanging and vel.y < -70.0 and vel.y > -JUMP:
 		vel.y += GRAVITY * 1.1 * dt        # Taste losgelassen: kürzerer Sprung
 	if on_ground or hanging:
@@ -542,6 +549,10 @@ func _draw() -> void:
 	var st := clampf(absf(vel.y) / 1600.0, 0.0, 0.14) if is_local and not on_ground else 0.0
 	_xf = Transform2D(clampf(_speed_x * 0.0006, -0.12, 0.12), Vector2(1.0 + _squash * 0.7 - st, 1.0 - _squash + st), 0.0, Vector2(0, _squash * 4.0))
 	draw_set_transform_matrix(_xf)
+	if game != null and game.antrieb.gleitet():
+		_blattkrone(c)
+		if game.tier >= 3:
+			_bluete(c)
 	_draw_body(c, facing, false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -572,6 +583,29 @@ func _lebensbalken() -> void:
 		draw_rect(Rect2(-8, -HEIGHT - 12, 16 * f, 2), FLESH if f > 0.35 else Color("#e24838"))
 	_label_y = -HEIGHT - 7.0 - (2.0 if schild else 0.0)
 	_label.queue_redraw()
+
+
+## Ab der Blüte (Stufe 4) sitzt eine Kartoffelblüte zwischen den Blättern
+func _bluete(c: Vector2) -> void:
+	var o := c + Vector2(0, -9.5)
+	for k in 5:
+		draw_circle(o + Vector2.from_angle(TAU * k / 5.0 + sin(_t * 1.5) * 0.1) * 1.9, 1.5, Color("#f3d9ff"))
+	draw_circle(o, 1.2, Color("#ffc84a"))
+
+
+## Vier Blätter am Scheitel; beim Gleiten klappen sie zu einem Schirm auf
+func _blattkrone(c: Vector2) -> void:
+	var auf := 1.0 if flags & 128 else 0.0
+	for k in 4:
+		var s: float = [-1.0, -0.45, 0.45, 1.0][k]
+		var a := -PI * 0.5 + s * lerpf(0.75, 1.35, auf) + sin(_t * (9.0 if auf > 0.0 else 2.0) + k) * 0.05
+		var d := Vector2.from_angle(a)
+		var q := d.orthogonal()
+		var l := lerpf(6.5, 10.5, auf)
+		var o := c + Vector2(s * 1.2, -5.6)
+		draw_colored_polygon(PackedVector2Array([o, o + d * l * 0.45 + q * 2.0, o + d * l, o + d * l * 0.45 - q * 2.0]), Color("#2f7a35"))
+		draw_colored_polygon(PackedVector2Array([o, o + d * l * 0.45 + q * 1.3, o + d * l * 0.9, o + d * l * 0.45 - q * 1.3]), Color("#7fce5c"))
+		draw_line(o, o + d * l * 0.85, Color("#d3ee93"), 0.4)
 
 
 func _draw_label() -> void:

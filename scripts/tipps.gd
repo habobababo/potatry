@@ -62,7 +62,7 @@ func _wahl() -> Array:
 				out.append(["truhe", "Erst die Wächter besiegen, dann [b]E[/b]", "Erst die Wächter besiegen, dann [b]X[/b]", Input.is_action_pressed("benutzen")])
 			elif m.beh == "bett":
 				out.append(["bett", "[b]E[/b]: schlafen", "[b]X[/b]: schlafen", Input.is_action_pressed("benutzen")])
-			elif m.beh in ["verteiler", "werfer", "trichter", "lager", "sieb", "prozessor"]:
+			elif m.beh in ["verteiler", "werfer", "trichter", "lager", "sieb", "prozessor", "faeller"]:
 				out.append(["einstellen", "[b]E[/b]: einstellen", "[b]X[/b]: einstellen", Input.is_action_pressed("benutzen")])
 		if p.hp < p.max_hp * 0.5:
 			out.append(["essen", "[b]H[/b]: essen und heilen", "[b]Steuerkreuz rechts[/b]: essen und heilen", Input.is_action_pressed("essen")])

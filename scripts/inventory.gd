@@ -69,7 +69,7 @@ func _ready() -> void:
 	_title.add_theme_font_size_override("font_size", 20)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
-	for d in [["Werkbank (C)", func(): hud.toggle_craft()], ["Schließen (Tab)", toggle]]:
+	for d in [["Schließen (Tab)", toggle]]:
 		var b := Button.new()
 		b.text = d[0]
 		b.focus_mode = Control.FOCUS_NONE
@@ -86,6 +86,8 @@ func _ready() -> void:
 	_mat_empty = Label.new()
 	_mat_empty.text = "Noch nichts gesammelt."
 	left.add_child(_mat_empty)
+	_weapon_grid = _section(left, "Waffen", 6)
+	_action_grid = _section(left, "Werkzeuge", 6)
 	cols.add_child(VSeparator.new())
 	var right := VBoxContainer.new()
 	cols.add_child(right)
@@ -100,10 +102,15 @@ func _ready() -> void:
 			_suche.release_focus()
 			_suche.accept_event())
 	right.add_child(_suche)
+	# zwei Spalten, sonst wird das Fenster höher als der Bildschirm
+	var spalten: Array = [VBoxContainer.new(), VBoxContainer.new()]
+	var beide := HBoxContainer.new()
+	beide.add_theme_constant_override("separation", 18)
+	right.add_child(beide)
+	for sp in spalten:
+		beide.add_child(sp)
 	for g in _gruppen():
-		_build_grids[g] = _section(right, g, 7)
-	_weapon_grid = _section(right, "Waffen", 7)
-	_action_grid = _section(right, "Werkzeuge", 7)
+		_build_grids[g] = _section(spalten[0 if g in ["Fördern", "Verarbeiten", "Abbau"] else 1], g, 5)
 	v.add_child(HSeparator.new())
 	_info = Label.new()
 	_info.custom_minimum_size = Vector2(720, 76)
@@ -114,9 +121,9 @@ func _ready() -> void:
 
 func _gruppen() -> Array:
 	var out: Array = []
-	for k in game.build_list():
+	for k in Defs.machine_order:      # alle, auch die fremder Regelwerke: Welches gilt, steht hier noch nicht fest
 		var g := str(Defs.machines[k].get("gruppe", "Weitere"))
-		if not out.has(g):
+		if Defs.machines[k].get("buildable", true) and not out.has(g):
 			out.append(g)
 	return out
 
@@ -134,6 +141,7 @@ func _section(parent: Control, text: String, columns: int) -> GridContainer:
 	parent.add_child(l)
 	var g := GridContainer.new()
 	g.columns = columns
+	g.set_meta("titel", l)
 	g.add_theme_constant_override("h_separation", 4)
 	g.add_theme_constant_override("v_separation", 4)
 	parent.add_child(g)
@@ -335,6 +343,8 @@ func _mat_text(id: int) -> String:
 		if r.in.has(id):
 			for k in r.out:
 				hin.append(Defs.mat_name(k))
+	if id == Defs.mid("holz") and game.antrieb.neu():
+		her.append("Fäller (aus Bäumen)")
 	for k in game.build_list():
 		if Defs.cost_ids(k).has(id):
 			hin.append(str(Defs.machines[k].name))
@@ -539,6 +549,8 @@ func _update_window() -> void:
 		for g in _build_grids:
 			var l: Array = game.build_list().filter(func(k): return str(Defs.machines[k].get("gruppe", "Weitere")) == g and _passt(k))
 			_fill(_build_grids[g], l)
+			_build_grids[g].visible = not l.is_empty()
+			_build_grids[g].get_meta("titel").visible = not l.is_empty()
 		_fill(_weapon_grid, game.my_weapons.map(func(w): return "w:" + str(w)))
 		_fill(_action_grid, ACTIONS.keys())
 		if _marked != "" and not _cells.has(_marked):

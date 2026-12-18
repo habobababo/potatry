@@ -33,6 +33,14 @@
 		{"key": "kaktus",        "name": "Kaktus",         "kind": "pulver",   "color": "#58a858",   "density": 10, "hardness": 1, "pass": true, "wood": true, "tex": "laub"},
 		{"key": "sandstein",     "name": "Sandstein",      "kind": "pulver",   "color": "#e2b878",   "density": 48, "hardness": 2, "rock": true, "tex": "fels"},
 		{"key": "urwaldlaub",    "name": "Urwaldlaub",     "kind": "pulver",   "color": "#3f9a4a",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"},
-		{"key": "akazienlaub",   "name": "Akazienlaub",    "kind": "pulver",   "color": "#a6b648",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"}
+		{"key": "akazienlaub",   "name": "Akazienlaub",    "kind": "pulver",   "color": "#a6b648",   "density": 6,  "hardness": 1, "pass": true, "tex": "laub"},
+		{"key": "platte",        "name": "Eisenplatte",    "kind": "pulver",   "color": "#b9c6dc",   "density": 64, "hardness": 1, "tex": "metall"},
+		{"key": "zahnrad",       "name": "Zahnrad",        "kind": "pulver",   "color": "#e0a04c",   "density": 66, "hardness": 1, "tex": "metall"},
+		{"key": "asche",         "name": "Asche",          "kind": "pulver",   "color": "#b9b4c4",   "density": 18, "hardness": 1, "tex": "sand"},
+		{"key": "schlacke",      "name": "Schlacke",       "kind": "pulver",   "color": "#6a5568",   "density": 48, "hardness": 1, "tex": "kohle"},
+		{"key": "spule",         "name": "Spule",          "kind": "pulver",   "color": "#f08a5a",   "density": 64, "hardness": 1, "tex": "metall"},
+		{"key": "batterie",      "name": "Batterie",       "kind": "pulver",   "color": "#a99cf0",   "density": 60, "hardness": 1, "tex": "metall"},
+		{"key": "manalinse",     "name": "Manalinse",      "kind": "pulver",   "color": "#8ff4fa",   "density": 50, "hardness": 1, "tex": "kristall", "glow": 0.5},
+		{"key": "treibstoff",    "name": "Treibstoff",     "kind": "pulver",   "color": "#ff7a4a",   "density": 40, "hardness": 1, "tex": "glatt"}
 	]
 }

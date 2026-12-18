@@ -90,26 +90,29 @@ func _setze_ader(x: int, tiefe: int, key: String, rng: RandomNumberGenerator) ->
 	w.cells = c
 
 
-func bohrtiefe() -> int:
-	return maxi(int(Defs.machines["bohrer"].get("depth", 96)), int(game.fx("bohrer_tiefe", 0.0)))
+func bohrtiefe(type: String = "bohrer") -> int:
+	return maxi(int(Defs.machines[type].get("depth", 96)), int(game.fx("bohrer_tiefe", 0.0)))
 
 
+## Nur der Basaltbohrer zapft die tiefste Ader an, der Manaherd nur Manakristall, alle anderen die oberste.
 ## Ader, die ein Bohrer mit linker Kante x und Unterkante y anzapft, sonst -1
-func ader_unter(x: int, y: int, w: int) -> int:
+func ader_unter(x: int, y: int, w: int, type: String = "bohrer") -> int:
 	if not neu():
 		return -1
 	var best := -1
+	var tiefste: bool = Defs.machines[type].get("tiefste", false)
+	var nur_mana: bool = str(Defs.machines[type].behavior) == "managlut"
 	for i in adern.size():
 		var a: Array = adern[i]
-		if absf(x + w * 0.5 - a[0]) > ADER_HALB or a[1] < y or a[1] - y > bohrtiefe():
+		if absf(x + w * 0.5 - a[0]) > ADER_HALB or a[1] < y or a[1] - y > bohrtiefe(type) or nur_mana and a[2] != "manakristall":
 			continue
-		if best < 0 or a[1] < adern[best][1]:
+		if best < 0 or (a[1] > adern[best][1] if tiefste else a[1] < adern[best][1]):
 			best = i
 	return best
 
 
-func ader_rate() -> float:
-	return ADER_RATE * maxf(1.0, game.fx("mal_tempo_bohrer", 1.0))
+func ader_rate(type: String = "bohrer") -> float:
+	return ADER_RATE * float(Defs.machines[type].get("mal_ader", 1.0)) * maxf(1.0, game.fx("mal_tempo_bohrer", 1.0))
 
 
 ## Bohrer auf einer Ader: liefert gleichmäßig und für immer. false = keine Ader, normal weitergraben.
@@ -117,7 +120,7 @@ func bohre(m: Dictionary, platz: int) -> bool:
 	if not neu():
 		return false
 	if not m.has("ader") or int(m.ader) < 0 and int(m.timer) % 300 == 0:
-		m.ader = ader_unter(m.x, m.y + m.h, m.w)
+		m.ader = ader_unter(m.x, m.y + m.h, m.w, m.type)
 		game._machine_dirty[m.id] = true
 	if int(m.ader) < 0 or int(m.ader) >= adern.size():
 		return false
@@ -125,7 +128,7 @@ func bohre(m: Dictionary, platz: int) -> bool:
 	if m.n >= platz:
 		return true
 	arbeitet(m)
-	m.ak = float(m.get("ak", 0.0)) + ader_rate() / 3600.0
+	m.ak = float(m.get("ak", 0.0)) + ader_rate(m.type) / 3600.0
 	while m.ak >= 1.0:
 		m.ak -= 1.0
 		var mat := Defs.mid(str(adern[m.ader][2]))
@@ -147,10 +150,14 @@ func arbeitet(m: Dictionary) -> void:
 
 func gemacht(mat: int, n: int) -> void:
 	_plus[mat] = int(_plus.get(mat, 0)) + n
+	if game.siegel.misst:
+		game.siegel.konto(mat, n)
 
 
 func verbraucht(mat: int, n: int) -> void:
 	_minus[mat] = int(_minus.get(mat, 0)) + n
+	if game.siegel.misst:
+		game.siegel.konto(mat, -n)
 
 
 func tick() -> void:
@@ -165,11 +172,14 @@ func _auswerten() -> void:
 	var f := 3600.0 / MESSEN
 	var neue := {}
 	for m in game.machines.list.values():
-		if m.beh in ["wand", "tuer", "bett", "truhe", "ziel"]:
+		if m.beh in ["wand", "tuer", "bett", "truhe", "ziel", "windrad", "wasserrad", "kessel", "rohr", "grube", "generator", "mast", "speicher", "sensor", "schalter", "stuetze", "managlut"]:
+			continue
+		if int(m.get("sg", 0)) > 0:
+			neue[m.id] = raten.get(m.id, [0.0, -1.0])      # versiegelt: die gemessenen Werte gelten weiter
 			continue
 		var r := float(_cnt.get(m.id, 0)) * f
 		var u := -1.0
-		if m.beh in ["prozessor", "bohrer", "sieb"]:
+		if m.beh in ["prozessor", "bohrer", "sieb", "faeller"]:
 			u = clampf(float(_busy.get(m.id, 0)) / MESSEN, 0.0, 1.0)
 		elif game.machines.carries(m):
 			u = clampf(r / band_max(m), 0.0, 1.0)
@@ -214,9 +224,29 @@ func leistung(type: String) -> String:
 		"band", "aufzug":
 			return "Schafft %d Teile pro Minute." % roundi(band_max({"type": type}))
 		"bohrer":
-			return ("Auf einer Ader %d pro Minute, ohne Ende." % roundi(ader_rate())) if neu() else ""
+			return ("Auf einer Ader %d pro Minute, ohne Ende." % roundi(ader_rate(type))) if neu() else ""
 		"sieb":
 			return "Siebt %d Teile pro Minute." % roundi(3600.0 / float(d.get("interval", 2)) * game.machines.work({"type": type}))
+		"pumpe":
+			var gh: Dictionary = game.machines.ghost
+			var tx := "Pumpt %d Teile pro Minute." % roundi(game.rohre.PUMPE * 60.0)
+			if gh.get("type", "") == type and gh.has("x"):
+				var q: Vector2i = game.rohre.quelle(gh.x, gh.y + int(d.h), int(d.w))
+				tx += " Hier ist nichts zu pumpen." if q.x < 0 else " Hier: %s%s" % [Defs.mat_name(game.world.get_mat(q.x, q.y)), ", wird nie leer" if game.rohre._gross(q) else ", wird irgendwann leer"]
+			return tx
+		"teleport":
+			return "Schafft mit vollem Antrieb 3600 Teile pro Minute."
+		"windrad", "wasserrad", "kessel", "managlut":
+			var ghost: Dictionary = game.machines.ghost
+			var s := "Antrieb bis %d, reicht %d Zellen weit." % [int(d.liefert), int(d.reichweite)]
+			if ghost.get("type", "") == type and ghost.has("x"):
+				var k: float = game.antrieb.leistung(type, ghost.x, ghost.y)
+				s += (" Hier: %.1f" % k) if k > 0.0 else (" Hier ist kein Wasser." if type == "wasserrad" else " Keine Manakristall-Ader darunter." if type == "managlut" else " Hier ist kein freier Himmel.")
+			return s
+		"generator":
+			return "Liefert bis %d Strom bei %d Antrieb." % [int(d.strom), int(d.kraft)]
+		"speicher":
+			return "Hält ein voll belastetes Netz mit %d Strom %d Sekunden am Laufen." % [12, int(game.strom.SPEICHER / 12.0)]
 		"prozessor":
 			var teile: Array = []
 			for r in Defs.recipes:
@@ -230,7 +260,7 @@ func leistung(type: String) -> String:
 
 ## Die eine Stelle, an der es gerade klemmt: [Text, Maschinen-ID]
 func engpass() -> Array:
-	for w in [1, 2, 3]:
+	for w in [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]:
 		for m in game.machines.list.values():
 			if int(m.get("warn", 0)) == w:
 				return ["%s: %s" % [Defs.machines[m.type].name, game.machines.WARN_TEXT[w]], m.id]
@@ -248,18 +278,18 @@ func engpass() -> Array:
 # ---------------------------------------------------------------- Appetit
 
 func appetit(t: int) -> Dictionary:
-	if not neu() or t < 0 or t >= Defs.tiers.size():
+	if not neu() or t < 0 or t >= game.stufen():
 		return {}
-	return Defs.tiers[t].get("appetit", {})
+	return game.stufe_daten(t).get("appetit", {})
 
 
 func halten() -> float:
-	return float(Defs.tiers[game.tier].get("halten", 60)) if game.tier < Defs.tiers.size() else 0.0
+	return float(game.stufe_daten(game.tier).get("halten", 60)) if game.tier < game.stufen() else 0.0
 
 
 func geliefert(mat: int) -> void:
 	_jetzt[mat] = int(_jetzt.get(mat, 0)) + 1
-	verbraucht(mat, 1)
+	_minus[mat] = int(_minus.get(mat, 0)) + 1
 
 
 func _gestillt(a: Dictionary) -> bool:
@@ -319,8 +349,9 @@ func _draw() -> void:
 	if not neu() or game.local == null or not game.evo.arme():
 		return
 	var ghost: Dictionary = game.machines.ghost
-	var bohrt: bool = ghost.get("type", "") == "bohrer"
-	var ziel := ader_unter(ghost.x, ghost.y + int(Defs.machines.bohrer.h), int(Defs.machines.bohrer.w)) if bohrt else -1
+	var gt := str(ghost.get("type", ""))
+	var bohrt: bool = ghost.has("x") and Defs.machines.has(gt) and str(Defs.machines[gt].behavior) in ["bohrer", "managlut"]
+	var ziel := ader_unter(ghost.x, ghost.y + int(Defs.machines[gt].h), int(Defs.machines[gt].w), gt) if bohrt else -1
 	var t := Time.get_ticks_msec() / 1000.0
 	var me: Vector2 = game.local.position
 	for i in adern.size():
@@ -339,5 +370,5 @@ func _draw() -> void:
 			draw_line(c + Vector2(cos(w0) * ADER_HALB * CELL, sin(w0) * 15.0), c + Vector2(cos(w0 + 0.24) * ADER_HALB * CELL, sin(w0 + 0.24) * 15.0), Color(col, alpha), 1.6 if i == ziel else 1.0)
 		draw_texture_rect(Icons.mat(mat), Rect2(c - Vector2(7, 7), Vector2(14, 14)), false, Color(1, 1, 1, minf(1.0, alpha + 0.2)))
 		if i == ziel:
-			var x: float = (ghost.x + int(Defs.machines.bohrer.w) * 0.5) * CELL
-			draw_dashed_line(Vector2(x, (ghost.y + int(Defs.machines.bohrer.h)) * CELL), Vector2(x, c.y), Color(col, 0.9), 1.4, 4.0)
+			var x: float = (ghost.x + int(Defs.machines[gt].w) * 0.5) * CELL
+			draw_dashed_line(Vector2(x, (ghost.y + int(Defs.machines[gt].h)) * CELL), Vector2(x, c.y), Color(col, 0.9), 1.4, 4.0)

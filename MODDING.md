@@ -68,8 +68,14 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
-  Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10.
-* **machines** zusätzlich: `gruppe` – Abschnitt im Inventar (`Fördern`, `Verarbeiten`, `Abbau`, `Haus`).
+  Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10. `ab11` überschreibt
+  einzelne Werte für Welten ab 0.11, dort auch `gleiten`. **start_unlocked_ab11** – zusätzliche Maschinen von Anfang an.
+* **machines** zusätzlich: `gruppe` – Abschnitt im Inventar (`Fördern`, `Verarbeiten`, `Abbau`, `Haus`, `Antrieb`), `regeln` (erst ab diesem
+  Regelwerk, 4 = Welten ab 0.11), `kraft` (so viel Antrieb nutzt sie), `liefert` und `reichweite` (Räder, Kessel),
+  `braucht` (läuft nur mit Antrieb),
+  `tiefste` (Bohrer nimmt die tiefste statt der ersten Ader), `mal_ader` (Vielfaches der Aderleistung),
+  `strom` (so viel Strom macht ein Generator bei vollem Antrieb). Stufen der Mutterpotato können `regeln`, `fernbau` und `siegel` haben.
+  Neue Arten: `setzling`, `faeller`, `windrad`, `wasserrad`.
 * **pack** – eine Godot-`.pck`, die per `ProjectSettings.load_resource_pack` geladen wird
   (für eigene Grafiken/Klänge/Skripte).
 

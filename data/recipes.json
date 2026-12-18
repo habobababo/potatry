@@ -17,6 +17,24 @@
 		{"machine": "stampfer", "in": {"sandstein": 1},         "out": {"sand": 1},          "time": 10},
 		{"machine": "stampfer", "in": {"urwaldlaub": 3},        "out": {"erde": 1},          "time": 15},
 		{"machine": "stampfer", "in": {"akazienlaub": 3},       "out": {"erde": 1},          "time": 15},
-		{"machine": "stampfer", "in": {"kaktus": 2},            "out": {"wasser": 1},        "time": 15}
+		{"machine": "stampfer", "in": {"kaktus": 2},            "out": {"wasser": 1},        "time": 15},
+		{"machine": "giesserei", "in": {"platte": 1, "kupfer": 1}, "out": {"zahnrad": 1}, "time": 40},
+		{"machine": "giesserei", "in": {"eisen": 2},           "out": {"platte": 1},        "time": 40},
+		{"machine": "hammer",   "in": {"eisenerz": 2},          "out": {"platte": 1, "schlacke": 1}, "time": 20},
+		{"machine": "hammer",   "in": {"eisen": 3},             "out": {"platte": 2},        "time": 30},
+		{"machine": "stampfer", "in": {"schlacke": 1},          "out": {"sand": 2},          "time": 15},
+		{"machine": "eofen", "in": {"sand": 1}, "out": {"glas": 1}, "time": 20},
+		{"machine": "eofen", "in": {"kupfererz": 1}, "out": {"kupfer": 1}, "time": 30},
+		{"machine": "eofen", "in": {"eisenerz": 1}, "out": {"eisen": 1}, "time": 35},
+		{"machine": "eofen", "in": {"golderz": 1}, "out": {"gold": 1}, "time": 45},
+		{"machine": "eofen", "in": {"knolle": 1}, "out": {"ofenkartoffel": 1}, "time": 25},
+		{"machine": "eofen", "in": {"schnee": 2}, "out": {"wasser": 1}, "time": 10},
+		{"machine": "eofen", "in": {"eis": 1}, "out": {"wasser": 1}, "time": 15},
+		{"machine": "wickler", "in": {"kupfer": 2, "eisen": 1}, "out": {"spule": 1}, "time": 30},
+		{"machine": "wickler", "in": {"spule": 1, "staerke": 2}, "out": {"batterie": 1}, "time": 40},
+		{"machine": "gewaechshaus", "in": {"wasser": 2, "erde": 1}, "out": {"tomate": 2}, "time": 60},
+		{"machine": "gewaechshaus", "in": {"wasser": 2, "asche": 1}, "out": {"tomate": 4}, "time": 60},
+		{"machine": "raffinerie", "in": {"ketchup": 1, "staerke": 1}, "out": {"treibstoff": 2}, "time": 40},
+		{"machine": "schleifer", "in": {"glas": 2, "manakristall": 1}, "out": {"manalinse": 1}, "time": 40}
 	]
 }
