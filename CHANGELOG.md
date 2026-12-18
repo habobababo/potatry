@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.8.1 – 18.12.2026
 
 * **Bäume neu:** Ein Schlag auf einen Baum fällt ihn ganz – Stamm, Äste, Krone und Lianen verschwinden auf einmal und
   landen direkt im Inventar (Holz, Bambus und Kaktus voll, Laub zu einem Drittel). Kein loser Schutt mehr, der über
