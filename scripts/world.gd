@@ -6,6 +6,7 @@ extends Node2D
 ## Gelände bleibt stehen, bis man es abbaut; loses Material fällt.
 
 ## Größe je Welt: neue Welten 3072 x 640, Welten bis 0.7 behalten 1024 x 512 (set_size)
+const WorldGen := preload("res://scripts/worldgen.gd")
 const NEW_W := 3072
 const NEW_H := 640
 const CS := 32            # Chunkgröße in Zellen

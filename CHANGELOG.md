@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 – 18.12.2026
+
+* **Absturz beim Erzeugen einer Welt behoben** (0.8.1 ließ sich so nicht spielen).
+
 ## 0.8.1 – 18.12.2026
 
 * **Bäume neu:** Ein Schlag auf einen Baum fällt ihn ganz – Stamm, Äste, Krone und Lianen verschwinden auf einmal und
