@@ -1,5 +1,5 @@
 {
-	"_info": "evolution = Stufen der Kartoffel in neuen Welten: need = so viele Wildknollen (Zellen) muss die ganze Welt insgesamt gefressen haben. Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
+	"_info": "evolution = Stufen der Kartoffel in neuen Welten: need = so viele Wildknollen (Zellen) muss die ganze Welt insgesamt gefressen haben. Fortschritt: Lieferungen an die Mutterpotato (Summe seit Spielbeginn) schalten Maschinen frei (goal, Welten bis 0.9). Ab 0.10 gilt stattdessen appetit = Teile pro Minute, halten = so viele Sekunden lang. range = Reichweite der Wurzelarme in Zellen ab dieser Stufe, hover = Schweben in Sekunden. chests = Truhen nach Tiefe (0 oben, 2 unten): loot [von, bis], guards = Wächter.",
 	"evolution": [
 		{"name": "Knolle",     "need": 0,   "kann": "Rollen",           "text": ""},
 		{"name": "Füßchen",    "need": 400, "kann": "Laufen, Springen", "text": "Dir wachsen Füßchen! Du kannst laufen und springen."},
@@ -11,10 +11,10 @@
 	"start_range": 45,
 	"day": {"length_sec": 600, "night_from": 0.62, "night_to": 0.96, "start": 0.04},
 	"tiers": [
-		{"name": "Keimling",     "goal": {"erde": 300, "knolle": 150},                        "unlock": ["ofen", "bohrer"], "range": 60,  "text": "Die Mutterpotato keimt! Schmelzofen und Bohrer sind frei, deine Wurzeln reichen weiter."},
-		{"name": "Sprössling",   "goal": {"eisen": 60, "glas": 100, "ofenkartoffel": 120},    "unlock": ["stampfer"],       "range": 78,  "text": "Die Mutterpotato treibt aus! Knollenstampfer frei, deine Wurzeln reichen weiter."},
-		{"name": "Blüte",        "goal": {"kupfer": 200, "staerke": 200, "gold": 40},         "unlock": [],                 "range": 95,  "hover": 1.6, "text": "Die Mutterpotato blüht! Du kannst jetzt schweben: in der Luft Leertaste halten."},
-		{"name": "Mana-Erwachen", "goal": {"manakristall": 150, "eisen": 400, "gold": 120},   "unlock": [],                 "range": 125, "hover": 3.5, "text": "Die Mutterpotato ist erwacht! Längere Wurzeln, längeres Schweben – ihr habt Potatry geschafft."}
+		{"name": "Keimling",     "goal": {"erde": 300, "knolle": 150}, "appetit": {"erde": 200, "knolle": 100}, "halten": 60,                        "unlock": ["ofen", "bohrer"], "range": 60,  "text": "Die Mutterpotato keimt! Schmelzofen und Bohrer sind frei, deine Wurzeln reichen weiter."},
+		{"name": "Sprössling",   "goal": {"eisen": 60, "glas": 100, "ofenkartoffel": 120}, "appetit": {"eisen": 100, "glas": 150, "ofenkartoffel": 100}, "halten": 120,    "unlock": ["stampfer"],       "range": 78,  "text": "Die Mutterpotato treibt aus! Knollenstampfer frei, deine Wurzeln reichen weiter."},
+		{"name": "Blüte",        "goal": {"kupfer": 200, "staerke": 200, "gold": 40}, "appetit": {"kupfer": 200, "staerke": 200, "gold": 60}, "halten": 180,         "unlock": [],                 "range": 95,  "hover": 1.6, "text": "Die Mutterpotato blüht! Du kannst jetzt schweben: in der Luft Leertaste halten."},
+		{"name": "Mana-Erwachen", "goal": {"manakristall": 150, "eisen": 400, "gold": 120}, "appetit": {"manakristall": 120, "eisen": 400, "gold": 120}, "halten": 300,   "unlock": [],                 "range": 125, "hover": 3.5, "text": "Die Mutterpotato ist erwacht! Längere Wurzeln, längeres Schweben – ihr habt Potatry geschafft."}
 	],
 	"chests": [
 		{"loot": {"eisen": [9, 14],  "holz": [25, 50],   "kohle": [12, 25], "stein": [20, 40]},                          "guards": {"faulspross": 2}},

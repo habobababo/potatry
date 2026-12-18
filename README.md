@@ -34,6 +34,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | H | essen (Ofenkartoffel +25, Tomate +10 Leben) |
 | Mausrad | zoomen |
 | F5 | speichern (Host) · Autosave alle 2 Minuten und beim Beenden |
+| Alt halten | Fabrikansicht: Durchsatz, Auslastung, Bilanz und Engpass |
 | P halten | Spielerliste · F1 Hilfe · Esc Pause |
 
 ### Gamepad / Steam Deck
@@ -46,8 +47,8 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | LB / RB | Leiste durchblättern |
 | Y | Baumenü: LB/RB Platz wählen, A belegen (ersetzt), X leeren, B schließen |
 | X | benutzen: Truhe, Bett, Maschine einstellen · beim Bearbeiten: nächster Modus |
-| B | Spitzhacke / Fenster schließen |
-| Steuerkreuz | links drehen · rechts essen · hoch/runter zoomen |
+| B | Spitzhacke / Fenster schließen · halten = einrollen und losrollen |
+| Steuerkreuz | links drehen, ohne Werkzeug Fabrikansicht · rechts essen · hoch/runter zoomen |
 | L3 / R3 | rückgängig / Maschine nachbauen |
 | Ansicht / Menü | Forschung / Pause |
 
@@ -77,7 +78,8 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 * **Lagertruhe** – fasst 3000 Teile, nimmt Material von oben und von Bändern an. E: einlagern, herausnehmen,
   Ausgabe zur Seite (alles oder ein Material).
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
-* **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus.
+* **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus. Über einer tiefen Ader liefert er ohne Ende
+  150 Teile pro Minute (Welten ab 0.10).
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
 
 ## Evolution
@@ -108,6 +110,10 @@ besiegt sind, öffnet E sie. Besiegte Wächter kommen nicht wieder.
 | 4 Mana-Erwachen | längeres Schweben, Wurzeln 125 Zellen |
 
 Am Anfang reichen die Wurzeln 45 Zellen.
+
+In Welten ab 0.10 (Regelwerk 3) zählt der **Appetit**: Teile pro Minute, die eine Zeit lang gleichzeitig ankommen müssen
+(`appetit` und `halten` in `data/progress.json`). Bekommt sie auch den Appetit der vorigen Stufe weiter, laufen alle
+Maschinen 25 % schneller. Ältere Welten sammeln wie bisher die Summen aus `goal`.
 
 ## Tag, Nacht und Tomaten
 
@@ -235,6 +241,8 @@ Aufbau:
 | `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |
 | `scripts/evolution.gd` | Stufen der Kartoffel, Regelwerk der Welt, Fressen, Erde wegdrücken |
 | `scripts/tipps.gd` | Hinweise über der Figur |
+| `scripts/fabrik.gd` | tiefe Adern, Durchsatzmessung, Appetit der Mutterpotato |
+| `scripts/fabrikansicht.gd` | Fabrikansicht (Alt) |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |
 | `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Mustern, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Höhlenwand |

@@ -178,7 +178,7 @@ func _physics_process(dt: float) -> void:
 		rolling = true
 	else:
 		# unter niedriger Decke bleibt man nicht stecken: Körper und Kugel sind gleich groß
-		rolling = game.evo.regeln >= 2 and roots.is_empty() and not ui_block and Input.is_action_pressed("rollen") and (dir != 0.0 or rolling and absf(vel.x) > 40.0) and not flags & (1 | 2 | 32)
+		rolling = game.evo.regeln >= 2 and roots.is_empty() and not ui_block and (Input.is_action_pressed("rollen") or game.tool == "" and Defs.pad.active and Input.is_joy_button_pressed(0, JOY_BUTTON_B)) and (dir != 0.0 or rolling and absf(vel.x) > 40.0) and not flags & (1 | 2 | 32)
 	if rolling:
 		flags |= 64
 	else:

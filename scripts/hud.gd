@@ -4,6 +4,7 @@ extends CanvasLayer
 const Style := preload("res://scripts/style.gd")
 const InventoryScript := preload("res://scripts/inventory.gd")
 const TechScript := preload("res://scripts/techtree.gd")
+const AnsichtScript := preload("res://scripts/fabrikansicht.gd")
 const TippsScript := preload("res://scripts/tipps.gd")
 
 var game: Node2D
@@ -39,12 +40,15 @@ var _build_label: Label
 var _build_sig := ""
 var _refresh := 0.0
 var _help_t := 0.0
+var _bau_panel: PanelContainer
+var _bau_label: RichTextLabel
+var fabrikansicht: Control
 var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
 var _evo_bar: ProgressBar
 
 
-const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nT Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
-const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX benutzen: Truhe, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke\nSteuerkreuz: links drehen, rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste Forschung · Menü-Taste Pause"
+const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · T Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX benutzen: Truhe, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste Forschung · Menü-Taste Pause"
 
 
 func _ready() -> void:
@@ -105,6 +109,18 @@ func _ready() -> void:
 	hb_box.add_child(bar)
 	root.add_child(hb_panel)
 	_arm_panels.append(hb_panel)
+
+	_bau_panel = PanelContainer.new()
+	_bau_panel.add_theme_stylebox_override("panel", _style(0.85))
+	_bau_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_bau_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bau_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_bau_panel.position.y = -104
+	_bau_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bau_panel.visible = false
+	_bau_label = _rich(Vector2(440, 10))
+	_bau_panel.add_child(_bau_label)
+	root.add_child(_bau_panel)
 
 	# Abriss / Kopieren / Einfügen: kleines Menü über der Bauleiste
 	_build_panel = PanelContainer.new()
@@ -207,6 +223,12 @@ func _ready() -> void:
 	techtree.game = game
 	techtree.hud = self
 	root.add_child(techtree)
+
+	fabrikansicht = AnsichtScript.new()
+	fabrikansicht.game = game
+	fabrikansicht.visible = false
+	root.add_child(fabrikansicht)
+	root.move_child(fabrikansicht, 0)
 
 	# Hinweis über der Figur
 	var tipps := TippsScript.new()
@@ -498,6 +520,7 @@ func _process(dt: float) -> void:
 		p.visible = arme
 	_perk_label.visible = arme
 	_update_inv()
+	_update_bau()
 	_update_goal()
 	inventory.refresh()
 	techtree.refresh()
@@ -533,10 +556,18 @@ func _update_inv() -> void:
 		r.add_text("Ausschütten: " if Defs.pad.active else "Ausschütten (G): ")
 		r.add_image(Icons.mat(game.spray_mat), 18, 18)
 		r.add_text(" %s %d" % [Defs.mat_name(game.spray_mat), int(game.my_inv[game.spray_mat])])
+
+
+## Karte über der Leiste: was man gerade baut oder in der Hand hält, mit Kosten, Vorrat und Leistung
+func _update_bau() -> void:
+	var r := _bau_label
+	var zeigt: bool = game.evo.arme() and pad_window() == null and (game.tool == "*waffe" and Defs.weapons.has(game.weapon) or Defs.machines.has(game.tool))
+	_bau_panel.visible = zeigt
+	if not zeigt:
+		return
+	r.clear()
 	if game.tool == "*waffe" and Defs.weapons.has(game.weapon):
 		var w: Dictionary = Defs.weapons[game.weapon]
-		r.newline()
-		r.newline()
 		r.add_image(Icons.weapon(game.weapon), 24, 24)
 		r.push_bold()
 		r.add_text(" " + str(w.name))
@@ -553,8 +584,6 @@ func _update_inv() -> void:
 		r.pop()
 	elif Defs.machines.has(game.tool):
 		var d: Dictionary = Defs.machines[game.tool]
-		r.newline()
-		r.newline()
 		r.add_image(Icons.machine(game.tool), 24, 24)
 		r.push_bold()
 		r.add_text(" Bauen: %s" % d.name)
@@ -585,6 +614,18 @@ func _update_inv() -> void:
 			r.newline()
 			r.add_image(Icons.mat(id), 16, 16)
 			r.add_text(" %s: %d da" % [Defs.mat_name(id), int(game.my_inv.get(id, 0))])
+		var l: String = game.fabrik.leistung(game.tool)
+		if l != "":
+			r.newline()
+			r.push_color(Style.MANA_LIGHT)
+			r.add_text(l)
+			r.pop()
+		if d.behavior == "bohrer" and game.fabrik.neu() and g.has("x"):
+			var ad: int = game.fabrik.ader_unter(int(g.x), int(g.y) + int(d.h), int(d.w))
+			r.newline()
+			r.push_color(Color("#8be07a") if ad >= 0 else Color("#ffcf7a"))
+			r.add_text("✓ Trifft eine Ader: %s" % Defs.mat_name(Defs.mid(str(game.fabrik.adern[ad][2]))) if ad >= 0 else "Keine Ader darunter: Das Loch wird irgendwann leer.")
+			r.pop()
 		if d.behavior == "werfer":
 			r.newline()
 			r.add_text(("Winkel %d° (Steuerkreuz links)" if Defs.pad.active else "Winkel %d° (R / Strg+Rad)") % game.build_angle)
@@ -631,6 +672,17 @@ func _update_goal() -> void:
 		var tr: Dictionary = Defs.tiers[game.tier]
 		t = "[b]Mutterpotato – Stufe %d: %s[/b]\n" % [game.tier + 1, tr.get("name", "")]
 		var goal: Dictionary = tr.get("goal", {})
+		var app: Dictionary = game.fabrik.appetit(game.tier)
+		if not app.is_empty():
+			goal = {}
+			for k in app:
+				var aid := Defs.mid(k)
+				var ist := roundi(float(game.fabrik.zufluss.get(aid, 0.0)))
+				t += "[color=#%s]■[/color] [color=%s]%s %s %d / %d pro Minute[/color]\n" % [_hex(aid), "#7fd16b" if ist >= int(app[k]) else "#ffffff", "✓" if ist >= int(app[k]) else "", Defs.mat_name(aid), ist, int(app[k])]
+			t += "Satt halten: %d / %d Sekunden\n" % [int(game.fabrik.satt), int(game.fabrik.halten())]
+			_evo_bar.visible = true
+			_evo_bar.max_value = game.fabrik.halten()
+			_evo_bar.value = game.fabrik.satt
 		for k in goal:
 			var id := Defs.mid(k)
 			var have := int(game.delivered.get(id, 0))
@@ -648,6 +700,8 @@ func _update_goal() -> void:
 			t += "[color=#bbb]Schaltet frei: %s[/color]" % ", ".join(names)
 	else:
 		t = "[b]Die Mutterpotato ist erwacht![/b]\nAlle Stufen geschafft."
+	if game.fabrik.bonus:
+		t += "\n[color=#7fd16b]Dankbar: Maschinen 25 % schneller[/color]"
 	if game.tech_active != "" and Defs.tech.has(game.tech_active):
 		t += "\n\n[b]Forschung: %s[/b]" % Defs.tech[game.tech_active].name
 		var cost := Defs.tech_cost_ids(game.tech_active)
@@ -1117,6 +1171,9 @@ func _update_cfg_live() -> void:
 		t += "Arbeitet …" if int(m.prog) > 0 else "wartet auf Material"
 		if Defs.machines[m.type].has("fuel"):
 			t += " · Glut: %d" % int(m.fuel)
+	var ra: Array = game.fabrik.raten.get(m.id, [])
+	if not ra.is_empty():
+		t += "\n[color=#befffa]%d pro Minute%s[/color]" % [roundi(ra[0]), " · Auslastung %d %%" % roundi(ra[1] * 100.0) if ra[1] >= 0.0 else ""]
 	if m.beh == "ziel":
 		t = "Alles, was hineinfällt, zählt (oben rechts)."
 	_cfg_live.text = t

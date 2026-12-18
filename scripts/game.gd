@@ -13,6 +13,7 @@ const WorldGen := preload("res://scripts/worldgen.gd")
 const BuilderScript := preload("res://scripts/builder.gd")
 const MobsScript := preload("res://scripts/mobs.gd")
 const EvoScript := preload("res://scripts/evolution.gd")
+const FabrikScript := preload("res://scripts/fabrik.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -33,6 +34,7 @@ var world: Node2D
 var machines: Node2D
 var mobs: Node2D
 var builder: Node
+var fabrik: Node2D         # Adern, Appetit, Durchsatz
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
 var hud: CanvasLayer
@@ -126,6 +128,10 @@ func _ready() -> void:
 	evo.name = "Evolution"
 	evo.game = self
 	add_child(evo)
+	fabrik = FabrikScript.new()
+	fabrik.name = "Fabrik"
+	fabrik.game = self
+	add_child(fabrik)
 	daylight = CanvasModulate.new()
 	add_child(daylight)
 	players_node = Node2D.new()
@@ -250,7 +256,9 @@ func _new_world(s: int) -> void:
 	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
-	evo.setze([2, 0, 0])
+	evo.setze([3, 0, 0])
+	fabrik.lade({})
+	fabrik.lege_adern(s)
 	evo.bereite_welt(s)
 	if _smoke or _ft or _test_schau or "--test-actions" in OS.get_cmdline_user_args():
 		evo.stufe = EvoScript.ARME     # die Tests bauen sofort los
@@ -383,6 +391,7 @@ func _physics_process(_dt: float) -> void:
 		machines.tick_all()
 		mobs.tick()
 		evo.tick()
+		fabrik.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
 		play_t += 1.0 / 60.0
@@ -840,7 +849,10 @@ func _pad_button(b: int) -> void:
 		JOY_BUTTON_RIGHT_STICK:
 			pipette()
 		JOY_BUTTON_DPAD_LEFT:
-			rotate_build(15)
+			if tool == "":
+				hud.fabrikansicht.an = not hud.fabrikansicht.an
+			else:
+				rotate_build(15)
 		JOY_BUTTON_DPAD_RIGHT:
 			_send("req_eat", [])
 		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
@@ -1400,7 +1412,7 @@ func req_hello(pname: String, sig: String) -> void:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(),
+		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(),
 	}
 	rpc_id(pid, "rx_init", data)
 	ready_peers[pid] = true
@@ -2297,15 +2309,21 @@ func deliver(mat: int) -> void:
 	delivered[mat] = int(delivered.get(mat, 0)) + 1
 	_research(mat)
 	_progress_dirty = true
-	if tier < Defs.tiers.size():
+	if tier < Defs.tiers.size() and fabrik.appetit(tier).is_empty():
 		var goal: Dictionary = Defs.tiers[tier].get("goal", {})
 		for k in goal:
 			if int(delivered.get(Defs.mid(k), 0)) < int(goal[k]):
 				return
-		var text: String = Defs.tiers[tier].get("text", "Neue Stufe!")
-		tier += 1
-		_recompute_unlocks()
-		_broadcast_toast(text)
+		stufe_auf()
+
+
+## Nächste Stufe der Mutterpotato (Host)
+func stufe_auf() -> void:
+	var text: String = Defs.tiers[tier].get("text", "Neue Stufe!")
+	tier += 1
+	_progress_dirty = true
+	_recompute_unlocks()
+	_broadcast_toast(text)
 
 
 func _recompute_unlocks() -> void:
@@ -2509,6 +2527,7 @@ func rx_init(data: Dictionary) -> void:
 	tech_active = data.tech[1]
 	tech_prog = data.tech[2]
 	evo.setze(data.evo)
+	fabrik.lade(data.fabrik)
 	my_inv = data.inv
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
@@ -2677,6 +2696,19 @@ func rx_progress(d: Dictionary, t: int, tech: Array) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
+func rx_fabrik(raten: Dictionary, bilanz: Dictionary) -> void:
+	fabrik.raten = raten
+	fabrik.bilanz = bilanz
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_appetit(zufluss: Dictionary, satt: float, bonus: bool) -> void:
+	fabrik.zufluss = zufluss
+	fabrik.satt = satt
+	fabrik.bonus = bonus
+
+
+@rpc("authority", "call_remote", "reliable")
 func rx_toast(msg: String) -> void:
 	hud.toast(msg)
 
@@ -2738,7 +2770,7 @@ func save_game(quiet: bool = false) -> void:
 		"machines": ms, "next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
-		"stumps": stumps, "play_t": play_t, "evo": evo.stand(),
+		"stumps": stumps, "play_t": play_t, "evo": evo.stand(), "fabrik": fabrik.stand(),
 		"saved": Time.get_datetime_string_from_system(),
 	}
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -2826,6 +2858,7 @@ func load_game(n: String) -> bool:
 	stumps = Array(data.get("stumps", [])).duplicate(true)
 	play_t = float(data.get("play_t", 0.0))
 	evo.setze(data.get("evo", [1, EvoScript.ARME, 0]))     # Welten bis 0.8 behalten die alten Regeln
+	fabrik.lade(data.get("fabrik", {}))
 	map_version = int(data.get("map", 1))
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2

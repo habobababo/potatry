@@ -68,6 +68,8 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
+  Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10.
+* **machines** zusätzlich: `gruppe` – Abschnitt im Inventar (`Fördern`, `Verarbeiten`, `Abbau`, `Haus`).
 * **pack** – eine Godot-`.pck`, die per `ProjectSettings.load_resource_pack` geladen wird
   (für eigene Grafiken/Klänge/Skripte).
 

@@ -248,6 +248,7 @@ func absorb(m: Dictionary, mat: int, x: int = -1, y: int = -1) -> bool:
 				return false
 		"ziel":
 			game.deliver(mat)
+			game.fabrik.geliefert(mat)
 			return true
 		_:
 			return false
@@ -299,6 +300,14 @@ func tick_all() -> void:
 				_tick_bohrer(m)
 			"lager":
 				_tick_lager(m)
+		if game.fabrik.bonus and world.tick % 4 == 0:
+			match m.beh:
+				"sieb":
+					_tick_sieb(m)
+				"prozessor":
+					_tick_prozessor(m)
+				"bohrer":
+					_tick_bohrer(m)
 		if world.tick % 30 == 0:
 			_check_warn(m)
 
@@ -311,6 +320,7 @@ func _tick_lager(m: Dictionary) -> void:
 	var mat := _first(m.buf) if what == "" else Defs.mid(what)
 	if int(m.buf.get(mat, 0)) > 0 and world.try_output(m.x + m.w if m.dir > 0 else m.x - 1, m.y + m.h - 2, mat, m.id):
 		_take(m, mat)
+		game.fabrik.raus(m)
 
 
 # ---------------------------------------------------------------- Warnzeichen
@@ -433,6 +443,7 @@ func _tick_band(m: Dictionary) -> void:
 				limit = np - BAND_GAP
 				i += 1
 				continue
+			game.fabrik.raus(m)
 			ip.remove_at(0)
 			im.remove_at(0)
 			moved = true
@@ -695,10 +706,13 @@ func _tick_sieb(m: Dictionary) -> void:
 			var o := _first(m.out)
 			if o >= 0 and world.try_output(m.x + 2 + randi() % maxi(1, m.w - 4), m.y + m.h, o, m.id):
 				_dec(m.out, o)
+				game.fabrik.raus(m)
 	if m.n <= 0:
 		m.prog = maxi(0, m.prog - 1)
 		return
 	m.prog = 20
+	if _count(m.out) < 12:
+		game.fabrik.arbeitet(m)
 	if m.timer < int(d.get("interval", 2)):
 		return
 	m.timer = 0
@@ -718,6 +732,7 @@ func _sieve_one(m: Dictionary, d: Dictionary) -> void:
 		_take(m, mat)
 		return
 	_take(m, mat)
+	game.fabrik.verbraucht(mat, 1)
 	var r := randf()
 	for k in finds:
 		r -= float(finds[k]) * game.fx("mal_siebfunde", 1.0)
@@ -725,12 +740,15 @@ func _sieve_one(m: Dictionary, d: Dictionary) -> void:
 			var id := Defs.mid(k)
 			if id > 0:
 				m.out[id] = int(m.out.get(id, 0)) + 1
+				game.fabrik.gemacht(id, 1)
 			return
 	var side: Dictionary = d.get("side", {}).get(key, {})
 	for k in side:
 		if randf() < float(side[k]):
 			# ist die Seite zu, zerbröselt der Rest – das Sieb bleibt nie stehen
-			world.try_output(m.x + m.w if m.dir > 0 else m.x - 1, m.y + 1, Defs.mid(k), m.id)
+			if world.try_output(m.x + m.w if m.dir > 0 else m.x - 1, m.y + 1, Defs.mid(k), m.id):
+				game.fabrik.gemacht(Defs.mid(k), 1)
+				game.fabrik.raus(m)
 
 
 func _count(dict: Dictionary) -> int:
@@ -756,6 +774,7 @@ func _tick_trichter(m: Dictionary) -> void:
 	var mat := _first(m.buf)
 	if mat >= 0 and world.try_output(m.x + m.w / 2, m.y + m.h, mat, m.id):
 		_take(m, mat)
+		game.fabrik.raus(m)
 
 
 func out_cell(m: Dictionary, o: int) -> Vector2i:
@@ -807,6 +826,7 @@ func _tick_verteiler(m: Dictionary) -> void:
 				if m.sent[o] > 100000:
 					m.sent = [0, 0, 0]
 				_take(m, mat)
+				game.fabrik.raus(m)
 				return
 
 
@@ -835,6 +855,7 @@ func _tick_werfer(m: Dictionary) -> void:
 	v = v.rotated(randf_range(-spread, spread)) * randf_range(1.0 - spread, 1.0 + spread)
 	world.spawn_flying(mv[0].x, mv[0].y, v.x, v.y, mat)
 	_take(m, mat)
+	game.fabrik.raus(m)
 
 
 func _tick_prozessor(m: Dictionary) -> void:
@@ -850,13 +871,16 @@ func _tick_prozessor(m: Dictionary) -> void:
 			else:
 				m.out[mat] = c
 			m.on -= 1
+			game.fabrik.raus(m)
 	if m.prog > 0:
+		game.fabrik.arbeitet(m)
 		m.prog = maxi(0, m.prog - work(m))
 		if m.prog == 0 and m.rec >= 0 and m.rec < Defs.recipes.size():
 			var r: Dictionary = Defs.recipes[m.rec]
 			for k in r.out:
 				m.out[k] = int(m.out.get(k, 0)) + int(r.out[k])
 				m.on += int(r.out[k])
+				game.fabrik.gemacht(k, int(r.out[k]))
 			m.rec = -1
 		return
 	if m.on >= 40:
@@ -878,11 +902,13 @@ func _tick_prozessor(m: Dictionary) -> void:
 				if int(m.buf.get(fuel_id, 0)) <= 0:
 					return
 				_take(m, fuel_id)
+				game.fabrik.verbraucht(fuel_id, 1)
 				m.fuel += int(d.get("fuel_ops", 6))
 			m.fuel -= 1
 		for k in r.in:
 			for n in int(r.in[k]):
 				_take(m, k)
+			game.fabrik.verbraucht(k, int(r.in[k]))
 		m.rec = ri
 		m.prog = int(r.time)
 		return
@@ -900,10 +926,14 @@ func _tick_bohrer(m: Dictionary) -> void:
 		var ox: int = m.x + m.w if m.dir > 0 else m.x - 1
 		if mat >= 0 and world.try_output(ox, m.y + m.h - 1, mat, m.id):
 			_take(m, mat)
+			game.fabrik.raus(m)
+	if game.fabrik.bohre(m, buffer(m, 60)):
+		return
 	if m.timer % 5 != 0:
 		return
 	for k in work(m):
 		if m.n < buffer(m, 60):
+			game.fabrik.arbeitet(m)
 			_drill_one(m)
 
 
@@ -931,6 +961,7 @@ func _drill_one(m: Dictionary) -> void:
 			if got >= 0:
 				m.buf[got] = int(m.buf.get(got, 0)) + 1
 				m.n += 1
+				game.fabrik.gemacht(got, 1)
 			m.leer = false
 			return
 

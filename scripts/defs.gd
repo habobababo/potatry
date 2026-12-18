@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.9.0"
+const VERSION := "0.10.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -395,6 +395,7 @@ func _setup_input() -> void:
 	_key("hoch", [KEY_W, KEY_UP])
 	_key("runter", [KEY_S, KEY_DOWN])
 	_key("rollen", [KEY_SHIFT])
+	_key("fabrik", [KEY_ALT])
 	_key("drehen", [KEY_R])
 	_key("benutzen", [KEY_E])
 	_key("material", [KEY_Q])

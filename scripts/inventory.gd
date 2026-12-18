@@ -28,7 +28,8 @@ var _bar_counts: Array = []
 var _title: Label
 var _mat_grid: GridContainer
 var _mat_empty: Label
-var _build_grid: GridContainer
+var _build_grids := {}           # Gruppe -> Raster
+var _suche: LineEdit
 var _weapon_grid: GridContainer
 var _action_grid: GridContainer
 var _info: Label
@@ -88,7 +89,19 @@ func _ready() -> void:
 	cols.add_child(VSeparator.new())
 	var right := VBoxContainer.new()
 	cols.add_child(right)
-	_build_grid = _section(right, "Bauen", 7)
+	_suche = LineEdit.new()
+	_suche.placeholder_text = "Suchen: Maschine oder Material"
+	_suche.focus_mode = Control.FOCUS_CLICK
+	_suche.clear_button_enabled = true
+	_suche.text_changed.connect(func(_t): refresh())
+	_suche.text_submitted.connect(func(_t): _suche.release_focus())
+	_suche.gui_input.connect(func(ev):
+		if ev is InputEventKey and ev.pressed and ev.physical_keycode in [KEY_ESCAPE, KEY_TAB]:
+			_suche.release_focus()
+			_suche.accept_event())
+	right.add_child(_suche)
+	for g in _gruppen():
+		_build_grids[g] = _section(right, g, 7)
 	_weapon_grid = _section(right, "Waffen", 7)
 	_action_grid = _section(right, "Werkzeuge", 7)
 	v.add_child(HSeparator.new())
@@ -97,6 +110,21 @@ func _ready() -> void:
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info.add_theme_font_size_override("font_size", 13)
 	v.add_child(_info)
+
+
+func _gruppen() -> Array:
+	var out: Array = []
+	for k in game.build_list():
+		var g := str(Defs.machines[k].get("gruppe", "Weitere"))
+		if not out.has(g):
+			out.append(g)
+	return out
+
+
+func _passt(e: String) -> bool:
+	var such := _suche.text.strip_edges().to_lower()
+	var name_ := Defs.mat_name(Defs.mid(e.substr(4))) if e.begins_with("mat:") else _text(e)
+	return such == "" or name_.to_lower().contains(such)
 
 
 func _section(parent: Control, text: String, columns: int) -> GridContainer:
@@ -118,6 +146,8 @@ func toggle() -> void:
 	var on := not visible
 	hud.close_windows()
 	visible = on
+	_suche.release_focus()
+	_suche.text = ""
 	_marked = ""
 	_hover = ""
 	_sig = ""
@@ -206,7 +236,10 @@ func use_sel() -> void:
 
 
 func first() -> Control:
-	return _build_grid.get_child(0) if _build_grid.get_child_count() > 0 else null
+	for g in _build_grids.values():
+		if g.get_child_count() > 0:
+			return g.get_child(0)
+	return null
 
 
 ## A im Baumenü: Eintrag ersetzt, was auf dem markierten Platz liegt
@@ -291,12 +324,37 @@ func _icon(e: String) -> Texture2D:
 	return Icons.machine(e)
 
 
+## Woher ein Material kommt, wozu man es braucht und was die eigene Fabrik damit macht
+func _mat_text(id: int) -> String:
+	var her: Array = []
+	var hin: Array = []
+	for r in Defs.recipes:
+		var wo: String = Defs.machines[r.machine].name
+		if r.out.has(id):
+			her.append("%s (aus %s)" % [wo, Defs.ids_text(r.in)])
+		if r.in.has(id):
+			for k in r.out:
+				hin.append(Defs.mat_name(k))
+	for k in game.build_list():
+		if Defs.cost_ids(k).has(id):
+			hin.append(str(Defs.machines[k].name))
+	var s := "%s · mit G ausschütten" % Defs.mat_name(id)
+	if not her.is_empty():
+		s += "\nEntsteht im: " + ", ".join(her)
+	if not hin.is_empty():
+		s += "\nGebraucht für: " + ", ".join(hin)
+	var b: Array = game.fabrik.bilanz.get(id, [])
+	if not b.is_empty():
+		s += "\nDeine Fabrik: +%d und −%d pro Minute" % [roundi(b[0]), roundi(b[1])]
+	return s
+
+
 func _text(e: String) -> String:
 	if e.begins_with("w:"):
 		var w: Dictionary = Defs.weapons[e.substr(2)]
 		return "%s\n%s" % [w.name, w.get("desc", "")]
 	if e.begins_with("mat:"):
-		return "%s\nAuswählen und mit G ausschütten." % Defs.mat_name(Defs.mid(e.substr(4)))
+		return _mat_text(Defs.mid(e.substr(4)))
 	if e == "*hacke":
 		var t: Dictionary = Defs.tools[game.my_pick]
 		return "%s (0 / Esc)\n%s" % [t.name, t.get("desc", "")]
@@ -306,6 +364,9 @@ func _text(e: String) -> String:
 	var s := "%s\n%s\nKosten: %s" % [d.name, d.get("desc", ""), Defs.cost_text(e)]
 	if str(d.get("line", "")) != "":
 		s += " je %d Zellen" % int(d.get("cost_cells", 1))
+	var l: String = game.fabrik.leistung(e)
+	if l != "":
+		s += " · " + l
 	if not game.unlocked.has(e):
 		s += "\n(noch gesperrt)"
 	return s
@@ -466,7 +527,8 @@ func _update_window() -> void:
 	for id in Defs.item_ids():
 		if int(game.my_inv.get(id, 0)) > 0:
 			mats.append("mat:" + Defs.mat_key(id))
-	var sig := "%s|%s|%s|%s" % [mats, game.unlocked.keys(), game.my_weapons, game.my_pick]
+	mats = mats.filter(_passt)
+	var sig := _suche.text + "%s|%s|%s|%s" % [mats, game.unlocked.keys(), game.my_weapons, game.my_pick]
 	if sig != _sig:
 		_sig = sig
 		_cells.clear()
@@ -474,7 +536,9 @@ func _update_window() -> void:
 		_hover = ""
 		_fill(_mat_grid, mats)
 		_mat_empty.visible = mats.is_empty()
-		_fill(_build_grid, game.build_list())
+		for g in _build_grids:
+			var l: Array = game.build_list().filter(func(k): return str(Defs.machines[k].get("gruppe", "Weitere")) == g and _passt(k))
+			_fill(_build_grids[g], l)
 		_fill(_weapon_grid, game.my_weapons.map(func(w): return "w:" + str(w)))
 		_fill(_action_grid, ACTIONS.keys())
 		if _marked != "" and not _cells.has(_marked):

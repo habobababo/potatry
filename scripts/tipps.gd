@@ -49,7 +49,7 @@ func _wahl() -> Array:
 				out.append(["fressen", "Roll über die gelben Wildknollen. Fressen lässt dich wachsen!", "Roll über die gelben Wildknollen. Fressen lässt dich wachsen!", false])
 		else:
 			out.append(["springen", "[b]Leertaste[/b]: springen", "[b]A[/b]: springen", p.vel.y < -200.0])
-			out.append(["sprint", "[b]Umschalt[/b] halten: einrollen und losflitzen", "", p.flags & 64 and absf(p.vel.x) > 120.0])
+			out.append(["sprint", "[b]Umschalt[/b] halten: einrollen und losflitzen", "[b]B[/b] halten: einrollen und losflitzen", p.flags & 64 and absf(p.vel.x) > 120.0])
 		if p.druckt > 0.15:
 			out.push_front(["wuehlen", "Gegen Erde drücken gräbt einen Gang, mit [b]S[/b] nach unten", "Gegen Erde drücken gräbt einen Gang, Stick runter gräbt tiefer", p.druckt > 0.4])
 	elif game.tool != "" or hud.pad_window() != null:
@@ -70,8 +70,10 @@ func _wahl() -> Array:
 		out.append(["wurzel", "[b]Rechtsklick[/b] auf Wand oder Decke: Wurzel schießen und schwingen", "[b]LT[/b]: Wurzel an Wand oder Decke schießen", not p.roots.is_empty()])
 		if hud.inventory.slots.all(func(s): return s == ""):
 			out.append(["leiste", "[b]Tab[/b] öffnet das Inventar. Zieh Maschinen auf die Leiste", "[b]Y[/b] öffnet das Baumenü", false])
+		if game.fabrik.raten.size() >= 4:
+			out.append(["fabrik", "[b]Alt[/b] halten: Durchsatz und Engpässe sehen", "[b]Steuerkreuz links[/b]: Durchsatz und Engpässe sehen", hud.fabrikansicht.visible])
 		if neu:
-			out.append(["sprint", "[b]Umschalt[/b] halten: einrollen und losflitzen", "", p.flags & 64 and absf(p.vel.x) > 120.0])
+			out.append(["sprint", "[b]Umschalt[/b] halten: einrollen und losflitzen", "[b]B[/b] halten: einrollen und losflitzen", p.flags & 64 and absf(p.vel.x) > 120.0])
 	for t in out:
 		if int(_done.get(t[0], 0)) < GENUG and (t[2] if Defs.pad.active else t[1]) != "":
 			return t
@@ -104,7 +106,7 @@ func _process(dt: float) -> void:
 	if _jetzt == "":
 		return
 	_seit += dt
-	visible = _seit > 0.6
+	visible = _seit > 0.6 and not game.hud.fabrikansicht.visible   # läge sonst über den Schildern
 	modulate.a = clampf((_seit - 0.6) * 4.0, 0.0, 1.0)
 	reset_size()
 	var at: Vector2 = game.local.get_global_transform_with_canvas() * Vector2(0, -32)

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.0 – 18.12.2026
+
+Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln und Ziele.
+
+* **Tiefe Adern:** Unter der Erde liegen Adern, die nie leer werden. Ein Bohrer, der darüber steht, liefert dauerhaft
+  150 Teile pro Minute, ohne ein Loch zu graben. Beim Bauen zeigt eine Linie, welche Ader er trifft.
+* **Appetit statt Mengen:** Die Mutterpotato will nicht mehr eine Summe, sondern Teile pro Minute. Wer sie lange genug
+  satt hält, steigt eine Stufe auf. Wird auch die vorige Stufe weiter versorgt, laufen alle Maschinen ein Viertel
+  schneller.
+
+Gilt überall:
+
+* **Durchsatz sehen:** Alt halten (Gamepad: Steuerkreuz links ohne Werkzeug) zeigt an jeder Maschine, was sie pro Minute
+  schafft und wie ausgelastet sie ist, dazu die Bilanz je Material und den Engpass.
+* **Baumenü mit Antworten:** Maschinen sind im Inventar nach Aufgabe sortiert, dazu gibt es ein Suchfeld. Ein Material
+  zeigt, wo es entsteht, wofür man es braucht und wie viel die Fabrik davon macht. Kosten und Leistung beim Bauen
+  stehen auf einer Karte über der Leiste statt oben links.
+* **Gamepad:** B halten rollt die Figur ein.
+
 ## 0.9.0 – 18.12.2026
 
 Gilt für **neue Welten**. Alte Welten behalten ihre Regeln und spielen sich wie bisher.
