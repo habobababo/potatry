@@ -64,6 +64,10 @@ func _baue_netze() -> void:
 			if mat == 0 or sum[q] > sum[mat]:
 				mat = q
 		netze.append({"glieder": glieder, "ziele": ziele.keys(), "mat": mat, "n": mini(voll, int(sum.get(mat, 0))), "voll": voll, "r": 0})
+		if game.world.frost:
+			netze[-1].kalt = not glieder.all(func(id): return game.sterne.warm(list[id]))
+			for id in glieder:
+				list[id].kalt = netze[-1].kalt
 		_ablegen(netze[-1])
 
 
@@ -99,6 +103,8 @@ func _ablegen(netz: Dictionary) -> void:
 func _tick_netz(netz: Dictionary) -> void:
 	var list: Dictionary = game.machines.list
 	var vorher: int = netz.n
+	if netz.get("kalt", false):
+		return                    # eingefroren
 	for id in netz.glieder:
 		var m: Dictionary = list.get(id, {})
 		if m.is_empty() or m.beh != "pumpe" or int(m.get("sg", 0)) > 0 or not game.strom.darf(m):

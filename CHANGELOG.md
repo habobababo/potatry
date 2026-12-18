@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.0 – 19.12.2026
+
+Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln, Maschinen und Ziele.
+
+* **Sternenzeit** (Stufe 7): Nach der Startrampe verlangt die Mutterpotato Manalinsen, Batterien und Platten. Dafür gibt
+  es Rakete, Frachtrampe und Heizung.
+* **Rakete:** Einmal bauen und ausrüsten, dann fliegen alle Spieler gemeinsam. Jede Reise kostet 200 Treibstoff, der
+  Rückflug ist schon drin.
+* **Schälmond:** Alles fällt langsam, und du springst haushoch. Aus Mondstaub macht der Linsenschleifer dreimal so viele
+  Manalinsen aus einem Manakristall.
+* **Frostling:** Wasser gefriert, auch in Pumpen und Rohren. Heizung, Öfen, Dampfkessel und Manaherd halten die Umgebung
+  warm. Mit Kälteeis wickelt die Wickelmaschine vier Spulen auf einmal.
+* **Frachtrampe:** Schickt Material in Kapseln zwischen den Welten hin und her. Versiegelte Werke liefern weiter,
+  auch wenn gerade niemand dort ist. Alles andere steht still, bis ihr zurückkommt.
+* **Sternenfracht** (letzte Stufe): Mondstaub und Kälteeis für die Mutterpotato, danach reichen deine Wurzeln weiter.
+* **Quests** (J): Die Hauptquest führt dich an der Mutterpotato entlang, von der ersten Wildknolle bis zu den Sternen. Was
+  gerade dran ist, steht oben rechts. Dazu gibt es Nebenquests und Belohnungen für alle Spieler.
+* **Mutterpotato:** Sie nimmt nur noch an, was eine offene Quest oder die laufende Forschung verlangt, und nie mehr als
+  nötig. Alles andere bleibt liegen. Wer den Dank der letzten Stufe will (Maschinen ein Viertel schneller), schaltet das
+  bei ihr ein (E).
+* **Geschützte Tiefe:** Panzerfels und Runenfels trennen die Schichten. Für die mittlere Tiefe brauchst du die neue
+  **Stahlspitzhacke**, für die tiefste die Manaspitzhacke. Unten sind die Fauligen stärker und streifen frei umher,
+  dafür lohnen sich die Truhen mehr.
+
+Gilt überall:
+
+* **Filterband:** Ein Förderband mit Klappe. Gewählte Materialien fallen durch, der Rest fährt weiter, oder umgekehrt.
+* **Bauraster** (L): blendet Linien ein, und alles rastet daran ein. Mauern und Türen sitzen immer im Raster.
+* **Mindestgröße:** Das kleinste Mauerstück ist jetzt ein ganzer Block.
+* **Erdblock:** Erde lässt sich als fester Block setzen.
+* **Neun Reiter für die Leiste:** 1–9 wählt den Platz, Strg + 1–9 den Reiter, ^ blättert weiter.
+* **Lagertruhe mit Inventar:** E zeigt Truhe und Tasche nebeneinander. Material hinüberziehen oder Umschalt + Klick
+  verschiebt alles davon, ein Klick 100 Teile.
+* **Förderbänder** befördern keine Spieler mehr. Von unten springst du hindurch, mit S fällst du durch.
+* Nahkampfwaffen treffen nicht mehr durch Wände.
+* **Lexikon** (K): Zeigt zu jedem Material, wo es liegt, welche Spitzhacke du brauchst, wie man es herstellt und wofür
+  es gut ist. Dazu die nächste Ader, auf Wunsch gleich auf der Karte. Alle Einträge sind anklickbar, auch Maschinen.
+* **Entwicklerfenster** (F9, nur Host): Springt in jede Ära, auch zurück, und schaltet kostenloses Bauen. Vor dem ersten
+  Sprung wird die Welt einmal als „…_vor_sprung“ gesichert.
+* Mitspieler verlieren die Verbindung nicht mehr, wenn der Host beim Laden ein paar Sekunden nicht antwortet.
+
 ## 0.11.0 – 18.12.2026
 
 Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln, Maschinen und Ziele.

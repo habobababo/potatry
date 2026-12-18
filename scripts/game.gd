@@ -20,6 +20,9 @@ const StromScript := preload("res://scripts/strom.gd")
 const ZugScript := preload("res://scripts/zug.gd")
 const SiegelScript := preload("res://scripts/siegel.gd")
 const ManaScript := preload("res://scripts/mana.gd")
+const SterneScript := preload("res://scripts/sterne.gd")
+const QuestScript := preload("res://scripts/quests.gd")
+const RasterScript := preload("res://scripts/raster.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -47,6 +50,9 @@ var strom: Node2D          # Stromnetz und Funkfarben
 var zug: Node2D            # Schwebebahn
 var siegel: Node2D         # versiegelte Werke
 var mana: Node2D           # Manaherd, Teleport-Trichter, Startrampe
+var sterne: Node2D         # Rakete, fremde Planeten, Frachtrampen
+var raster: Node2D         # Bauraster
+var quests: Node           # Haupt- und Nebenquests
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
 var hud: CanvasLayer
@@ -168,6 +174,18 @@ func _ready() -> void:
 	mana.name = "Mana"
 	mana.game = self
 	add_child(mana)
+	sterne = SterneScript.new()
+	sterne.name = "Sterne"
+	sterne.game = self
+	add_child(sterne)
+	quests = QuestScript.new()
+	quests.name = "Quests"
+	quests.game = self
+	add_child(quests)
+	raster = RasterScript.new()
+	raster.name = "Raster"
+	raster.game = self
+	add_child(raster)
 	daylight = CanvasModulate.new()
 	add_child(daylight)
 	players_node = Node2D.new()
@@ -292,13 +310,11 @@ func _new_world(s: int) -> void:
 	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
-	evo.setze([4, 0, 0])
-	fabrik.lade({})
-	antrieb.lade({})
-	strom.lade()
-	zug.lade()
-	siegel.lade({})
+	evo.setze([5, 0, 0])
+	lade_teile({})
 	mana.lade({})
+	sterne.lade({})
+	quests.lade({})
 	_recompute_unlocks()
 	fabrik.lege_adern(s)
 	evo.bereite_welt(s)
@@ -331,6 +347,7 @@ func _fill_chest(m: Dictionary, t: int, rng: RandomNumberGenerator) -> void:
 ## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
 func _build_background() -> void:
 	RenderingServer.set_default_clear_color(Color("#78a8f4"))
+	world.setze_planet(map_version)
 	surf.resize(world.W)
 	var gras := PackedByteArray()
 	gras.resize(world.W)
@@ -367,6 +384,7 @@ func _build_background() -> void:
 	mat.shader = preload("res://grafik/hintergrund.gdshader")
 	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
 	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	mat.set_shader_parameter("planet", 1 if world.leicht else 2 if world.frost else 0)
 	mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
 	_bg.material = mat
 	add_child(_bg)
@@ -440,6 +458,8 @@ func _physics_process(_dt: float) -> void:
 		zug.tick()
 		mana.tick()
 		siegel.tick()
+		sterne.tick()
+		quests.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
 		play_t += 1.0 / 60.0
@@ -708,6 +728,8 @@ func _process(dt: float) -> void:
 				q.flags = 8 if i % 2 else 0
 			local.vel = Vector2.ZERO
 		local.pick = my_pick
+		if _frame % 30 == 0:
+			_melde_schicht()
 		cam.position = local.position + Vector2(0, -10)
 		Defs.pad.cross = get_viewport().get_canvas_transform() * aim_pos()
 	if is_host:
@@ -776,6 +798,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 					set_tool("*kopieren")
 				KEY_V:
 					set_tool("*einfuegen")
+			if k.physical_keycode >= KEY_1 and k.physical_keycode <= KEY_9:
+				hud.inventory.zeige_seite(k.physical_keycode - KEY_1)
 			return
 		if is_edit_tool(tool) and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + hud.edit_modes().size():
 			set_tool(hud.edit_modes()[k.physical_keycode - KEY_1][0])
@@ -784,6 +808,10 @@ func _unhandled_input(ev: InputEvent) -> void:
 		elif k.physical_keycode == KEY_0 or k.physical_keycode == KEY_ESCAPE and tool != "":
 			set_tool("")
 			get_viewport().set_input_as_handled()
+		elif ev.is_action("reiter"):
+			hud.inventory.naechste_seite(-1 if k.shift_pressed else 1)
+		elif ev.is_action("raster"):
+			raster.schalte()
 		elif ev.is_action("waffe"):
 			_cycle_weapon()
 		elif ev.is_action("werkbank"):
@@ -825,6 +853,8 @@ func use_machine(m: Dictionary) -> void:
 		_send("req_sleep", [m.id])
 	elif m.beh == "truhe":
 		_send("req_open", [m.id])
+	elif m.beh == "lager":
+		hud.lager.auf(m.id)
 	else:
 		hud.open_config(m.id)
 
@@ -1006,6 +1036,7 @@ func pipette() -> void:
 	if not m.is_empty() and m.beh != "band":
 		# beim Band bestimmt die Zugrichtung, wohin es läuft
 		build_dir = int(m.dir)
+	if not m.is_empty() and (m.beh != "band" or m.cfg.has("stoffe")):
 		_pick_cfg = {"type": type, "cfg": m.cfg.duplicate(true)}
 		build_angle = int(m.cfg.get("angle", build_angle))
 
@@ -1042,9 +1073,9 @@ func _give_cfg(m: Dictionary) -> void:
 const STORE_RANGE := 60.0
 
 
-## how: "alles" | "gleiches" (nur was schon drin liegt) | "raus" (mat) | "raus_alles"
+## how: "alles" | "gleiches" (nur was schon drin liegt) | "rein" / "raus" (mat, höchstens anzahl, 0 = alles) | "raus_alles"
 @rpc("any_peer", "call_remote", "reliable")
-func req_store(id: int, how: String, mat: int) -> void:
+func req_store(id: int, how: String, mat: int, anzahl: int = 0) -> void:
 	if not is_host:
 		return
 	var pid := _sid()
@@ -1056,15 +1087,19 @@ func req_store(id: int, how: String, mat: int) -> void:
 	if p.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) > STORE_RANGE * CELL:
 		_toast_to(pid, "Geh näher an die Lagertruhe.")
 		return
-	var into := how in ["alles", "gleiches"]
+	var into := how in ["alles", "gleiches", "rein"]
+	if int(m.get("sg", 0)) > 0:
+		siegel.oeffne(int(m.sg))
 	var from: Dictionary = inv if into else m.buf
 	var to: Dictionary = m.buf if into else inv
 	var room: int = machines.buffer(m, 3000) - int(m.n) if into else inv_cap() - _inv_total(inv)
 	var moved := 0
 	for k in from.keys():
-		if how == "gleiches" and not m.buf.has(k) or how == "raus" and k != mat:
+		if how == "gleiches" and not m.buf.has(k) or how in ["rein", "raus"] and k != mat:
 			continue
 		var n := mini(int(from[k]), room - moved)
+		if anzahl > 0:
+			n = mini(n, anzahl)
 		if n <= 0:
 			continue
 		to[k] = int(to.get(k, 0)) + n
@@ -1142,6 +1177,31 @@ func build_list() -> Array:
 		if Defs.machines[k].get("buildable", true) and int(Defs.machines[k].get("regeln", 0)) <= evo.regeln:
 			out.append(k)
 	return out
+
+
+## Spitzhacken, die es in dieser Welt gibt
+func tool_list() -> Array:
+	return Defs.tool_order.filter(func(k): return int(Defs.tools[k].get("regeln", 0)) <= evo.regeln)
+
+
+## Ist die Tiefe durch hartes Gestein in Schichten geteilt? (Welten ab 1.0, nur daheim)
+func schichten() -> bool:
+	return evo.regeln >= 5 and map_version == WorldGen.MAP_VERSION
+
+
+## Schicht an einer Stelle (Zellen): 0 = oben, 1 = mittlere Tiefe, 2 = tiefste Schicht
+func schicht(c: Vector2) -> int:
+	return WorldGen.schicht(c.x, c.y) if schichten() else 0
+
+
+var _schicht_zuletzt := 0
+
+
+func _melde_schicht() -> void:
+	var L := schicht(local.position / CELL)
+	if L > _schicht_zuletzt:
+		hud.toast(["", "Mittlere Tiefe: Faulige streifen hier umher und sind stärker.", "Tiefste Schicht: Hier hausen die stärksten Faulige."][L], 5.0)
+	_schicht_zuletzt = L
 
 
 func cycle_spray(d: int) -> void:
@@ -1232,6 +1292,9 @@ func _handle_tools() -> void:
 		return
 	var gx := mc.x - int(d.w) / 2
 	var gy := mc.y - int(d.h) / 2
+	var fest: Vector2i = raster.setze(tool, gx, gy)
+	gx = fest.x
+	gy = fest.y
 	if str(d.behavior) == "setzling":
 		for k in 24:          # rastet am Boden unter oder über der Maus ein
 			var v := (k + 1) / 2 * (1 if k % 2 == 0 else -1)
@@ -1270,6 +1333,13 @@ func _handle_line(d: Dictionary, mc: Vector2i) -> void:
 		elif end.x != start.x:
 			# frei gezogen: läuft in Zugrichtung, R kehrt um
 			dir = (1 if end.x > start.x else -1) * build_dir
+		if raster.an:
+			var rb: Array = raster.band(start, end, joints, dir, int(d.h))
+			start = rb[0]
+			end = rb[1]
+	if raster.an and str(d.behavior) in ["aufzug", "rohr"]:
+		start = Vector2i(raster.halb(start.x), raster.halb(start.y))
+		end = Vector2i(raster.halb(end.x), raster.halb(end.y))
 	if str(d.behavior) == "aufzug":
 		start = machines.lift_ground(start, int(d.w))
 		end = Vector2i(start.x, mini(end.y, start.y) if dragging else start.y)
@@ -1287,7 +1357,7 @@ func _handle_line(d: Dictionary, mc: Vector2i) -> void:
 	machines.ghost = {"type": tool, "plan": plan, "ok": ok, "want_end": end, "cost": cost, "why": why, "joints": joints}
 	if _lmb_release and _line_start.x >= 0:
 		if ok:
-			_send("req_build_line", [tool, start.x, start.y, end.x, end.y, dir])
+			_send("req_build_line", [tool, start.x, start.y, end.x, end.y, dir, _pick_cfg.cfg.duplicate(true) if _pick_cfg.get("type", "") == tool else {}])
 		elif why != "":
 			hud.toast("%s: %s" % [d.name, why], 2.0)
 		_line_start = Vector2i(-1, -1)
@@ -1359,7 +1429,7 @@ func _schau() -> void:
 	var x0 := spawn.x - 60
 	var y0 := spawn.y - 70
 	var x := x0
-	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager", "giesserei", "faeller", "wasserrad", "windrad", "pumpe", "kessel", "hammer", "grube", "generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze", "basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport", "rampe"]:
+	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager", "giesserei", "faeller", "wasserrad", "windrad", "pumpe", "kessel", "hammer", "grube", "generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze", "basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport", "rampe", "rakete", "fracht", "heizung"]:
 		var d: Dictionary = Defs.machines[t]
 		var m: Dictionary = machines.create(t, x, y0 - int(d.h), 1, 60)
 		m.prog = 1
@@ -1442,6 +1512,24 @@ func on_kill(m: Dictionary) -> void:
 		mobs._event(["heilung", pc.x, pc.y - 5.0])
 
 
+## Alles, was ein Gast zum Laden der Welt braucht. reise = er war schon da und steht jetzt neben der Rakete
+func init_daten(pid: int, reise: bool = false) -> Dictionary:
+	var pname: String = peer_names[pid]
+	var data := {
+		"seed": seed_value, "spawn": spawn, "name": save_name,
+		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD), "size": world.cells.size(),
+		"machines": machines.list.values(), "delivered": delivered, "tier": tier,
+		"inv": inventories[pname], "you": pname,
+		"names": peer_names, "day_t": day_t, "nights": nights,
+		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
+		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
+		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(), "sterne": sterne.bild(), "quests": quests.bild(),
+	}
+	if reise:
+		data.pos = players[pid].position
+	return data
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func req_hello(pname: String, sig: String) -> void:
 	if not is_host:
@@ -1460,17 +1548,7 @@ func req_hello(pname: String, sig: String) -> void:
 	_ensure_inv(pname)
 	var p := _add_player(pid, pname)
 	p.position = Vector2(spawn.x * CELL, spawn.y * CELL - 1)
-	var data := {
-		"seed": seed_value, "spawn": spawn, "name": save_name,
-		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD), "size": world.cells.size(),
-		"machines": machines.list.values(), "delivered": delivered, "tier": tier,
-		"inv": inventories[pname], "you": pname,
-		"names": peer_names, "day_t": day_t, "nights": nights,
-		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
-		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(),
-	}
-	rpc_id(pid, "rx_init", data)
+	rpc_id(pid, "rx_init", init_daten(pid))
 	ready_peers[pid] = true
 	_broadcast_toast("%s ist beigetreten." % pname)
 
@@ -1540,7 +1618,7 @@ func req_dig(cx: int, cy: int) -> void:
 	elif hard > 0:
 		mobs._event(["klirr", cx, cy])
 		var need := ""
-		for k in Defs.tool_order:
+		for k in tool_list():
 			if int(Defs.tools[k].get("level", 0)) >= Defs.level[hard]:
 				need = str(Defs.tools[k].name)
 				break
@@ -1663,7 +1741,7 @@ func req_craft_tool(key: String) -> void:
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
-	if inv == null or not Defs.tools.has(key):
+	if inv == null or not key in tool_list():
 		return
 	var pname: String = peer_names[pid]
 	if int(Defs.tools[key].level) <= int(Defs.tools[picks[pname]].level):
@@ -1881,7 +1959,7 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictiona
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> void:
+func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int, cfg: Dictionary = {}) -> void:
 	if not is_host or not evo.arme():
 		return
 	var pid := _sid()
@@ -1908,15 +1986,17 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) 
 		if not machines.can_place(type, plan.x, plan.y, plan.w, plan.h):
 			return
 		var m: Dictionary = machines.create(type, plan.x, plan.y, plan.dir, 0, plan.w, plan.h)
+		if not cfg.is_empty():
+			apply_cfg(m, cfg)
 		_machine_dirty[m.id] = true
 		builder.record(peer_names[pid], {"add": [builder.copy_of(m.id)]})
 	else:
-		var mat := Defs.mid(str(d.get("material", "mauer")))
+		var mat: int = builder._zelle(type)
 		var idx := PackedInt32Array()
 		for c in plan.cells:
 			world.set_cell(c.x, c.y, mat)
 			idx.append(c.y * world.W + c.x)
-		builder.record(peer_names[pid], {"addw": idx})
+		builder.record(peer_names[pid], {"adde" if d.get("gewachsen", false) else "addw": idx})
 	_pay(inv, cost)
 	_mark_inv(pid)
 
@@ -2167,9 +2247,9 @@ func _tick_day() -> void:
 		day_t -= 1.0
 	if is_night() and not was_night:
 		nights += 1
-		_broadcast_toast("Nacht %d bricht herein – die Tomaten kommen! Bett im Haus = Nacht überspringen." % nights)
+		_broadcast_toast("Es wird Nacht. Hier draußen gibt es keine Tomaten." if not sterne.daheim() else "Nacht %d bricht herein – die Tomaten kommen! Bett im Haus = Nacht überspringen." % nights)
 	elif was_night and not is_night():
-		_broadcast_toast("Die Sonne geht auf. Die Tomaten faulen weg.")
+		_broadcast_toast("Die Sonne geht auf. Die Tomaten faulen weg." if sterne.daheim() else "Die Sonne geht auf.")
 	if _frame % 30 == 0:
 		for peer in ready_peers:
 			rpc_id(peer, "rx_time", day_t, nights)
@@ -2300,6 +2380,8 @@ func _update_daylight() -> void:
 	elif day_t >= nt - 0.03:
 		dark = 1.0 - (day_t - (nt - 0.03)) / (1.0 - (nt - 0.03))
 	dark = clampf(dark, 0.0, 1.0)
+	if world.leicht:
+		dark = 0.0              # der Schälmond liegt immer in der Sonne, der Himmel ist trotzdem schwarz
 	var dusk := Color(1.0, 0.72, 0.58)
 	var night := Color(0.2, 0.23, 0.4)
 	var sky := Color.WHITE.lerp(dusk, dark * 2.0) if dark < 0.5 else dusk.lerp(night, (dark - 0.5) * 2.0)
@@ -2319,6 +2401,8 @@ func _update_daylight() -> void:
 
 
 const CFG_KEYS := {
+	"ziel": ["dank"],
+	"band": ["stoffe", "durch"],
 	"trichter": ["filter", "interval"],
 	"verteiler": ["mode", "outs"],
 	"werfer": ["angle", "power", "interval", "spread", "ziel"],
@@ -2330,6 +2414,7 @@ const CFG_KEYS := {
 	"bahnhof": ["auf", "filter", "name"],
 	"teleport": ["auf", "kanal"],
 	"rampe": ["auto"],
+	"fracht": ["auf", "ort"],
 }
 
 
@@ -2339,6 +2424,13 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 		return
 	var m: Dictionary = machines.list.get(id, {})
 	if m.is_empty():
+		return
+	if m.beh == "rakete":
+		if cfg.has("laden"):
+			sterne.belade(m, _sid())
+		if cfg.has("flug"):
+			sterne.starte(m, str(cfg.flug), _sid())
+		_machine_dirty[id] = true
 		return
 	siegel.oeffne(int(m.get("sg", 0)))
 	if dir != 0:
@@ -2366,6 +2458,16 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 			m.cfg[k] = cfg[k].duplicate(true) if cfg[k] is Array else cfg[k]
 	if cfg.has("sig") and m.beh in strom.HOERT:
 		m.cfg.sig = clampi(int(cfg.sig), -6, 6)
+	if m.beh == "band":
+		if Defs.machines[m.type].get("filter", false):
+			var st: Array = m.cfg.stoffe.slice(0, 3).map(func(v): return str(v)) if m.cfg.get("stoffe") is Array else []
+			while st.size() < 3:
+				st.append("")
+			m.cfg.stoffe = st
+			m.cfg.durch = bool(m.cfg.get("durch", true))
+		else:
+			m.cfg.erase("stoffe")
+			m.cfg.erase("durch")
 	if m.cfg.has("kanal"):
 		m.cfg.kanal = clampi(int(m.cfg.kanal), 1, 6)
 	if m.beh == "sensor":
@@ -2379,6 +2481,10 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 		m.cfg.auto = bool(m.cfg.auto)
 		if cfg.has("start"):
 			mana.starte(m)
+	if m.beh == "fracht":
+		m.cfg.auf = bool(m.cfg.auf)
+		if not SterneScript.PLANETEN.has(str(m.cfg.ort)) or str(m.cfg.ort) == sterne.ort:
+			m.cfg.ort = "mond" if sterne.daheim() else "heimat"
 	if m.beh == "bahnhof":
 		m.cfg.auf = bool(m.cfg.auf)
 		m.cfg.name = str(m.cfg.name).left(24)
@@ -2615,6 +2721,7 @@ func _on_peer_disconnected(pid: int) -> void:
 	if is_host:
 		var n: String = peer_names.get(pid, "?")
 		ready_peers.erase(pid)
+		sterne.warte.erase(pid)
 		peer_names.erase(pid)
 		_remove_player(pid)
 		_broadcast_toast("%s hat das Spiel verlassen." % n)
@@ -2653,6 +2760,11 @@ func rx_init(data: Dictionary) -> void:
 	strom.lade()
 	zug.lade()
 	siegel.empfange(data.get("siegel", [{}, []]))
+	sterne.empfange(data.get("sterne", {}))
+	quests.lade(data.get("quests", {}))
+	sterne.abflug = 0
+	mobs.list.clear()
+	hud.close_config()
 	my_inv = data.inv
 	day_t = float(data.get("day_t", 0.1))
 	nights = int(data.get("nights", 0))
@@ -2671,7 +2783,36 @@ func rx_init(data: Dictionary) -> void:
 		local.position = Vector2(data.bed) * CELL
 		cam.position = local.position
 	initialized = true
-	hud.toast("Willkommen in „%s“!" % save_name)
+	if data.has("pos"):
+		rx_respawn(data.pos, "")
+		rpc_id(1, "req_da")
+	else:
+		hud.toast("Willkommen in „%s“!" % save_name)
+
+
+## Gast hat die neue Welt geladen: ab jetzt gilt wieder, was er über seine Position sagt
+@rpc("any_peer", "call_remote", "reliable")
+func req_da() -> void:
+	if is_host:
+		sterne.warte.erase(_sid())
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_abflug(id: int, ziel: String, ticks: int) -> void:
+	sterne._rakete = id
+	sterne._ziel = ziel
+	sterne.abflug = ticks
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_quests(d: Dictionary) -> void:
+	quests.lade(d)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func rx_sterne(d: Dictionary) -> void:
+	if initialized and str(d.get("ort", "")) == sterne.ort:
+		sterne.empfange(d)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -2723,7 +2864,7 @@ func rx_pstate(pos: Vector2, flags: int, aim: Vector2, wpn: String, roots: Packe
 	if not is_host:
 		return
 	var p: Node2D = players.get(_sid())
-	if p:
+	if p and not sterne.warte.has(_sid()):
 		if p.sleeping_bed == 0:
 			p.target = pos
 		p.flags = flags
@@ -2764,7 +2905,8 @@ func rx_respawn(pos: Vector2, text: String = "Du bist wieder aufgewacht.") -> vo
 		local.sleeping_bed = 0
 		cam.position = pos
 		cam.reset_smoothing()
-	hud.toast(text, 3.0)
+	if text != "":
+		hud.toast(text, 3.0)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -2918,10 +3060,9 @@ func _keys_to_ids(d: Dictionary) -> Dictionary:
 	return out
 
 
-func save_game(quiet: bool = false) -> void:
-	if not is_host or not initialized:
-		return
-	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+## Was zu einer einzelnen Welt gehört: Gelände, Maschinen, Adern. So liegt sie im Spielstand und, solange
+## niemand dort ist, in sterne.welten.
+func welt_stand() -> Dictionary:
 	var keys: Array = []
 	for m in Defs.materials:
 		keys.append(m.key)
@@ -2931,23 +3072,33 @@ func save_game(quiet: bool = false) -> void:
 		c.buf = _ids_to_keys(m.buf)
 		c.out = _ids_to_keys(m.out)
 		ms.append(c)
+	return {
+		"map": map_version, "spawn": spawn, "mats": keys, "size": world.cells.size(), "w": world.W, "h": world.H,
+		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD), "machines": ms,
+		"beds": beds.duplicate(), "stumps": stumps.duplicate(true), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.stand(),
+	}
+
+
+func save_game(quiet: bool = false) -> void:
+	if not is_host or not initialized:
+		return
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
 	var invs := {}
 	for n in inventories:
 		invs[n] = _ids_to_keys(inventories[n])
 	var research := {}
 	for k in tech_prog:
 		research[k] = _ids_to_keys(tech_prog[k])
-	var data := {
+	var data := welt_stand()
+	data.merge({
 		"tech_done": tech_done.keys(), "tech_active": tech_active, "tech_prog": research,
-		"format": 2, "map": map_version, "picks": picks, "version": Defs.VERSION, "seed": seed_value, "spawn": spawn,
-		"mats": keys, "size": world.cells.size(), "w": world.W, "h": world.H,
-		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD),
-		"machines": ms, "next_id": machines.next_id, "inventories": invs,
+		"format": 2, "picks": picks, "version": Defs.VERSION, "seed": seed_value,
+		"next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
-		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp, "beds": beds,
-		"stumps": stumps, "play_t": play_t, "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.stand(), "mana": mana.stand(),
+		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp,
+		"play_t": play_t, "evo": evo.stand(), "mana": mana.stand(), "sterne": sterne.stand(), "quests": quests.bild(),
 		"saved": Time.get_datetime_string_from_system(),
-	}
+	})
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
 	if f == null:
 		hud.toast("Speichern fehlgeschlagen!")
@@ -2958,20 +3109,13 @@ func save_game(quiet: bool = false) -> void:
 		hud.toast("Gespeichert: %s" % save_name)
 
 
-func load_game(n: String) -> bool:
-	var f := FileAccess.open(SAVE_DIR + n + SAVE_EXT, FileAccess.READ)
-	if f == null:
-		return false
-	var data = f.get_var()
-	f.close()
-	if typeof(data) != TYPE_DICTIONARY or not data.has("cells"):
-		return false
-	save_name = n
-	seed_value = int(data.seed)
-	spawn = data.spawn
-	var cells: PackedByteArray = PackedByteArray(data.cells).decompress(int(data.size), FileAccess.COMPRESSION_ZSTD)
-	var sw := int(data.get("w", 1024))
-	var sh := int(data.get("h", 512))
+## Gelände und Maschinen einer Welt aus welt_stand() übernehmen
+func lade_welt(d: Dictionary) -> bool:
+	map_version = int(d.get("map", 1))
+	spawn = d.spawn
+	var cells: PackedByteArray = PackedByteArray(d.cells).decompress(int(d.size), FileAccess.COMPRESSION_ZSTD)
+	var sw := int(d.get("w", 1024))
+	var sh := int(d.get("h", 512))
 	if cells.size() != sw * sh:
 		return false
 	_apply_world_size(sw, sh)
@@ -2979,7 +3123,7 @@ func load_game(n: String) -> bool:
 	var lut := PackedByteArray()
 	lut.resize(128)
 	var same := true
-	var mats: Array = data.mats
+	var mats: Array = d.mats
 	for i in 128:
 		var id := i
 		if i < mats.size():
@@ -2997,13 +3141,44 @@ func load_game(n: String) -> bool:
 		if (cells[i] & 127) == Defs.MACH:
 			world.cells[i] = 0
 	machines.list.clear()
-	for m in data.machines:
+	for m in d.machines:
 		if not Defs.machines.has(m.type):
 			continue
 		m.beh = Defs.machines[m.type].behavior
 		m.buf = _keys_to_ids(m.buf)
 		m.out = _keys_to_ids(m.out)
 		machines.add_existing(m)
+	beds = d.get("beds", {}).duplicate()
+	stumps = Array(d.get("stumps", [])).duplicate(true)
+	lade_teile(d)
+	world.mark_all_dirty()
+	return true
+
+
+func lade_teile(d: Dictionary) -> void:
+	fabrik.lade(d.get("fabrik", {}))
+	antrieb.lade(d.get("antrieb", {}))
+	strom.lade()
+	zug.lade()
+	rohre.netze = []
+	rohre._zahl = -1
+	siegel.lade(d.get("siegel", {}))
+
+
+func load_game(n: String) -> bool:
+	var f := FileAccess.open(SAVE_DIR + n + SAVE_EXT, FileAccess.READ)
+	if f == null:
+		return false
+	var data = f.get_var()
+	f.close()
+	if typeof(data) != TYPE_DICTIONARY or not data.has("cells"):
+		return false
+	save_name = n
+	seed_value = int(data.seed)
+	evo.setze(data.get("evo", [1, EvoScript.ARME, 0]))     # Welten bis 0.8 behalten die alten Regeln
+	sterne.lade(data.get("sterne", {}))
+	if not lade_welt(data):
+		return false
 	machines.next_id = maxi(machines.next_id, int(data.get("next_id", 1)))
 	inventories = {}
 	for k in data.inventories:
@@ -3029,18 +3204,10 @@ func load_game(n: String) -> bool:
 	for k in wo:
 		weapons_owned[k] = Array(wo[k]).filter(func(w): return Defs.weapons.has(w))
 	hp = data.get("hp", {}).duplicate()
-	beds = data.get("beds", {}).duplicate()
-	stumps = Array(data.get("stumps", [])).duplicate(true)
 	play_t = float(data.get("play_t", 0.0))
-	evo.setze(data.get("evo", [1, EvoScript.ARME, 0]))     # Welten bis 0.8 behalten die alten Regeln
-	fabrik.lade(data.get("fabrik", {}))
-	antrieb.lade(data.get("antrieb", {}))
-	strom.lade()
-	zug.lade()
-	siegel.lade(data.get("siegel", {}))
 	mana.lade(data.get("mana", {}))
+	quests.lade(data.get("quests", {}))
 	_recompute_unlocks()
-	map_version = int(data.get("map", 1))
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2
 	if _legacy:

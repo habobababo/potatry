@@ -43,6 +43,7 @@ var steam_message := ""        # Klartext zum Steam-Zustand für das Menü
 func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_failed)
+	multiplayer.peer_connected.connect(_geduld)
 	init_steam()
 	# Steam startet das Spiel nach angenommener Einladung mit "+connect_lobby <id>"
 	var args := OS.get_cmdline_args()
@@ -59,6 +60,17 @@ func player_name() -> String:
 	if n == "":
 		n = steam_name().substr(0, 20)
 	return n if n != "" else "Knolle%d" % (randi() % 900 + 100)
+
+
+## Beim Laden und beim Flug zu einem anderen Planeten rechnet ein Rechner ein paar Sekunden am Stück und antwortet
+## nicht. Das darf die Verbindung nicht kosten (Standard wären fünf Sekunden).
+func _geduld(id: int) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null or not multiplayer.is_server() and id != 1:
+		return
+	var q := peer.get_peer(id)
+	if q:
+		q.set_timeout(32, 25000, 60000)
 
 
 func _fail(msg: String) -> void:

@@ -7,11 +7,31 @@ extends RefCounted
 ## Welten bis 0.7 (Kartenversion 1 und 2, 1024 x 512) laden weiter aus dem Spielstand.
 
 const MAP_VERSION := 3
+const MOND := 10             # fremde Planeten (sterne.gd)
+const FROST := 11
+const PLANET_W := 2048
+const KRATER := [[180, 46, 22], [420, 70, 30], [655, 34, 16], [820, 52, 24], [1240, 60, 28], [1430, 30, 14], [1610, 84, 36], [1850, 44, 20]]
 const F := 128
 const BASE := 150            # Bodenhöhe am Start
 const SPAWN_X := 1536
 const SEA_END := 170         # Eismeer ganz links
 const SEA_LEVEL := 172
+
+## Die Tiefe ist in drei Schichten geteilt. Dazwischen liegt lückenlos hartes Gestein, das erst eine bessere Spitzhacke
+## bricht (Welten ab 1.0). Werte: Mitte der Grenze in Zellen.
+const GRENZEN := [322, 452]
+const GRENZ_STOFF := ["panzerfels", "runenfels"]
+const GRENZ_HALB := 7
+
+
+static func grenze(i: int, x: float) -> int:
+	return int(GRENZEN[i]) + int(3.0 * sin(x * 0.021 + i * 2.0) + 1.5 * sin(x * 0.09))
+
+
+## 0 = oben, 1 = mittlere Tiefe, 2 = tiefste Schicht
+static func schicht(x: float, y: float) -> int:
+	return 0 if y < grenze(0, x) else (1 if y < grenze(1, x) else 2)
+
 
 ## Größe der Welt, die gerade erzeugt wird (aus world.W / world.H)
 static var W := 3072
@@ -37,11 +57,15 @@ static func biome_at(x: int) -> int:
 
 
 static func biome_key(x: int, version: int = MAP_VERSION) -> String:
-	return "wiese" if version < 3 else str(BIOMES[biome_at(x)][0])
+	return "wiese" if version != 3 else str(BIOMES[biome_at(x)][0])
 
 
 ## Aussehen einer Spalte: Grasart und Hügelfarbe im Hintergrund (weich übergeblendet)
 static func biome_look(x: int, version: int = MAP_VERSION) -> Dictionary:
+	if version == MOND:
+		return {"gras": 255, "huegel": Color(0.78, 0.71, 0.56, 1.0)}
+	if version == FROST:
+		return {"gras": 130, "huegel": Color(0.72, 0.86, 0.97, 1.0)}
 	if version < 3:
 		return {"gras": 255, "huegel": Color(0, 0, 0, 0)}
 	var col: Color = BIOMES[0][3]
@@ -60,6 +84,8 @@ static func surface_at(x: int, version: int = MAP_VERSION) -> int:
 		return _surface_v1(x)
 	if version == 2:
 		return _surface_v2(x)
+	if version == MOND or version == FROST:
+		return _planet_surface(x, version)
 	var s := _biome_height(0, x)
 	for i in range(1, BIOMES.size()):
 		var t := _edge(x, int(BIOMES[i][1]))
@@ -246,14 +272,14 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 
 	# --- Höhlensystem: feste Hallen in drei Schichten, Gänge dazwischen, Eingänge je Biom
 	var halls: Array = [[SPAWN_X + 100, BASE + 56, 44, 20, "", 0, 24, 0]]   # Vorhalle am Start
-	var layers := [[218, 268], [318, 392], [440, 540]]
+	var layers := [[212, 262], [370, 404], [502, 552]]
 	for L in 3:
 		var x := 70 + fix.randi_range(0, 70)
 		while x < W - 70:
 			var rx := fix.randi_range(40, 66) + L * 6
 			var ry := fix.randi_range(18, 26) + L * 2
 			var y := fix.randi_range(int(layers[L][0]), int(layers[L][1]))
-			y = maxi(y, surf[x] + ry + 34)
+			y = maxi(y, surf[x] + ry + (34 if L == 0 else 0))
 			if not (L == 0 and absi(x - int(halls[0][0])) < 120) and y + ry < H - 30:
 				var liq := ""
 				var r := fix.randf()
@@ -352,8 +378,8 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		[KO, 72, 40, 420, 6, 12, 1],
 		[EI, 78, 50, 460, 5, 10, 0],
 		[KU, 60, 70, 460, 5, 10, 4],
-		[GO, 42, 230, 470, 4, 7, 5],
-		[MA, 42, 270, 470, 4, 7, 0],
+		[GO, 46, 190, 470, 4, 7, 5],
+		[MA, 46, 215, 470, 4, 7, 0],
 		[WA, 15, 60, 330, 4, 8, -1],
 	]
 	for sp in spec:
@@ -384,7 +410,7 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 					for k in range(1, 3 + rough[i] / 48):
 						if cells[i + k * W] == (ST | F) or cells[i + k * W] == (BA | F):
 							cells[i + k * W] = floor_m | F
-				elif y > 380 and fix.randi() % 46 == 0:
+				elif y > 340 and fix.randi() % 46 == 0:
 					_crystal(cells, x, y, fix.randi_range(3, 8), MA)
 			var above := cells[i - W]
 			if (above == (ST | F) or above == (E | F) or above == (IC | F)) and fix.randi() % hang_n == 0:
@@ -486,6 +512,27 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		if cells[gy * W + px] == (SA | F):
 			_palm(cells, px, gy, fix)
 
+	# --- harte Grenzen zwischen den Schichten, sie verschließen auch Gänge und Spalten
+	for i in GRENZEN.size():
+		var hart := Defs.mid(GRENZ_STOFF[i]) | F
+		for x in range(2, W - 2):
+			var my := grenze(i, x)
+			for y in range(my - GRENZ_HALB, my + GRENZ_HALB + 1):
+				cells[y * W + x] = hart
+		# keine Truhe in der Grenze: Abgebaut ließe sie ein Loch. Sie rückt darüber.
+		for c in chests:
+			var cw := int(Defs.machines["truhe"].w)
+			var ch := int(Defs.machines["truhe"].h)
+			var dach := H
+			for x in range(c.x, c.x + cw):
+				dach = mini(dach, grenze(i, x) - GRENZ_HALB)
+			if c.y + ch <= dach or c.y > dach + GRENZ_HALB * 2 + 8:
+				continue
+			c.y = dach - ch
+			for x in range(c.x - 4, c.x + cw + 4):
+				for y in range(c.y - 5, grenze(i, x) - GRENZ_HALB):
+					cells[y * W + x] = hart if y >= dach else 0
+
 	# --- Ränder aus Grundgestein
 	for y in H:
 		for x in [0, 1, W - 2, W - 1]:
@@ -514,6 +561,9 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 static func plant(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGenerator, version: int = MAP_VERSION) -> void:
 	if version < 3:
 		_tree(cells, x, gy, fix)
+		return
+	if version == FROST or version == MOND:
+		_conifer(cells, x, gy, fix)
 		return
 	match biome_at(x):
 		0:
@@ -841,3 +891,121 @@ static func _blob(cells: PackedByteArray, cx: int, cy: int, r: int, mat: int, re
 			var c := cells[i]
 			if c >= F and replace.has(c & 127):
 				cells[i] = fixed
+
+
+# ---------------------------------------------------------------- Fremde Planeten
+
+static func _planet_surface(x: int, version: int) -> int:
+	var s := 150.0
+	if version == MOND:
+		s += 8.0 * sin(x * 0.013 + 1.0) + 4.0 * sin(x * 0.037)
+		for k in KRATER:
+			var d: float = absf(x - k[0]) / k[1]
+			if d < 1.0:
+				s += k[2] * (1.0 - d * d) - k[2] * 0.3 * smoothstep(0.7, 1.0, d)
+			elif d < 1.35:
+				s -= k[2] * 0.3 * (1.35 - d) / 0.35
+	else:
+		s += 12.0 * sin(x * 0.009 + 2.0) + 6.0 * sin(x * 0.031) - 34.0 * pow(absf(sin(x * 0.0061)), 9.0)
+		# Eisnadeln
+		var z := fmod(x * 1.0, 97.0)
+		if z < 16.0 and int(x / 97) % 3 != 0:
+			s -= (8.0 - absf(z - 8.0)) * (2.0 + int(x / 97) % 4)
+	var m := absf(x - PLANET_W / 2)
+	if m < 130.0:
+		var t := clampf((m - 70.0) / 60.0, 0.0, 1.0)
+		s = lerpf(BASE, s, t * t * (3.0 - 2.0 * t))
+	return int(clampf(s, 70.0, 200.0))
+
+
+## Schälmond oder Frostling: Oberfläche, Höhlen, Vorkommen, Truhen
+static func planet(world: Node2D, version: int, seed_value: int) -> Dictionary:
+	W = world.W
+	H = world.H
+	var cells: PackedByteArray = world.cells
+	var mond := version == MOND
+	var ST := Defs.mid("stein")
+	var BA := Defs.mid("basalt")
+	var BR := Defs.mid("grundgestein")
+	var MS := Defs.mid("mondstaub")
+	var MG := Defs.mid("mondgestein")
+	var SN := Defs.mid("schnee")
+	var IC := Defs.mid("eis")
+	var KE := Defs.mid("kaelteeis")
+	var fix := RandomNumberGenerator.new()
+	fix.seed = 4242 + version
+	var rough := noise_bytes(7 + version, 0.045, W, H)
+	var ridge := noise_bytes(21 + version, 0.013, W, H, func(n):
+		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+		n.fractal_octaves = 2)
+	var surf := PackedInt32Array()
+	surf.resize(W)
+	for x in W:
+		surf[x] = _planet_surface(x, version)
+	for x in W:
+		var s := surf[x]
+		var n1 := (14 if mond else 9) + int(4.0 * sin(x * 0.05))
+		var n2 := 0 if mond else 22 + int(8.0 * sin(x * 0.021))
+		for y in range(s, H):
+			var i := y * W + x
+			if y < s + n1:
+				cells[i] = (MS if mond else SN) | F
+			elif y < s + n1 + n2:
+				cells[i] = IC | F
+			elif y > s + 46 and ridge[i] > 234:
+				cells[i] = 0
+			elif rough[i] + (y - 360) / 2 > 205:
+				cells[i] = BA | F
+			else:
+				cells[i] = (MG if mond else ST) | F
+	var halls: Array = []
+	for L in 2:
+		var x := 90 + fix.randi_range(0, 60)
+		while x < W - 80:
+			var ry := fix.randi_range(16, 24)
+			var y: int = maxi([250, 385][L] + fix.randi_range(-20, 24), surf[x] + ry + 40)
+			if y + ry < H - 30:
+				halls.append([x, y, fix.randi_range(36, 60), ry, L])
+			x += fix.randi_range(180, 270)
+	for h in halls:
+		_hall(cells, rough, h[0], h[1], h[2], h[3])
+	for i in halls.size():
+		for j in range(i + 1, halls.size()):
+			if halls[j][4] == halls[i][4] and j == i + 1 or halls[j][4] != halls[i][4] and absi(halls[j][0] - halls[i][0]) < 110:
+				_worm(cells, Vector2(halls[i][0], halls[i][1]), Vector2(halls[j][0], halls[j][1]), 7.0, fix)
+	for mx in [300, 760, 1330, 1760]:
+		var best := 0
+		for j in halls.size():
+			if halls[j][4] == 0 and absi(halls[j][0] - mx) < absi(halls[best][0] - mx):
+				best = j
+		_worm(cells, Vector2(mx, surf[mx] - 8), Vector2(halls[best][0], halls[best][1]), 8.0, fix)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var replace := {ST: true, BA: true, MS: true, MG: true, SN: true, IC: true}
+	var spec := [["golderz", 34, 60, 330, 4, 8], ["eisenerz", 40, 40, 330, 5, 10], ["manakristall", 24, 150, 330, 4, 7], ["kupfererz", 20, 60, 330, 5, 9]] if mond \
+		else [["kaelteeis", 44, 30, 330, 4, 8], ["kohle", 36, 40, 330, 6, 11], ["kupfererz", 34, 50, 330, 5, 10], ["manakristall", 28, 120, 330, 4, 7]]
+	for sp in spec:
+		for n in int(sp[1]):
+			var x := rng.randi_range(20, W - 20)
+			_blob(cells, x, mini(surf[x] + rng.randi_range(int(sp[2]), int(sp[3])), H - 24), rng.randi_range(int(sp[4]), int(sp[5])), Defs.mid(sp[0]), replace, rng)
+	# Kristalle auf den Höhlenböden
+	for x in range(6, W - 6):
+		for y in range(surf[x] + 30, H - 14):
+			if cells[y * W + x] == 0 and cells[(y + 1) * W + x] >= F and fix.randi() % 60 == 0:
+				_crystal(cells, x, y, fix.randi_range(3, 8), Defs.mid("manakristall") if mond else KE)
+	var chests: Array = []
+	for k in halls.size():
+		if k % 2 == 0:
+			chests.append(_chest_place(cells, halls[k][0], halls[k][1], 1 + halls[k][4], (MG if mond else ST) | F))
+	for y in H:
+		for x in [0, 1, W - 2, W - 1]:
+			cells[y * W + x] = BR | F
+	for x in W:
+		for y in range(H - 4, H):
+			cells[y * W + x] = BR | F
+	var sx := W / 2
+	for x in range(sx - 66, sx + 66):
+		for y in BASE:
+			cells[y * W + x] = 0
+	world.cells = cells
+	return {"spawn": Vector2i(sx, BASE), "chests": chests}

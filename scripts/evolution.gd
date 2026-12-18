@@ -14,6 +14,7 @@ var game: Node2D
 var regeln := 2
 var stufe := 0
 var futter := 0              # gefressene Wildknollen (Zellen)
+var frei := false            # Entwickler: Bauen kostet nichts (entwickler.gd)
 var _t := 0
 var _ram_at := {}            # Spieler-ID -> Tick
 var _hit_at := {}            # Gegner-ID -> Tick
@@ -36,13 +37,19 @@ func stufe_name(s: int) -> String:
 
 
 func stand() -> Array:
-	return [regeln, stufe, futter]
+	return [regeln, stufe, futter, frei]
 
 
 func setze(a: Array) -> void:
 	regeln = int(a[0])
 	stufe = int(a[1])
 	futter = int(a[2])
+	setze_frei(a.size() > 3 and bool(a[3]))
+
+
+func setze_frei(an: bool) -> void:
+	frei = an
+	Defs.frei_bauen = an
 
 
 # ---------------------------------------------------------------- Neue Welt

@@ -2,6 +2,7 @@ extends Node2D
 ## Maschinen: Logik (nur Host) und Zeichnen (alle).
 ## Jede Maschine ist ein Dictionary – so lässt sie sich direkt speichern und übers Netz schicken.
 
+const Raster := preload("res://scripts/raster.gd")
 const CELL := 2
 const SIDES := ["links", "unten", "rechts"]
 const BAND_GAP := 0.5     # Mindestabstand der Teile auf dem Band (Zellen) → 2 Teile je Zelle
@@ -49,6 +50,8 @@ func default_cfg(beh: String) -> Dictionary:
 			return {"auf": true, "kanal": 1}
 		"rampe":
 			return {"auto": false}
+		"fracht":
+			return {"auf": not game.sterne.daheim(), "ort": "mond" if game.sterne.daheim() else "heimat"}
 		"bahnhof":
 			return {"auf": true, "filter": "", "name": ""}
 	return {}
@@ -77,6 +80,8 @@ func can_place(type: String, x: int, y: int, w: int = 0, hh: int = 0) -> bool:
 		for xx in range(x, x + w):
 			if world.cells[yy * world.W + xx] != 0:
 				return false
+	if str(d.behavior) in ["rakete", "rampe"] and not game.sterne.daheim():
+		return false
 	if str(d.behavior) == "setzling":
 		return game.antrieb.pflanzbar(x + w / 2, y + h)
 	return true
@@ -92,6 +97,9 @@ func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0, h: i
 	}
 	if m.beh == "werfer":
 		m.cfg.angle = posmod(angle, 360)
+	if d.get("filter", false):
+		# Filterband: diese Stoffe fallen durch (durch = false: nur sie fahren weiter)
+		m.cfg = {"stoffe": ["", "", ""], "durch": true}
 	next_id += 1
 	add_existing(m)
 	return m
@@ -218,9 +226,10 @@ func work(m: Dictionary) -> int:
 
 
 ## Die Mutterpotato lässt in neuen Welten alle vor sich vorbei (eine Knolle ohne Füße käme sonst nicht über sie)
+## Bänder sind für Spieler Plattformen: Nur wer von oben kommt, steht darauf (player.gd, _plattform)
 func walk_through(id: int) -> bool:
 	var m = list.get(id)
-	return m != null and (m.beh == "tuer" or m.beh == "ziel" and game.evo.regeln >= 2)
+	return m != null and (m.beh in ["tuer", "band"] or m.beh == "ziel" and game.evo.regeln >= 2)
 
 
 func is_door(id: int) -> bool:
@@ -287,6 +296,12 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 		"rampe":
 			if not game.mana.rampe_nimmt(m, mat):
 				return false
+		"rakete":
+			if not game.sterne.rakete_nimmt(m, mat):
+				return false
+		"fracht":
+			if not m.cfg.get("auf", true) or m.n >= game.sterne.PUFFER:
+				return false
 		"bahnhof":
 			if not m.cfg.get("auf", true) or m.n >= game.zug.LAGER or not game.zug.nimmt(m, mat):
 				return false
@@ -298,6 +313,8 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 			game.fabrik.verbraucht(mat, 1)
 			return true
 		"ziel":
+			if not game.fabrik.will(m, mat):
+				return false
 			game.deliver(mat)
 			game.fabrik.geliefert(mat)
 			return true
@@ -415,7 +432,7 @@ func _tick_lager(m: Dictionary) -> void:
 
 # ---------------------------------------------------------------- Warnzeichen
 
-const WARN_TEXT := ["", "Kohle fehlt", "Verstopft – die Ausgabe ist blockiert", "Bohrloch leer – hier gibt es nichts mehr", "Voll", "Keine Flüssigkeit darunter", "Wasser fehlt", "Antrieb fehlt: Dampfkessel, Rad oder Strommast in die Nähe bauen", "Zu wenig Strom: mehr Generatoren oder Antrieb bauen", "Kein Bahnhof nimmt die Ladung: Stützen, Filter und Platz prüfen", "Keine Manakristall-Ader darunter", "Kein freier Himmel über der Rampe", "Kein Empfänger in dieser Farbe"]
+const WARN_TEXT := ["", "Kohle fehlt", "Verstopft – die Ausgabe ist blockiert", "Bohrloch leer – hier gibt es nichts mehr", "Voll", "Keine Flüssigkeit darunter", "Wasser fehlt", "Antrieb fehlt: Dampfkessel, Rad oder Strommast in die Nähe bauen", "Zu wenig Strom: mehr Generatoren oder Antrieb bauen", "Kein Bahnhof nimmt die Ladung: Stützen, Filter und Platz prüfen", "Keine Manakristall-Ader darunter", "Kein freier Himmel über der Rampe", "Kein Empfänger in dieser Farbe", "Eingefroren: Das ganze Netz muss in der Nähe von Ofen, Kessel, Manaherd oder Heizung liegen", "Die Strecke ist voll: Am Ziel holt niemand ab"]
 
 
 ## Was fehlt der Maschine? 0 = nichts, sonst Nummer in WARN_TEXT
@@ -432,9 +449,15 @@ func _trouble(m: Dictionary) -> int:
 				return 1
 		"kessel":
 			return game.rohre.kessel_warn(m)
-		"pumpe":
+		"pumpe", "rohr":
+			if m.get("kalt", false) and world.frost:
+				return 13
 			if m.get("leer", false):
 				return 5
+		"heizung":
+			return 7 if float(m.get("kraft", 0.0)) <= 0.0 else 0
+		"fracht":
+			return game.sterne.fracht_warn(m)
 		"generator":
 			if float(m.get("kraft", 0.0)) <= 0.0:
 				return 7
@@ -443,7 +466,7 @@ func _trouble(m: Dictionary) -> int:
 		"managlut":
 			if float(m.get("kraft", 0.0)) <= 0.0:
 				return 10
-		"rampe":
+		"rampe", "rakete":
 			if m.get("zu", false):
 				return 11
 		"teleport":
@@ -543,6 +566,28 @@ func _band_put(m: Dictionary, mat: int, p: float) -> bool:
 	return true
 
 
+## Fällt dieses Material durch die Klappe des Filterbands? Ohne gewählten Stoff bleibt alles auf dem Band.
+func faellt(m: Dictionary, mat: int) -> bool:
+	var key := Defs.mat_key(mat)
+	var leer := true
+	for k in m.cfg.stoffe:
+		if str(k) == "":
+			continue
+		leer = false
+		if str(k) == key:
+			return bool(m.cfg.durch)
+	return not leer and not bool(m.cfg.durch)
+
+
+## Durch die Klappe: in die Maschine darunter oder ins Freie
+func _durch(m: Dictionary, mat: int, p: float) -> bool:
+	var x := int(floor(band_item_x(m, p)))
+	for xx in [x, x - 1, x + 1]:
+		if xx >= m.x and xx < m.x + m.w and world.try_output(xx, m.y + m.h, mat, m.id):
+			return true
+	return false
+
+
 func _tick_band(m: Dictionary) -> void:
 	var ip: PackedFloat32Array = m.ip
 	if ip.is_empty():
@@ -553,8 +598,23 @@ func _tick_band(m: Dictionary) -> void:
 	var limit := L
 	var i := 0
 	var moved := false
+	var filter: bool = m.cfg.has("stoffe")
+	var klappe: float = m.w * 0.5
 	while i < ip.size():
 		var np := minf(ip[i] + sp, limit)
+		if filter and np >= klappe - 0.001 and faellt(m, im[i]):
+			# wer erst hinter der Klappe aufs Band kam, fällt an Ort und Stelle
+			np = minf(maxf(ip[i], klappe), limit)
+			moved = true
+			if _durch(m, im[i], np):
+				game.fabrik.raus(m)
+				ip.remove_at(i)
+				im.remove_at(i)
+			else:
+				ip[i] = np
+				limit = np - BAND_GAP
+				i += 1
+			continue
 		if i == 0 and np >= L - 0.001:
 			_over = clampf(ip[0] + sp - L, 0.0, sp)
 			var gone := _band_hand_off(m, im[0])
@@ -631,8 +691,10 @@ func tick_bands_visual() -> void:
 		var ip: PackedFloat32Array = m.ip
 		var limit := float(length(m)) - 0.5
 		var sp := band_speed(m)
+		var filter: bool = m.cfg.has("stoffe")
 		for i in ip.size():
-			ip[i] = maxf(ip[i], minf(ip[i] + sp, limit))
+			var ziel := minf(limit, m.w * 0.5) if filter and ip[i] <= m.w * 0.5 and faellt(m, m.im[i]) else limit
+			ip[i] = maxf(ip[i], minf(ip[i] + sp, ziel))
 			limit = ip[i] - BAND_GAP
 		m.ip = ip
 
@@ -655,7 +717,7 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 		var want := absi(dx) + 1
 		if want < 3:
 			want = int(d.get("w", 12))
-		want = mini(want, maxlen)
+		want = clampi(want, Raster.B, maxlen)
 		var n := 0
 		for k in want:
 			var x := x0 + k * step
@@ -703,6 +765,7 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 		var want := mini((absi(y1 - y0) if hoch else absi(x1 - x0)) + 1, maxlen)
 		if want < 2:
 			want = int(d.get("w", 12))
+		want = maxi(want, Raster.B)
 		var los := 0
 		# in einem Rohr oder einer Maschine angesetzt: an ihrem Rand beginnen
 		while los < 14 and at_cell(x0 + (0 if hoch else los * step), y0 + (los * step if hoch else 0)).size() > 0:
@@ -721,35 +784,45 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 		if not plan.ok:
 			plan.why = "Kein Platz"
 		return plan
-	# Mauer
-	var vertical := absi(y1 - y0) > absi(x1 - x0)
-	var length := mini((absi(y1 - y0) if vertical else absi(x1 - x0)) + 1, maxlen)
+	# Mauer und Erde: ganze Blöcke im Raster
+	var a: Vector2i = Raster.block(Vector2i(x0, y0))
+	var b: Vector2i = Raster.block(Vector2i(x1, y1))
+	var vertical := absi(b.y - a.y) > absi(b.x - a.x)
+	var schritt := Vector2i(0, signi(b.y - a.y)) if vertical else Vector2i(signi(b.x - a.x), 0)
+	var zahl := mini((absi(b.y - a.y) if vertical else absi(b.x - a.x)) / Raster.B + 1, maxlen / Raster.B)
 	var cells: Array = []
-	for k in length:
-		for t in th:
-			var x: int
-			var y: int
-			if vertical:
-				x = x0 + t
-				y = y0 + k * (1 if y1 >= y0 else -1)
-			else:
-				x = x0 + k * (1 if x1 >= x0 else -1)
-				y = y0 + t
-			if x < 2 or y < 1 or x >= world.W - 2 or y >= world.H - 2:
-				continue
-			if world.cells[y * world.W + x] == 0 or world.is_liquid(x, y):
-				cells.append(Vector2i(x, y))
+	var im_weg := false
+	for k in zahl:
+		var o := a + schritt * Raster.B * k
+		if _jemand_in(Rect2(o, Vector2(Raster.B, Raster.B))):
+			im_weg = true          # niemanden einmauern
+			continue
+		for yy in range(o.y, o.y + Raster.B):
+			for xx in range(o.x, o.x + Raster.B):
+				if xx < 2 or yy < 1 or xx >= world.W - 2 or yy >= world.H - 2:
+					continue
+				if world.cells[yy * world.W + xx] == 0 or world.is_liquid(xx, yy):
+					cells.append(Vector2i(xx, yy))
+	var letzter := a + schritt * Raster.B * (zahl - 1)
 	plan.cells = cells
 	plan.len = cells.size()
 	plan.vertical = vertical
-	plan.x = mini(x0, x1) if not vertical else x0
-	plan.y = mini(y0, y1) if vertical else y0
-	plan.w = length if not vertical else th
-	plan.h = th if not vertical else length
+	plan.x = mini(a.x, letzter.x)
+	plan.y = mini(a.y, letzter.y)
+	plan.w = absi(letzter.x - a.x) + Raster.B
+	plan.h = absi(letzter.y - a.y) + Raster.B
 	plan.ok = cells.size() > 0
 	if not plan.ok:
-		plan.why = "Alles schon belegt"
+		plan.why = "Da steht jemand" if im_weg else "Alles schon belegt"
 	return plan
+
+
+func _jemand_in(r: Rect2) -> bool:
+	for p in game.players.values():
+		var c: Vector2 = p.position / CELL
+		if r.intersects(Rect2(c.x - 1.9, c.y - 7.4, 3.8, 7.3)):
+			return true
+	return false
 
 
 func _free_col(x: int, y: int, h: int) -> bool:
@@ -1404,6 +1477,16 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 				var ix := band_item_x(m, ip[i])
 				_item(Vector2(ix * CELL, (m.y - 0.5) * CELL), im[i])
 			_draw_wave(r)
+			if m.cfg.has("stoffe"):
+				# Klappe in der Mitte, darunter der erste gewählte Stoff
+				var kx := r.get_center().x
+				draw_rect(Rect2(kx - 4.5, r.position.y, 9.0, r.size.y), Color("#e2b548"))
+				draw_rect(Rect2(kx - 3.0, r.position.y, 6.0, r.size.y), Color("#241b3a"))
+				draw_colored_polygon(PackedVector2Array([Vector2(kx - 2.4, r.position.y + 0.8), Vector2(kx + 2.4, r.position.y + 0.8), Vector2(kx, r.position.y + 3.4)]), Color("#7ff0f8"))
+				for k in m.cfg.stoffe:
+					if str(k) != "":
+						_badge(Vector2(kx, r.end.y + 4.0), str(k))
+						break
 		"aufzug":
 			var lvl := clampi(game.band_level(), 0, 3)
 			var tile := _art("aufzug_%d" % lvl)
@@ -1609,6 +1692,19 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			var tc: Color = game.strom.FARBEN[clampi(int(m.cfg.get("kanal", 1)), 1, 6) - 1][1]
 			draw_colored_polygon(_pfeil(Vector2(r.position.x + 8.0, r.end.y - 10.0), 1.0 if m.cfg.get("auf", true) else -1.0), tc)
 			_fill_bar(m, r, game.mana.PUFFER)
+		"rakete", "heizung":
+			var tex := _art(m.type)
+			if tex == null:
+				return false
+			_spr(tex, r)
+		"fracht":
+			var tex := _art("fracht")
+			if tex == null:
+				return false
+			_spr(tex, r)
+			if not m.cfg.get("auf", true):
+				_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 5.0, m.dir)
+			_fill_bar(m, r, game.sterne.PUFFER)
 		"rampe":
 			var tex := _art("rampe")
 			if tex == null:
@@ -1997,7 +2093,7 @@ func _draw_ghost() -> void:
 	draw_rect(r, col)
 	draw_rect(r, Color(col, 0.9), false, 1.0)
 	var beh: String = d.behavior
-	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe"]:
+	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe", "fracht"]:
 		var c := r.get_center()
 		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
@@ -2055,7 +2151,7 @@ func draw_trajectory(m: Dictionary) -> void:
 	var p: Vector2 = mv[0]
 	var v: Vector2 = mv[1]
 	for s in 900:
-		v.y = clampf(v.y + world.GRAV, -12.0, 8.0)
+		v.y = clampf(v.y + world.grav, -12.0, 8.0)
 		p += v
 		v.x *= 0.995
 		var cx := int(floor(p.x))

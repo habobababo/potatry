@@ -6,7 +6,7 @@
 		{"name": "Wurzelarme", "need": 1000, "kann": "Graben, Bauen",    "text": "Dir wachsen Wurzelarme! Jetzt kannst du graben, bauen und dich an Wurzeln schwingen."}
 	],
 	"start_inventory": {"holz": 60, "erde": 20, "kohle": 10},
-	"start_unlocked": ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "tuer", "bett", "lager"],
+	"start_unlocked": ["band", "filterband", "aufzug", "sieb", "trichter", "verteiler", "werfer", "wand", "erdblock", "tuer", "bett", "lager"],
 	"start_unlocked_ab11": ["setzling", "faeller", "windrad", "wasserrad", "grube"],
 	"start_weapons": ["spaten"],
 	"start_range": 45,
@@ -20,11 +20,13 @@
 		{"name": "Mana-Erwachen", "goal": {"manakristall": 150, "eisen": 400, "gold": 120}, "appetit": {"manakristall": 120, "eisen": 400, "gold": 120}, "halten": 300,   "unlock": [],                 "range": 125, "hover": 3.5, "text": "Die Mutterpotato ist erwacht! Längere Wurzeln, längeres Schweben – ihr habt Potatry geschafft.",
 			"ab11": {"name": "Stromzeit", "appetit": {"zahnrad": 200, "staerke": 300, "gold": 60}, "halten": 240, "unlock": ["generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze"], "fernbau": true, "siegel": true, "text": "Die Mutterpotato steht unter Strom! Generatoren, Sensoren und die Schwebebahn sind frei. Pollen-Drohnen bauen für dich in der Ferne, und fertige Werke lassen sich versiegeln."}},
 		{"name": "Mana-Erwachen", "regeln": 4, "appetit": {"spule": 150, "batterie": 60, "manakristall": 100}, "halten": 300, "unlock": ["basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport"], "range": 150, "hover": 5.0, "text": "Die Mutterpotato ist erwacht! Manaherd, Teleport-Trichter und Basaltbohrer sind frei. Jetzt träumt sie vom Himmel: Sie will Manalinsen und Treibstoff."},
-		{"name": "Startrampe", "regeln": 4, "appetit": {"manalinse": 120, "treibstoff": 120}, "halten": 300, "unlock": ["rampe"], "range": 150, "hover": 5.0, "text": "Die Mutterpotato schaut zu den Sternen! Die Startrampe ist frei: Baut die erste Sonde."}
+		{"name": "Startrampe", "regeln": 4, "appetit": {"manalinse": 120, "treibstoff": 120}, "halten": 300, "unlock": ["rampe"], "range": 150, "hover": 5.0, "text": "Die Mutterpotato schaut zu den Sternen! Die Startrampe ist frei: Baut die erste Sonde."},
+		{"name": "Sternenzeit", "regeln": 5, "appetit": {"manalinse": 120, "batterie": 60, "platte": 150}, "halten": 300, "unlock": ["rakete", "fracht", "heizung"], "range": 150, "hover": 5.0, "text": "Die Mutterpotato hebt den Blick! Rakete, Frachtrampe und Heizung sind frei: Der Schälmond und Frostling warten."},
+		{"name": "Sternenfracht", "regeln": 5, "appetit": {"mondstaub": 100, "kaelteeis": 60}, "halten": 300, "unlock": [], "range": 180, "hover": 8.0, "text": "Zwei Welten füttern die Mutterpotato! Deine Wurzeln reichen weiter, und du schwebst länger."}
 	],
 	"chests": [
 		{"loot": {"eisen": [9, 14],  "holz": [25, 50],   "kohle": [12, 25], "stein": [20, 40]},                          "guards": {"faulspross": 2}},
-		{"loot": {"eisen": [14, 24], "kupfer": [10, 25], "kohle": [20, 40], "gold": [3, 7]},                             "guards": {"faulspross": 2, "faulspucker": 1}},
-		{"loot": {"eisen": [20, 40], "gold": [10, 20],   "manakristall": [8, 16], "kupfer": [20, 40]},                   "guards": {"faulspross": 2, "faulspucker": 1, "faulbrocken": 1}}
+		{"loot": {"eisen": [14, 24], "kupfer": [10, 25], "kohle": [20, 40], "gold": [5, 10], "manakristall": [3, 7], "zahnrad": [2, 5]},                             "guards": {"faulspross": 2, "faulspucker": 1}},
+		{"loot": {"eisen": [20, 40], "gold": [10, 20],   "manakristall": [15, 30], "kupfer": [20, 40], "spule": [4, 10]},                   "guards": {"faulspross": 2, "faulspucker": 1, "faulbrocken": 1}}
 	]
 }

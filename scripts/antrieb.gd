@@ -56,6 +56,8 @@ func leistung(type: String, x: int, y: int) -> float:
 				if w.is_liquid(sx, y + int(d.h) - 1 - dy) and w.get_mat(sx, y + int(d.h) - 1 - dy) == Defs.mid("wasser"):
 					nass += 1
 		return voll * clampf(nass / 6.0, 0.0, 1.0) if nass >= 2 else 0.0
+	if not game.sterne.daheim():
+		return 0.0            # auf fremden Planeten weht kein Wind
 	# Wind: freier Himmel über der Nabe, oben weht es stärker und mal mehr, mal weniger
 	var cx := x + int(d.w) / 2
 	for yy in range(y - 1, 0, -1):
@@ -112,7 +114,7 @@ func _verteile() -> void:
 
 ## Hat die Maschine gerade zu tun? Nur dafür verheizt ein Kessel Kohle.
 func _arbeitet(m: Dictionary) -> bool:
-	if int(m.get("sg", 0)) > 0 or m.beh == "generator":
+	if int(m.get("sg", 0)) > 0 or m.beh == "generator" or m.beh == "heizung":
 		return true
 	if not game.strom.darf(m):
 		return false
@@ -158,7 +160,7 @@ func empfange(a: Array) -> void:
 ## Boden, auf dem ein Setzling anwächst: gewachsene Erde, Sand oder Schnee direkt darunter
 func pflanzbar(x: int, y: int) -> bool:
 	var w: Node2D = game.world
-	if x < 42 or x > w.W - 42 or y < 100 or y >= w.H - 4:
+	if w.leicht or x < 42 or x > w.W - 42 or y < 100 or y >= w.H - 4:
 		return false
 	for dx in 3:
 		var c: int = w.cells[y * w.W + x - 1 + dx]

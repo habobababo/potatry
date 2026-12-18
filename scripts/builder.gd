@@ -2,8 +2,8 @@ extends Node
 ## Bau-Werkzeuge: Abriss (auch als Rahmen), Ausschneiden, Kopieren, Einfügen, Rückgängig und Wiederholen.
 ## Auswahl und Zwischenablage liegen beim Spieler; gebaut und abgerissen wird nur beim Host.
 ##
-## Eine Änderung ist {add, addw, del, delw}: hinzugefügte/entfernte Maschinen (Kopien) und
-## Mauerzellen (Index). Rückgängig heißt: umgekehrt ausführen – das Ergebnis ist wieder eine Änderung.
+## Eine Änderung ist {add, addw, adde, del, delw, dele}: hinzugefügte/entfernte Maschinen (Kopien), Mauer-
+## und Erdzellen (Index). Rückgängig heißt: umgekehrt ausführen – das Ergebnis ist wieder eine Änderung.
 
 const MAX_UNDO := 60
 const MAX_ITEMS := 250
@@ -84,12 +84,29 @@ func handle(tool: String, mc: Vector2i, edge: bool, held: bool, released: bool) 
 			game.hud.toast("%s %s – klicken zum Einfügen, R spiegelt." % [what, "ausgeschnitten" if cut else "kopiert"], 3.0)
 
 
+## Material einer Zelle aus dem Baumenü: Mauer oder gewachsene Erde
+func _zelle(art: String) -> int:
+	var d: Dictionary = Defs.machines[art]
+	return Defs.mid(str(d.get("material", "mauer"))) | (world.FIXED if d.get("gewachsen", false) else 0)
+
+
+## Auf einem fremden Planeten ist die Rakete der einzige Weg nach Hause und bleibt stehen
+func _fest(m: Dictionary) -> bool:
+	return m.beh == "rakete" and not game.sterne.daheim()
+
+
+## Andere Welt: was dort rückgängig zu machen wäre, gibt es hier nicht
+func vergiss() -> void:
+	_undo = {}
+	_redo = {}
+
+
 func ids_in(rect: Rect2i, f: String, demolish: bool) -> Array:
 	var out: Array = []
 	if f == "mauern":
 		return out
 	for m in machines.list.values():
-		if m.beh == "ziel" or m.beh == "truhe" and not (demolish and m.cfg.get("open", false)):
+		if m.beh == "ziel" or _fest(m) or m.beh == "truhe" and not (demolish and m.cfg.get("open", false)):
 			continue
 		var lane: bool = machines.carries(m)
 		if f == "baender" and not lane or f == "maschinen" and lane:
@@ -134,13 +151,15 @@ func make_clip(rect: Rect2i) -> void:
 	for it in items:
 		it.x -= lo.x
 		it.y -= lo.y
-	clip = {"w": hi.x - lo.x, "h": hi.y - lo.y, "items": items, "walls": walls.map(func(c): return c - lo)}
+	clip = {"org": lo, "w": hi.x - lo.x, "h": hi.y - lo.y, "items": items, "walls": walls.map(func(c): return c - lo)}
 
 
 ## R beim Einfügen: links und rechts vertauschen
 func mirror() -> void:
 	if clip.is_empty():
 		return
+	if clip.has("org"):
+		clip.org.x = -(clip.org.x + clip.w)
 	for it in clip.items:
 		it.x = clip.w - it.x - it.w
 		it.dir = -it.dir
@@ -167,6 +186,10 @@ func _handle_paste(mc: Vector2i, edge: bool) -> void:
 		machines.ghost = {}
 		return
 	var o := mc - Vector2i(clip.w / 2, clip.h / 2)
+	if game.raster.an and clip.has("org"):
+		# so versetzt wie das Original, damit kopierte Mauern wieder im Raster liegen
+		var b: int = game.raster.B
+		o += Vector2i(posmod(clip.org.x - o.x + b / 2, b) - b / 2, posmod(clip.org.y - o.y + b / 2, b) - b / 2)
 	var near: bool = game.local.position.distance_to(Vector2(mc) * 2.0) <= (game.DIG_RANGE + 40) * 2.0
 	var fern: bool = not near and game.kann("fernbau")      # Pollen-Drohnen
 	near = near or fern
@@ -205,7 +228,7 @@ func _cost(m: Dictionary) -> Dictionary:
 ## Nimmt eine Maschine weg, Kosten und Inhalt gehen ins Inventar. Gibt eine leere Kopie zurück.
 func remove_machine(inv: Dictionary, id: int) -> Dictionary:
 	var m: Dictionary = machines.list.get(id, {})
-	if m.is_empty() or m.beh == "ziel" or m.beh == "truhe" and not m.cfg.get("open", false):
+	if m.is_empty() or m.beh == "ziel" or _fest(m) or m.beh == "truhe" and not m.cfg.get("open", false):
 		return {}
 	_add(inv, _cost(m))
 	if machines.carries(m):
@@ -235,6 +258,9 @@ func place_machine(inv: Dictionary, t: Dictionary, id: int = 0) -> Array:
 		# liegt oder steht, immer gleich dick
 		w = clampi(int(t.w), 2, int(d.max_len)) if int(t.w) >= int(t.h) else int(d.h)
 		h = int(d.h) if int(t.w) >= int(t.h) else clampi(int(t.h), 2, int(d.max_len))
+	if str(d.behavior) == "tuer" and int(t.w) == 2:      # Tür aus der Zeit vor den Blöcken
+		w = 2
+		h = 9
 	if not machines.can_place(t.type, int(t.x), int(t.y), w, h):
 		return [0, "platz"]
 	var cost := _cost({"type": t.type, "beh": str(d.behavior), "w": w, "h": h})
@@ -251,23 +277,23 @@ func place_machine(inv: Dictionary, t: Dictionary, id: int = 0) -> Array:
 	return [m.id, ""]
 
 
-func _remove_walls(inv: Dictionary, cells: PackedInt32Array) -> PackedInt32Array:
+func _remove_walls(inv: Dictionary, cells: PackedInt32Array, art: String = "wand") -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var wall := Defs.mid("mauer")
+	var wall := _zelle(art)
 	for i in cells:
 		if world.cells[i] == wall:
 			world.cells[i] = 0
 			world._touch(i)
 			out.append(i)
 	if not out.is_empty():
-		_add(inv, Defs.cost_ids("wand", out.size()))
+		_add(inv, Defs.cost_ids(art, out.size()))
 	return out
 
 
-func _place_walls(inv: Dictionary, cells: PackedInt32Array) -> PackedInt32Array:
+func _place_walls(inv: Dictionary, cells: PackedInt32Array, art: String = "wand") -> PackedInt32Array:
 	var out := PackedInt32Array()
-	var wall := Defs.mid("mauer")
-	var one := Defs.cost_ids("wand", 1)
+	var wall := _zelle(art)
+	var one := Defs.cost_ids(art, 1)
 	for i in cells:
 		if i < world.W or i >= world.W * (world.H - 1):
 			continue
@@ -286,7 +312,7 @@ func record(pname: String, c: Dictionary) -> void:
 	for k in ["add", "del"]:
 		if not c.has(k):
 			c[k] = []
-	for k in ["addw", "delw"]:
+	for k in ["addw", "delw", "adde", "dele"]:
 		if not c.has(k):
 			c[k] = PackedInt32Array()
 	if _empty(c):
@@ -296,7 +322,7 @@ func record(pname: String, c: Dictionary) -> void:
 
 
 func _empty(c: Dictionary) -> bool:
-	return c.add.is_empty() and c.del.is_empty() and c.addw.is_empty() and c.delw.is_empty()
+	return c.add.is_empty() and c.del.is_empty() and c.addw.is_empty() and c.delw.is_empty() and c.adde.is_empty() and c.dele.is_empty()
 
 
 func _push(stack: Dictionary, pname: String, c: Dictionary) -> void:
@@ -353,7 +379,7 @@ func step_back(pname: String, inv: Dictionary, redo: bool) -> String:
 	if stack.is_empty():
 		return "Nichts zu wiederholen." if redo else "Nichts rückgängig zu machen."
 	var c: Dictionary = stack.pop_back()
-	var done := {"add": [], "del": [], "delw": _remove_walls(inv, c.addw)}
+	var done := {"add": [], "del": [], "delw": _remove_walls(inv, c.addw), "dele": _remove_walls(inv, c.adde, "erdblock")}
 	for m in c.add:
 		# nur entfernen, wenn unter der Nummer noch dieselbe Maschine steht
 		if machines.list.has(m.id) and machines.list[m.id].type == m.type:
@@ -368,6 +394,7 @@ func step_back(pname: String, inv: Dictionary, redo: bool) -> String:
 		else:
 			failed += 1
 	done.addw = _place_walls(inv, c.delw)
+	done.adde = _place_walls(inv, c.dele, "erdblock")
 	if not _empty(done):
 		_push(_undo if redo else _redo, pname, done)
 	if failed > 0:

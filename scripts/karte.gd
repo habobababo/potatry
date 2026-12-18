@@ -22,6 +22,7 @@ var _bw := 0
 var _bh := 0
 var _zoom := 1.0
 var _mitte := Vector2(0.5, 0.5)
+var _suche := ""             # diese Adern hervorheben (aus dem Lexikon)
 
 
 func _ready() -> void:
@@ -67,11 +68,33 @@ func toggle() -> void:
 	var on := not visible
 	hud.close_windows()
 	visible = on
+	_suche = ""
 	if on:
 		_zoom = 1.0
 		_mitte = Vector2(0.5, 0.5)
 		_zeile = 0
 		_anfang()
+
+
+## Karte öffnen und alle Adern eines Materials hervorheben, die Ader bei (Zellen) in der Mitte
+func zeige_adern(key: String, bei: Vector2) -> void:
+	if not visible:
+		toggle()
+	if not visible:
+		return
+	_suche = key
+	_zoom = 2.0
+	_mitte = bei / Vector2(game.world.W, game.world.H)
+
+
+## Zeigt die Karte diese Stelle (Zellen)? Schichten, für die die eigene Spitzhacke nicht reicht, bleiben verborgen.
+func sichtbar(x: float, y: float) -> bool:
+	if not game.schichten():
+		return true
+	for i in WorldGen.GRENZEN.size():
+		if y > WorldGen.grenze(i, x) and int(Defs.tools.get(game.my_pick, {}).get("level", 0)) < Defs.level[Defs.mid(WorldGen.GRENZ_STOFF[i])]:
+			return false
+	return true
 
 
 func _input(ev: InputEvent) -> void:
@@ -129,9 +152,9 @@ func _process(dt: float) -> void:
 				var c := cells[reihe + x * _schritt]
 				if c == 0:
 					var oben := y < _himmel[x]
-					_daten[o] = 156 if oben else 52
-					_daten[o + 1] = 196 if oben else 44
-					_daten[o + 2] = 240 if oben else 84
+					_daten[o] = (30 if w.leicht else 156) if oben else 52
+					_daten[o + 1] = (26 if w.leicht else 196) if oben else 44
+					_daten[o + 2] = (58 if w.leicht else 240) if oben else 84
 				else:
 					_daten[o] = _farbe[c * 3]
 					_daten[o + 1] = _farbe[c * 3 + 1]
@@ -195,6 +218,8 @@ func _zeichne() -> void:
 			if mat > 0:
 				adern += 1
 				var p: Vector2 = an.call(a[0], a[1])
+				if str(a[2]) == _suche:
+					_feld.draw_circle(p, 13.0 + 2.0 * sin(Time.get_ticks_msec() * 0.005), Style.GOLD)
 				_feld.draw_circle(p, 8.0, Color(Style.BASALT, 0.8))
 				_feld.draw_texture_rect(Icons.mat(mat), Rect2(p - Vector2(7, 7), Vector2(14, 14)), false)
 	var truhen := 0
@@ -210,17 +235,43 @@ func _zeichne() -> void:
 			# Form und Farbe: Dreieck mit Rand
 			_feld.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -7), p + Vector2(7, 5), p + Vector2(-7, 5)]), Color("#e23b2e"))
 			_feld.draw_string(font, p + Vector2(-2, 4), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+	_verborgen(an, font)
 	for q in game.players.values():
 		var p: Vector2 = an.call(q.position.x / CELL, q.position.y / CELL - 4)
 		_feld.draw_circle(p, 6.0, Color.WHITE)
 		_feld.draw_circle(p, 4.5, Style.MANA if q == game.local else Color("#8be07a"))
 		_text(font, p + Vector2(-60, -10), "Du" if q == game.local else q.pname, 120, 13)
-	if game.map_version >= 3:
+	if not game.sterne.daheim():
+		_text(font, Vector2(_feld.size.x * 0.5 - 150, 24), game.sterne.name_von(game.sterne.ort), 300, 20)
+	elif game.map_version == 3:
 		for i in WorldGen.BIOMES.size():
 			var x0 := float(WorldGen.BIOMES[i][1])
 			var x1 := float(WorldGen.BIOMES[i + 1][1]) if i + 1 < WorldGen.BIOMES.size() else float(w.W)
 			_text(font, Vector2(an.call((x0 + x1) * 0.5, 0).x - 80, 20), NAMEN.get(WorldGen.BIOMES[i][0], ""), 160, 16)
 	_info.text = "%d volle Truhen%s · Mausrad: vergrößern · ziehen: verschieben" % [truhen, " · %d Adern" % adern if adern > 0 else ""]
+
+
+## Schichten, für die die eigene Spitzhacke nicht reicht, bleiben auf der Karte dunkel
+func _verborgen(an: Callable, font: Font) -> void:
+	if not game.schichten():
+		return
+	for i in WorldGen.GRENZEN.size():
+		var hart := Defs.mid(WorldGen.GRENZ_STOFF[i])
+		if int(Defs.tools.get(game.my_pick, {}).get("level", 0)) >= Defs.level[hart]:
+			continue
+		var pts := PackedVector2Array()
+		for x in range(0, game.world.W + 32, 32):
+			pts.append(an.call(x, WorldGen.grenze(i, x) + WorldGen.GRENZ_HALB))
+		pts.append(an.call(game.world.W + 32, game.world.H))
+		pts.append(an.call(0, game.world.H))
+		_feld.draw_colored_polygon(pts, Color("#150f30"))
+		var hacke := ""
+		for k in game.tool_list():
+			if int(Defs.tools[k].level) >= Defs.level[hart]:
+				hacke = Defs.tools[k].name
+				break
+		_text(font, Vector2(_feld.size.x * 0.5 - 250, an.call(0, (WorldGen.GRENZEN[i] + game.world.H) * 0.5).y), "Unerforscht – unter dem %s, nötig: %s" % [Defs.mat_name(hart), hacke], 500, 16)
+		return
 
 
 func _text(font: Font, at: Vector2, s: String, w: float, px: int) -> void:

@@ -15,11 +15,13 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | Leertaste | springen · an Wurzeln hängend: loslassen mit Schwung · ab Stufe 3 in der Luft halten = schweben |
 | Linksklick | mit der Spitzhacke abbauen |
 | Rechtsklick | Wurzel an Wand oder Decke schießen (bis zu 3) · auf einen Griff klicken löst ihn |
-| W / S | an den Wurzeln hochziehen / nachlassen |
+| W / S | an den Wurzeln hochziehen / nachlassen · S auf einem Förderband = durchfallen |
 | G halten | ausgewähltes Material ausschütten |
 | Q / Shift + Mausrad | Material wechseln |
 | Tab | Inventar: Material, Maschinen, Waffen und Werkzeuge auf die Leiste ziehen (oder anklicken und 1–9 drücken) · Rechtsklick leert einen Platz |
 | 1–9 | Platz der Leiste benutzen (am Anfang leer) · 0 / Esc = zurück zur Spitzhacke |
+| Strg + 1–9 / ^ | Reiter der Leiste wählen / zum nächsten belegten Reiter |
+| L | Bauraster ein und aus |
 | Klicken und ziehen | **Förderband**, **Aufzug** und **Mauer** als Linie bauen |
 | Mittelklick | Pipette: Maschine unter der Maus samt Einstellungen zum Bauen wählen |
 | V / B | Einstellungen einer Maschine merken / auf gleiche übertragen (B halten und darüberfahren) |
@@ -27,7 +29,9 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | X | Bearbeiten: Ausschneiden, Kopieren, Einfügen, Abreißen (1–4 schaltet um; anklicken oder Rahmen ziehen) · Entf = Abriss |
 | Strg + Z / Strg + Y | rückgängig / wiederholen |
 | Strg + X / C / V | ausschneiden / kopieren / einfügen |
+| J | Quests (Welten ab 1.0) |
 | T | Forschung (Tech-Tree) |
+| K | Lexikon: Fundorte, Rezepte und Verwendung · im Inventar über einem Eintrag gleich dessen Seite |
 | M | Karte · Mausrad vergrößert, Ziehen verschiebt |
 | E | Maschine unter der Maus einstellen · Truhe öffnen · am Bett: schlafen |
 | F | Waffe ziehen, nochmal F = nächste Waffe · Linksklick = angreifen |
@@ -61,12 +65,14 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
   draufgeworfen wird, fährt bis ans Ende (30 Teile/s, erforscht bis 120) und geht dort direkt in die nächste Maschine oder das
   nächste Band; ohne Abnehmer fällt es herunter. Anfang und Ende eines neuen Bands rasten an Bandenden in der
   Nähe ein (grüner Rahmen) und übernehmen deren Laufrichtung. Frei gezogen läuft es in Zugrichtung, R kehrt um.
-  Ein Klick in den Boden setzt es auf den Boden. Wer draufsteht, fährt mit.
+  Ein Klick in den Boden setzt es auf den Boden. Spieler werden nicht
+  befördert: Von oben steht man darauf, von unten springt man hindurch, mit S fällt man durch.
+* **Filterband** – Förderband mit Klappe in der Mitte: bis zu drei Materialien fallen durch, der Rest fährt weiter (oder umgekehrt, E).
 * **Aufzug** – senkrechtes Band nach oben. Nimmt an, was seitlich ankommt, schaufelt loses Material am Fuß selbst auf
   und gibt oben zur Seite ab (R wechselt die Seite).
 * **Rüttelsieb** – Erde → Wildknollen, Stein, Kohle (unten) und Sand (seitlich). Auch Sand und Stein lassen sich sieben.
   Die Ausbeute steht im Einstellfenster (E) und in `data/machines.json`.
-* **Mauer** – als Linie gezogen, waagrecht oder senkrecht, 2 Zellen dick; füllt nur freie Zellen.
+* **Mauer, Erdblock** – als Linie gezogen, waagrecht oder senkrecht, in Blöcken von 4 × 4 Zellen; füllt nur freie Zellen.
 * **Tür** – Spieler gehen durch, Tomaten und Sand nicht.
 * **Bett** – muss in einem geschlossenen Raum stehen (siehe unten).
 * **Trichter** – sammelt von oben, gibt unten dosiert ab – auch direkt auf ein Band darunter. Optionaler Filter.
@@ -76,8 +82,8 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
   * Modus **Reihum** (Aufteilung nach Gewicht, z. B. 2:1:1) oder **Überlauf** (höchstes Gewicht zuerst, bei Stau zum nächsten)
 * **Werfer** – schießt Material frei im Winkel 0–359° mit Kraft 1–24, Takt und Streuung einstellbar.
   Die Flugbahn wird beim Zielen und beim Darüberfahren angezeigt.
-* **Lagertruhe** – fasst 3000 Teile, nimmt Material von oben und von Bändern an. E: einlagern, herausnehmen,
-  Ausgabe zur Seite (alles oder ein Material).
+* **Lagertruhe** – fasst 3000 Teile, nimmt Material von oben und von Bändern an. E: Truhe und Tasche nebeneinander, Ziehen
+  oder Umschalt + Klick = alles von einem Material, Klick = 100. „Ausgabe einstellen“: zur Seite (alles oder ein Material).
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus. Über einer tiefen Ader liefert er ohne Ende
   150 Teile pro Minute (Welten ab 0.10).
@@ -100,6 +106,9 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 * **Raffinerie, Linsenschleifer** (Stufe 6, ab 0.11) – Ketchup + Stärke → 2 Treibstoff; 2 Glas + Manakristall →
   Manalinse. Nur mit Antrieb.
 * **Startrampe** (letzte Stufe, ab 0.11) – baut eine Sonde, die Manakristalle und Gold holt. Braucht freien Himmel.
+* **Rakete** (Stufe 7, ab 1.0) – bringt alle Spieler gemeinsam zu einem anderen Planeten, siehe unten.
+* **Frachtrampe** (Stufe 7, ab 1.0) – schickt Material in eine andere Welt oder empfängt es dort. Braucht freien Himmel.
+* **Heizung** (Stufe 7, ab 1.0) – hält auf Frostling 40 Zellen ringsum warm. Nur mit Antrieb.
 * **Knollenstampfer** (Stufe 3) – 2 Wildknollen + 1 Wasser → Stärke, Stein → Sand, 2 Tomaten → Ketchup.
 
 ## Evolution
@@ -115,7 +124,11 @@ Zum Testen: `-- --host --stufe=0|1|2` (neue Welt beginnt auf dieser Stufe).
 |---|---|---|
 | Holz (von Anfang an) | Erde, Sand, Holz, Wildknollen, alles Lose | – |
 | Eisen | Stein, Kohle, alle Erze, Manakristall | 8 Eisen, 20 Holz |
-| Mana | Basalt, größere Stücke | 25 Manakristall, 10 Gold, 20 Eisen |
+| Stahl (Welten ab 1.0) | Basalt, Panzerfels | 30 Eisenplatten, 12 Zahnräder, 30 Holz |
+| Mana | Basalt, Runenfels, größere Stücke | 25 Manakristall, 10 Gold, 20 Eisen |
+
+In Welten ab 1.0 trennen Panzerfels (etwa Zelle 322) und Runenfels (etwa 452) drei Schichten. Unterhalb haben Faulige mehr
+Leben und Schaden und streifen auch ohne Truhe umher (`MAL_*` in `scripts/mobs.gd`, `GRENZEN` in `scripts/worldgen.gd`).
 
 Bis zur Eisenspitzhacke kommt Eisen aus den Truhen in den Höhlen. Jede Truhe wird bewacht; erst wenn alle Wächter
 besiegt sind, öffnet E sie. Besiegte Wächter kommen nicht wieder.
@@ -135,6 +148,28 @@ In Welten ab 0.10 (Regelwerk 3) zählt der **Appetit**: Teile pro Minute, die ei
 (`appetit` und `halten` in `data/progress.json`). Bekommt sie auch den Appetit der vorigen Stufe weiter, laufen alle
 Maschinen 25 % schneller. Ältere Welten sammeln wie bisher die Summen aus `goal`.
 Welten ab 0.11 (Regelwerk 4) nehmen die Werte aus `ab11` der jeweiligen Stufe.
+
+In Welten ab 1.0 (Regelwerk 5) nimmt sie nur an, was eine offene Quest, die laufende Forschung oder der Appetit der gerade
+verlangten Stufe braucht, und höchstens diese Menge (`will` in `scripts/fabrik.gd`). Alles andere bleibt auf dem Band liegen:
+gemischte Bänder vorher mit dem Filterband trennen. Den Dank der vorigen Stufe schaltet man bei ihr mit E ein.
+
+## Quests
+
+Welten ab 1.0: `data/quests.json`, geprüft vom Host in `scripts/quests.gd`. Der Stand gehört der ganzen Welt, Belohnungen
+bekommen alle Spieler, die gerade da sind. Erreichtes zählt weiter, auch wenn man es wieder abreißt oder ausgibt.
+
+## Planeten
+
+In Welten ab 1.0 (Regelwerk 5) folgen nach der Startrampe die Stufen Sternenzeit und Sternenfracht. Die Rakete braucht
+einmal 200 Platten, 60 Manalinsen und 40 Batterien, dazu je Reise 200 Treibstoff (der Rückflug ist frei).
+
+| Planet | Besonderheit | Rohstoff |
+|---|---|---|
+| Schälmond | kaum Schwerkraft, kein Wind | Mondstaub: 3 + Manakristall → 3 Manalinsen |
+| Frostling | Wasser gefriert, auch in Pumpen und Rohren; Heizung, Öfen, Kessel und Manaherd wärmen | Kälteeis: 1 + 3 Kupfer → 4 Spulen |
+
+Es läuft immer nur die Welt, in der die Spieler sind. Versiegelte Werke ohne Zufuhr von außen liefern währenddessen weiter in
+Truhen und Frachtrampen. Je Strecke und Material warten höchstens 4000 Teile.
 
 ## Tag, Nacht und Tomaten
 
@@ -271,6 +306,10 @@ Aufbau:
 | `scripts/zug.gd` | Schwebebahn, Pollen-Drohnen |
 | `scripts/siegel.gd` | Werke messen und versiegeln |
 | `scripts/mana.gd` | Teleport-Trichter, Startrampe und Sonde |
+| `scripts/sterne.gd` | Planeten, Rakete, Frachtrampe, Wärme auf Frostling |
+| `scripts/quests.gd`, `scripts/questbuch.gd` | Quests: Fortschritt beim Host, Fenster (J) |
+| `scripts/lagerfenster.gd` | Inhalt der Lagertruhe (E) |
+| `scripts/raster.gd` | Bauraster (L), Einrasten |
 | `scripts/bauplan.gd` | Baupläne (N), gespeichert in `user://bauplaene.json` |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |

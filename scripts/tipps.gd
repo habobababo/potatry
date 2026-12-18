@@ -68,7 +68,7 @@ func _wahl() -> Array:
 			out.append(["essen", "[b]H[/b]: essen und heilen", "[b]Steuerkreuz rechts[/b]: essen und heilen", Input.is_action_pressed("essen")])
 		out.append(["graben", "[b]Linksklick[/b] gräbt, was unter der Maus liegt", "[b]RT[/b] gräbt, der rechte Stick zielt", bool(p.flags & 1)])
 		out.append(["wurzel", "[b]Rechtsklick[/b] auf Wand oder Decke: Wurzel schießen und schwingen", "[b]LT[/b]: Wurzel an Wand oder Decke schießen", not p.roots.is_empty()])
-		if hud.inventory.slots.all(func(s): return s == ""):
+		if hud.inventory.leer():
 			out.append(["leiste", "[b]Tab[/b] öffnet das Inventar. Zieh Maschinen auf die Leiste", "[b]Y[/b] öffnet das Baumenü", false])
 		if game.fabrik.raten.size() >= 4:
 			out.append(["fabrik", "[b]Alt[/b] halten: Durchsatz und Engpässe sehen", "[b]Steuerkreuz links[/b]: Durchsatz und Engpässe sehen", hud.fabrikansicht.visible])

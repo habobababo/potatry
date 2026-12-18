@@ -18,6 +18,11 @@ const CELL := 2           # Pixel je Zelle
 const FIXED := 128
 const MAX_FLY := 6000
 const GRAV := 0.12        # Zellen / Tick²
+var grav := GRAV
+var schwere := 1.0        # Anteil der Schwerkraft für Figuren und Gegner
+var leicht := false       # Schälmond: Loses fällt nur jeden vierten Tick
+var frost := false        # Frostling: Wasser gefriert, wo nichts wärmt
+var waerme: Array = []    # [x, y, Radius] der Wärmequellen (sterne.gd)
 
 var cells := PackedByteArray()
 var stamp := PackedByteArray()
@@ -44,6 +49,8 @@ var _MACH := 0
 var _WATER := -1
 var _LAVA := -1
 var _STONE := -1
+var _ICE := -1
+var _SNOW := -1
 var _r := 1234567
 var _cell_img: Image
 var _cell_tex: ImageTexture
@@ -96,6 +103,8 @@ func init_empty() -> void:
 	_WATER = Defs.mid("wasser")
 	_LAVA = Defs.mid("lava")
 	_STONE = Defs.mid("stein")
+	_ICE = Defs.mid("eis")
+	_SNOW = Defs.mid("schnee")
 	_build_sprites()
 
 
@@ -141,6 +150,26 @@ func set_surface(surf: PackedInt32Array, gras: PackedByteArray = PackedByteArray
 		for y in range(maxi(0, surf[x] - 70), mini(H, surf[x] + 10)):
 			_relief.set_pixel(x, y, Color8(shade[y * W + x], rock[y * W + x], g))
 	_relief_tex.update(_relief)
+
+
+## Regeln des Planeten, auf dem die Karte liegt (10 = Schälmond, 11 = Frostling, sonst Heimat)
+func setze_planet(karte: int) -> void:
+	leicht = karte == 10
+	frost = karte == 11
+	schwere = 0.35 if leicht else 1.0
+	grav = GRAV * (0.25 if leicht else 1.0)
+	waerme = []
+
+
+func ist_warm(x: int, y: int) -> bool:
+	if not frost:
+		return true
+	for q in waerme:
+		var dx: float = x - q[0]
+		var dy: float = y - q[1]
+		if dx * dx + dy * dy <= q[2] * q[2]:
+			return true
+	return false
 
 
 ## Licht der Umgebung (CanvasModulate), damit Lava und Kristalle trotzdem leuchten
@@ -489,11 +518,13 @@ func step() -> void:
 	if t == 0:
 		tick += 1
 		t = 1
+	if leicht and tick & 3 != 0:
+		return            # geweckte Chunks bleiben bis zum nächsten Schritt vorgemerkt
 	# aktive Chunks dieses Ticks = im letzten Tick geweckte
 	for i in CW * CH:
 		active[i] = next_active[i]
 	next_active.fill(0)
-	var lr := (tick & 1) == 0
+	var lr := (tick >> 2 if leicht else tick) & 1 == 0
 	var c_cells := cells
 	var c_stamp := stamp
 	var kind := _kind
@@ -576,6 +607,12 @@ func _powder(i: int, x: int, c: int, t: int) -> void:
 
 
 func _liquid(i: int, x: int, c: int, t: int) -> void:
+	if frost and c == _WATER and not ist_warm(x, i / W):
+		if _rand() % 90 == 0:
+			cells[i] = _ICE
+			_touch(i)
+			return
+		next_active[(i / W / CS) * CW + x / CS] = 1
 	# Lava + Wasser -> Stein
 	if c == _LAVA or c == _WATER:
 		var other := _WATER if c == _LAVA else _LAVA
@@ -650,7 +687,7 @@ func step_flying() -> void:
 		var x := fx[i]
 		var y := fy[i]
 		var vx := fvx[i]
-		var vy := fvy[i] + GRAV
+		var vy := fvy[i] + grav
 		vy = clampf(vy, -12.0, 8.0)
 		var steps := int(ceil(maxf(absf(vx), absf(vy))))
 		steps = maxi(steps, 1)

@@ -215,7 +215,7 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 			vel.x = move_toward(vel.x, 0.0, BRAKE * dt)
 	elif dir != 0.0 and (signf(vel.x) != dir or absf(vel.x) < (top * 2.6 if hanging else top)):
 		vel.x += dir * (ACC_SWING if hanging else ACC_AIR) * dt
-	vel.y += GRAVITY * (0.35 if in_liquid else 1.0) * dt
+	vel.y += GRAVITY * world.schwere * (0.35 if in_liquid else 1.0) * dt
 	# springen: kurz nach der Kante und kurz vor der Landung zählt der Druck noch
 	_coyote = 0.09 if on_ground else maxf(0.0, _coyote - dt)
 	_jump_buf = 0.1 if jump_now else maxf(0.0, _jump_buf - dt)
@@ -236,14 +236,15 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	elif jump_held and not on_ground and not hanging and hover > 0.0 and vel.y > -20.0:
 		# schweben (schaltet die Mutterpotato frei): hält die Höhe und steigt sacht
 		vel.y = move_toward(vel.y, -26.0, 2400.0 * dt)
-		hover -= dt
+		if game.sterne.daheim():
+			hover -= dt            # Manaschub: auf fremden Planeten geht er nicht aus
 		flags |= 4
 	elif jump_held and not on_ground and not hanging and vel.y > 0.0 and game.antrieb.gleitet():
 		# Blattkrone: langsam sinken und dabei weit kommen
 		vel.y = move_toward(vel.y, minf(vel.y, 42.0), 2600.0 * dt)
 		flags |= 128
 	elif not jump_held and not hanging and vel.y < -70.0 and vel.y > -JUMP:
-		vel.y += GRAVITY * 1.1 * dt        # Taste losgelassen: kürzerer Sprung
+		vel.y += GRAVITY * world.schwere * 1.1 * dt        # Taste losgelassen: kürzerer Sprung
 	if on_ground or hanging:
 		hover = Defs.hover_time(game.tier) if game else 0.0
 	if hanging:
@@ -252,8 +253,8 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	if in_liquid:
 		vel.y = clampf(vel.y, -160.0, 130.0)
 		vel.x *= 1.0 - 1.5 * dt
+	_runter = down
 	_move(dt)
-	_ride_band(dt)
 
 
 ## Rollen: Schwung statt Schritt. Hänge beschleunigen, wer gegen lockere Erde rollt, gräbt einen Gang.
@@ -289,6 +290,9 @@ func _ground_y(x: float) -> float:
 
 
 # ---------------------------------------------------------------- Wurzelarme
+
+var _runter := false         # S gedrückt: durch Bänder fallen
+
 
 func root_range() -> float:
 	return Defs.root_range(game.tier) * CELL
@@ -358,23 +362,19 @@ func _pull_roots(dt: float, up: bool, down: bool) -> void:
 	vel *= 1.0 - [0.0, 0.25, 2.2, 4.0][mini(roots.size(), 3)] * dt
 
 
-## Auf einem Förderband fährt man mit
-func _ride_band(dt: float) -> void:
-	if not on_ground:
-		return
-	var cx := int(floor(position.x / CELL))
-	var cy := int(floor((position.y + 1.0) / CELL))
-	if not world.inside(cx, cy):
-		return
-	var o: int = world.owner_map[cy * world.W + cx]
-	if o == 0:
-		return
-	var m: Dictionary = world.machines.list.get(o, {})
-	if m.is_empty() or m.beh != "band":
-		return
-	var np := position + Vector2(m.dir * minf(world.machines.band_speed(m) * 60.0 * CELL, SPEED * 0.75) * dt, 0)
-	if not _blocked(np):
-		position = np
+## Förderbänder tragen nur, wer von oben kommt. Von unten und von der Seite geht man hindurch, mit S lässt man sich fallen.
+func _plattform(p: Vector2) -> bool:
+	if _runter:
+		return false
+	var y := int(floor((p.y - 0.01) / CELL))
+	if position.y > y * CELL + 0.01:
+		return false               # Füße sind schon tiefer als die Oberkante
+	for x in range(int(floor((p.x - HALF_W) / CELL)), int(floor((p.x + HALF_W - 0.01) / CELL)) + 1):
+		if world.inside(x, y):
+			var m: Dictionary = world.machines.at_cell(x, y)
+			if not m.is_empty() and m.beh == "band" and m.y == y:
+				return true
+	return false
 
 
 func _in_liquid() -> bool:
@@ -442,7 +442,7 @@ func _move(dt: float) -> void:
 	on_ground = false
 	for s in steps:
 		var np := position + Vector2(0, dy / steps)
-		if _blocked(np):
+		if _blocked(np) or vel.y > 0.0 and _plattform(np):
 			if vel.y > 0:
 				on_ground = true
 				if not was_ground:
@@ -454,7 +454,7 @@ func _move(dt: float) -> void:
 				on_ground = false
 			break
 		position = np
-	if not on_ground and vel.y >= 0 and _blocked(position + Vector2(0, 1)):
+	if not on_ground and vel.y >= 0 and (_blocked(position + Vector2(0, 1)) or _plattform(position + Vector2(0, 1))):
 		on_ground = true
 	position.x = clampf(position.x, 8.0, world.W * CELL - 8.0)
 	position.y = maxf(position.y, -200.0)
@@ -554,6 +554,8 @@ func _draw() -> void:
 		if game.tier >= 3:
 			_bluete(c)
 	_draw_body(c, facing, false)
+	if game != null and not game.sterne.daheim():
+		_glashelm(c)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# Arm vorn mit Werkzeug
@@ -583,6 +585,15 @@ func _lebensbalken() -> void:
 		draw_rect(Rect2(-8, -HEIGHT - 12, 16 * f, 2), FLESH if f > 0.35 else Color("#e24838"))
 	_label_y = -HEIGHT - 7.0 - (2.0 if schild else 0.0)
 	_label.queue_redraw()
+
+
+## Sternknolle: Glashelm auf fremden Planeten
+func _glashelm(c: Vector2) -> void:
+	var o := c + Vector2(0, -2.0)
+	draw_circle(o, 9.6, Color(0.7, 0.95, 1.0, 0.14))
+	draw_arc(o, 9.6, 0, TAU, 40, Color("#dff8ff", 0.75), 0.7)
+	draw_arc(o, 7.8, PI * 1.08, PI * 1.42, 12, Color(1, 1, 1, 0.8), 1.1)
+	draw_line(o + Vector2(-7.0, 6.8), o + Vector2(7.0, 6.8), Color("#ffc84a"), 1.6)
 
 
 ## Ab der Blüte (Stufe 4) sitzt eine Kartoffelblüte zwischen den Blättern

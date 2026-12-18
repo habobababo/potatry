@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "0.11.0"
+const VERSION := "1.0.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -35,6 +35,7 @@ var accepts := {}              # machine key -> {id: true}
 var start_inventory := {}
 var start_unlocked: Array = []
 var start_unlocked_ab11: Array = []
+var frei_bauen := false        # Bauen und Werkbank kosten nichts (entwickler.gd)
 var tiers: Array = []
 var evolution: Array = []      # Stufen der Kartoffel {name, need, kann, text}, siehe evolution.gd
 var weapons := {}              # key -> def
@@ -57,6 +58,8 @@ var mods: Array = []           # geladene Mods {id, name, version, path}
 var mod_signature := ""
 
 
+var quests := {}                # Quest -> Daten, in Reihenfolge der Datei (data/quests.json)
+var fundorte := {}              # Material-Key -> Sätze fürs Lexikon (data/fundorte.json)
 var pad: CanvasLayer           # Gamepad (scripts/pad.gd)
 
 
@@ -72,7 +75,7 @@ func reload() -> void:
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
 	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
 	tools.clear(); tool_order.clear(); charaktere.clear(); charakter_order.clear()
-	tech.clear(); tech_order.clear(); tech_branches.clear()
+	tech.clear(); tech_order.clear(); tech_branches.clear(); quests.clear(); fundorte.clear()
 	var raw_recipes: Array = []
 	var prog := {}
 	_merge(_read_json("res://data/materials.json"), raw_recipes, prog)
@@ -84,6 +87,8 @@ func reload() -> void:
 	_merge(_read_json("res://data/tools.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/tech.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/charaktere.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/quests.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/fundorte.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -124,6 +129,10 @@ func _read_json(path: String) -> Dictionary:
 
 
 func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
+	for key in d.get("quests", {}):
+		quests[key] = d.quests[key]
+	for key in d.get("fundorte", {}):
+		fundorte[key] = d.fundorte[key]
 	for m in d.get("materials", []):
 		var key: String = m.get("key", "")
 		if key == "":
@@ -331,6 +340,11 @@ func item_ids() -> Array:
 
 ## Baukosten; bei Linien-Maschinen (Band, Mauer) für die Länge len in Zellen
 func cost_ids(type: String, length: int = 0) -> Dictionary:
+	return {} if frei_bauen else grundkosten(type, length)
+
+
+## Was es regulär kostet, auch wenn Bauen gerade frei ist (Lexikon)
+func grundkosten(type: String, length: int = 0) -> Dictionary:
 	var d: Dictionary = machines.get(type, {})
 	return _ids(d.get("cost", {}), line_units(type, length))
 
@@ -344,7 +358,7 @@ func line_units(type: String, length: int) -> int:
 
 
 func tool_cost_ids(key: String) -> Dictionary:
-	return _ids(tools.get(key, {}).get("cost", {}), 1)
+	return {} if frei_bauen else _ids(tools.get(key, {}).get("cost", {}), 1)
 
 
 ## Reichweite der Wurzelarme (Zellen) auf Mutterpotato-Stufe t
@@ -368,7 +382,7 @@ func tech_cost_ids(key: String) -> Dictionary:
 
 
 func weapon_cost_ids(key: String) -> Dictionary:
-	return _ids(weapons.get(key, {}).get("cost", {}), 1)
+	return {} if frei_bauen else _ids(weapons.get(key, {}).get("cost", {}), 1)
 
 
 func _ids(c: Dictionary, mult: int) -> Dictionary:
@@ -407,6 +421,7 @@ func _setup_input() -> void:
 	_key("abreissen", [KEY_X])
 	_key("speichern", [KEY_F5])
 	_key("hilfe", [KEY_F1])
+	_key("entwickler", [KEY_F9])
 	_key("inventar", [KEY_TAB])
 	_key("spielerliste", [KEY_P])
 	_key("waffe", [KEY_F])
@@ -415,6 +430,10 @@ func _setup_input() -> void:
 	_key("forschung", [KEY_T])
 	_key("cfg_nehmen", [KEY_V])
 	_key("cfg_geben", [KEY_B])
+	_key("raster", [KEY_L])
+	_key("quests", [KEY_J])
+	_key("lexikon", [KEY_K])
+	_key("reiter", [KEY_QUOTELEFT])       # links neben der 1
 	# Gamepad: alles Übrige steht in game.gd (_pad_button)
 	_pad_axis("links", JOY_AXIS_LEFT_X, -1.0)
 	_pad_axis("rechts", JOY_AXIS_LEFT_X, 1.0)

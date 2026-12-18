@@ -1,13 +1,16 @@
 extends PanelContainer
 ## Inventarfenster (Tab) und die frei belegbare Leiste unten.
 ## Plätze enthalten: Maschinen-Key, "w:<Waffe>", "mat:<Material>" oder eine Aktion ("*hacke", "*bearbeiten").
+## Die Leiste hat neun Reiter mit je neun Plätzen (Strg+1–9, ^ blättert).
 ## Die Belegung ist je Welt und Spieler lokal gespeichert, sie braucht also kein Netzwerk.
 
 const Style := preload("res://scripts/style.gd")
 const SLOTS := 9
+const SEITEN := 9
 const FILE := "user://leiste.cfg"
 const ACTIONS := {
 	"*hacke": ["Spitzhacke", "0 / Esc", "", "Abbauen."],
+	"*raster": ["Bauraster", "L", "raster", "Blendet ein Raster ein. Solange es an ist, rastet beim Bauen alles ein."],
 	"*bearbeiten": ["Bearbeiten", "X", "ausschneiden", "Menü zum Ausschneiden, Kopieren, Einfügen und Abreißen."],
 }
 
@@ -15,7 +18,10 @@ var game: Node2D
 var hud: CanvasLayer
 var bar: HBoxContainer          # Leiste unten, liegt im HUD
 var bar_hint: Label
-var slots: Array = []
+var reiter: HBoxContainer       # Reiter der Leiste, liegt darüber
+var seiten: Array = []          # je Reiter neun Plätze
+var seite := 0
+var slots: Array = []           # Plätze des gewählten Reiters (zeigt in seiten)
 var sel := 0                    # markierter Platz (LB/RB, zuletzt benutzte Taste)
 var _loaded := false
 var _marked := ""               # angeklickt, wartet auf einen Platz
@@ -39,8 +45,12 @@ var _catcher: Control            # fängt Einträge ab, die aus dem Fenster in d
 
 
 func _ready() -> void:
-	slots.resize(SLOTS)
-	slots.fill("")
+	for n in SEITEN:
+		var s: Array = []
+		s.resize(SLOTS)
+		s.fill("")
+		seiten.append(s)
+	slots = seiten[0]
 	_catcher = Control.new()
 	_catcher.name = "Ablegen"
 	_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -52,8 +62,8 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_theme_stylebox_override("panel", Style.panel(0.95))
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	offset_top = -40          # Platz für die Leiste darunter
-	offset_bottom = -40
+	offset_top = -52          # Platz für die Leiste darunter
+	offset_bottom = -52
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 	visible = false
@@ -217,6 +227,8 @@ func use(e: String) -> void:
 			hud.toast("%s gewählt · %s halten = ausschütten" % [Defs.mat_name(id), "RT" if Defs.pad.active else "G"], 2.0)
 	elif e == "*hacke":
 		game.set_tool("")
+	elif e == "*raster":
+		game.raster.schalte()
 	elif e == "*bearbeiten":
 		if not (Defs.pad.active and game.is_edit_tool(game.tool)):
 			game.toggle_edit()
@@ -229,11 +241,44 @@ func use(e: String) -> void:
 
 ## LB/RB: Markierung verschieben. Bei offenem Baumenü nur markieren, sonst den Platz gleich benutzen.
 func move_sel(d: int) -> void:
+	if sel + d < 0 or sel + d >= SLOTS:
+		_blaettern(d, visible)         # über den Rand hinaus: nächster Reiter
 	sel = posmod(sel + d, SLOTS)
 	if not visible:
 		use_sel()
 	_bar_sig = ""
 	refresh()
+
+
+func zeige_seite(n: int) -> void:
+	seite = clampi(n, 0, SEITEN - 1)
+	slots = seiten[seite]
+	_bar_sig = ""
+	refresh()
+
+
+## ^ blättert durch die belegten Reiter
+func naechste_seite(d: int) -> void:
+	if not _blaettern(d, visible):
+		hud.toast("Nur dieser Reiter ist belegt. Strg+1–9 öffnet einen anderen.", 2.5)
+
+
+func _blaettern(d: int, auch_leere: bool) -> bool:
+	for k in range(1, SEITEN):
+		var n := posmod(seite + d * k, SEITEN)
+		if auch_leere or not _leer(n):
+			zeige_seite(n)
+			return true
+	return false
+
+
+func _leer(n: int) -> bool:
+	return seiten[n].all(func(e): return e == "")
+
+
+## Noch gar nichts belegt, auf keinem Reiter?
+func leer() -> bool:
+	return range(SEITEN).all(_leer)
 
 
 func use_sel() -> void:
@@ -298,14 +343,17 @@ func _load() -> void:
 	var c := ConfigFile.new()
 	c.load(FILE)
 	var saved: Array = c.get_value("leiste", _section_key(), [])
-	for i in mini(SLOTS, saved.size()):
-		slots[i] = str(saved[i]) if _valid(str(saved[i])) else ""
+	for i in mini(SLOTS * SEITEN, saved.size()):      # bis 0.11 waren es nur neun Plätze, sie landen auf Reiter 1
+		seiten[i / SLOTS][i % SLOTS] = str(saved[i]) if _valid(str(saved[i])) else ""
 
 
 func _save() -> void:
 	var c := ConfigFile.new()
 	c.load(FILE)
-	c.set_value("leiste", _section_key(), slots)
+	var alle: Array = []
+	for s in seiten:
+		alle.append_array(s)
+	c.set_value("leiste", _section_key(), alle)
 	c.save(FILE)
 
 
@@ -346,7 +394,7 @@ func _mat_text(id: int) -> String:
 	if id == Defs.mid("holz") and game.antrieb.neu():
 		her.append("Fäller (aus Bäumen)")
 	for k in game.build_list():
-		if Defs.cost_ids(k).has(id):
+		if Defs.grundkosten(k).has(id):
 			hin.append(str(Defs.machines[k].name))
 	var s := "%s · mit G ausschütten" % Defs.mat_name(id)
 	if not her.is_empty():
@@ -399,6 +447,8 @@ func _active(e: String) -> bool:
 		return game.spray_mat == Defs.mid(e.substr(4))
 	if e == "*hacke":
 		return game.tool == ""
+	if e == "*raster":
+		return game.raster.an
 	if e == "*bearbeiten":
 		return game.is_edit_tool(game.tool)
 	return game.tool == e
@@ -419,12 +469,13 @@ func refresh() -> void:
 
 
 func _update_bar() -> void:
-	var sig := "%s|%s|%s|%d|%s" % [str(slots), visible, game.my_pick, sel, Defs.pad.active]
+	var sig := "%s|%s|%s|%d|%s|%d|%s" % [str(slots), visible, game.my_pick, sel, Defs.pad.active, seite, range(SEITEN).map(_leer)]
 	for e in slots:
 		sig += "|%s%s" % [_active(e), e == "" or _usable(e)]
 	if sig != _bar_sig:
 		_bar_sig = sig
 		_bar_counts.clear()
+		_update_reiter()
 		for c in bar.get_children():
 			bar.remove_child(c)
 			c.queue_free()
@@ -437,9 +488,49 @@ func _update_bar() -> void:
 	_update_counts(_bar_counts)
 	bar_hint.visible = visible or slots.all(func(e): return e == "")
 	if Defs.pad.active:
-		bar_hint.text = "LB/RB Platz wählen · A belegen · X leeren · B schließen" if visible else "Leiste ist leer – Y öffnet das Baumenü zum Belegen"
+		bar_hint.text = "LB/RB Platz wählen · A belegen · X leeren · B schließen" if visible else "Dieser Reiter ist leer – Y öffnet das Baumenü zum Belegen"
 		return
-	bar_hint.text = "Auf einen Platz ziehen oder anklicken und 1–9 drücken · Rechtsklick leert einen Platz" if visible else "Leiste ist leer – Tab öffnet das Inventar zum Belegen"
+	bar_hint.text = "Auf einen Platz ziehen oder anklicken und 1–9 drücken · Rechtsklick leert einen Platz" if visible else "Dieser Reiter ist leer – Tab öffnet das Inventar zum Belegen"
+
+
+func _update_reiter() -> void:
+	for c in reiter.get_children():
+		reiter.remove_child(c)
+		c.queue_free()
+	for n in SEITEN:
+		var b := Button.new()
+		b.text = str(n + 1)
+		b.toggle_mode = true
+		b.button_pressed = n == seite
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(34, 0)
+		b.add_theme_font_size_override("font_size", 12)
+		for st in ["normal", "hover", "pressed"]:
+			var on: bool = st == "pressed"
+			b.add_theme_stylebox_override(st, Style.box(Color(Style.MANA, 0.85) if on else Color(Style.STONE, 0.9 if st == "hover" else 0.6), Style.STONE, 0, 5, 1))
+		if _leer(n) and n != seite:
+			b.modulate = Color(1, 1, 1, 0.5)
+		b.tooltip_text = "Reiter %d%s (Strg+%d)\n^ blättert durch die belegten Reiter" % [n + 1, " – leer" if _leer(n) else "", n + 1]
+		b.pressed.connect(func(): zeige_seite(n))
+		b.set_drag_forwarding(Callable(),
+			func(_p, data): return data is Dictionary and data.has("potatry_item"),
+			func(_p, data): _auf_reiter(n, data))
+		reiter.add_child(b)
+
+
+## Auf einen Reiter gezogen: erster freier Platz dort
+func _auf_reiter(n: int, data: Dictionary) -> void:
+	var e: String = data.potatry_item
+	if n == seite and int(data.get("from", -1)) >= 0 or seiten[n].has(e):
+		return
+	var frei: int = seiten[n].find("")
+	if frei < 0:
+		hud.toast("Reiter %d ist voll." % (n + 1), 2.0)
+		return
+	seiten[n][frei] = e
+	if int(data.get("from", -1)) >= 0:
+		slots[int(data.from)] = ""
+	_changed()
 
 
 func _slot_button(i: int) -> Button:

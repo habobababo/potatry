@@ -46,7 +46,7 @@ func any(ck: String) -> Texture2D:
 
 
 const SPRITES := ["truhe_0", "truhe_1", "truhe_2", "truhe_offen"]
-const UI := ["abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor"]
+const UI := ["raster", "abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor"]
 
 
 func clear() -> void:
@@ -111,6 +111,12 @@ func _art_name(ck: String) -> String:
 					return "symbol_aufzug"
 				"mutterknolle":
 					return "bau_mutter_wach"
+				"rakete":
+					return "bau_schiff"
+				"rampe":
+					return "bau_sonde"
+				"erdblock", "filterband":
+					return "material_" + key
 			return "bau_" + key
 	return ""
 
@@ -779,6 +785,11 @@ func _draw_chest(key: String) -> void:
 func _draw_ui(key: String) -> void:
 	var hi := Color("#e7b862")
 	match key:
+		"raster":
+			_rect(1, 1, 14, 14, Color("#2b2350"))
+			_rect(6, 6, 4, 4, Color("#1fbecc"))
+			for q in [1, 5, 10, 14]:
+				_line(q, 1, q, 14, Color("#cfc6ea")); _line(1, q, 14, q, Color("#cfc6ea"))
 		"abriss":
 			_line(2, 14, 9, 7, Color("#8d5f36")); _line(3, 14, 10, 7, Color("#8d5f36"))
 			_poly([[6, 3], [10, 0], [15, 5], [12, 9]], Color("#d05a48"))

@@ -7,7 +7,7 @@ const SPANNE := 95.0           # Zellen von Mast zu Mast
 const VERSORGT := 48.0         # so weit um einen Mast bekommen Maschinen Strom
 const SPEICHER := 3000.0       # Antrieb-Sekunden je Stromspeicher
 const FARBEN := [["Rot", Color("#ff5a5a")], ["Gelb", Color("#ffd84a")], ["Grün", Color("#6fdc6a")], ["Blau", Color("#5ab4ff")], ["Lila", Color("#c58aff")], ["Weiß", Color("#ffffff")]]
-const HOERT := ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "prozessor", "bohrer", "lager", "faeller", "kessel", "pumpe", "generator", "bahnhof", "teleport"]
+const HOERT := ["band", "aufzug", "sieb", "trichter", "verteiler", "werfer", "prozessor", "bohrer", "lager", "faeller", "kessel", "pumpe", "generator", "bahnhof", "teleport", "fracht", "heizung"]
 
 var game: Node2D
 var netze: Array = []          # {masten, gen, speicher: [IDs], gibt, last, f, voll}

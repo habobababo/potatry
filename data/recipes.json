@@ -35,6 +35,11 @@
 		{"machine": "gewaechshaus", "in": {"wasser": 2, "erde": 1}, "out": {"tomate": 2}, "time": 60},
 		{"machine": "gewaechshaus", "in": {"wasser": 2, "asche": 1}, "out": {"tomate": 4}, "time": 60},
 		{"machine": "raffinerie", "in": {"ketchup": 1, "staerke": 1}, "out": {"treibstoff": 2}, "time": 40},
-		{"machine": "schleifer", "in": {"glas": 2, "manakristall": 1}, "out": {"manalinse": 1}, "time": 40}
+		{"machine": "schleifer", "in": {"glas": 2, "manakristall": 1}, "out": {"manalinse": 1}, "time": 40},
+		{"machine": "schleifer", "in": {"mondstaub": 3, "manakristall": 1}, "out": {"manalinse": 3}, "time": 40},
+		{"machine": "wickler", "in": {"kupfer": 3, "kaelteeis": 1}, "out": {"spule": 4}, "time": 30},
+		{"machine": "stampfer", "in": {"mondgestein": 1}, "out": {"mondstaub": 1}, "time": 15},
+		{"machine": "stampfer", "in": {"panzerfels": 1}, "out": {"stein": 2}, "time": 15},
+		{"machine": "stampfer", "in": {"runenfels": 4}, "out": {"manakristall": 1}, "time": 30}
 	]
 }

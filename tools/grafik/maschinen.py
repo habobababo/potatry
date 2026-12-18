@@ -311,6 +311,42 @@ def sonde():   # Unterkante bei 0/0
     for z in (9, 20): box(-7.2, z, 7.2, z + 1.4, metal(BRASS, .3), -.2, 9.6, .3)
     disc(0, 29, 3.6, metal(BRASS, .3), -5, 1, .3); disc(0, 29, 2.7, glow("#8ff4fa", .5), -5.6, .6, .3); poly([(-3.6, 0), (3.6, 0), (2.6, 3.6), (-2.6, 3.6)], metal(DARK), 0, 5, .4); disc(0, 14.8, 2.2, plain("#e0a860", .6), -4.8, .6, .4)
 
+def rakete():   # Landeplatz 26 x 6 Zellen
+    box(-1, 0, 53, 4, metal(DARK), 0, 10, .5); box(2, 3.6, 50, 8, stone("#b7b0dc", .5), 0, 9, .8); box(0, 7.2, 52, 10, metal(BRASS, .3), 0, 9.6, .5)
+    for x in (6, 40): box(x, 4, x + 6, 7, metal("#e5685a", .35), -4.4, .8, .3)
+    for i in range(5): disc(17 + i * 4.5, 5.6, 1.2, glow(MANA, .9), -4.6, .5, .2)
+def schiff():   # Unterkante bei 0/0, 44 breit, 88 hoch
+    hell, rot = metal("#f4ecd8", .4), metal("#e5685a", .35)
+    for s_ in (-1, 1):
+        poly([(s_ * 9, 12), (s_ * 20, -1), (s_ * 20.6, 8), (s_ * 10.6, 32)], rot, 1, 2.4, .6); box(min(s_ * 18.8, s_ * 21.2), -1.6, max(s_ * 18.8, s_ * 21.2), 1.2, metal(DARK), 1, 4, .4)
+    poly([(-9, 6), (9, 6), (12.6, 22), (13, 44), (11, 62), (6.4, 76), (0, 83), (-6.4, 76), (-11, 62), (-13, 44), (-12.6, 22)], hell, 0, 16, 3.4)
+    poly([(-8.4, 71), (8.4, 71), (4.8, 79), (0, 85), (-4.8, 79)], rot, -.6, 17, 1.8)
+    for z, b in ((16, 12.4), (38, 13.4), (66, 10.6)): box(-b, z, b, z + 2, metal(BRASS, .3), -.2, 17, .5)
+    disc(0, 54, 6.6, metal(BRASS, .3), -8.6, 1.4, .5); disc(0, 54, 5.1, glow("#8ff4fa", .5), -9.4, .8, .4); curve([(-2.8, -10.2, 54.6), (-1.2, -10.2, 57), (1.2, -10.2, 57.4)], .5, plain("#ffffff", .1))
+    box(-4.4, 21, 4.4, 34, metal(IRON, .35), -8.6, 1, .9); disc(2.4, 27, .8, metal(BRASS, .3), -9.4, .6, .1); ball((0, -8.4, 45.4), 2.6, plain("#e0a860", .6), (1.3, .35, 1))
+    poly([(-7, 0), (7, 0), (4.6, 6.6), (-4.6, 6.6)], metal(DARK), 0, 9, .6)
+def fracht():
+    box(0, 0, 24, 3, metal(DARK), 0, 8, .5); box(1.6, 2.6, 22.4, 8.6, stone("#b7b0dc", .5), 0, 7, .7); box(.6, 8, 23.4, 10, metal(BRASS, .3), 0, 7.6, .4)
+    for x in (2.4, 19.4): box(x, 9.4, x + 2.2, 20, metal("#8d82d6", .4), .6, 3, .4); ball((x + 1.1, 0, 20), 1.3, glow(MANA, 1))
+    for i in range(3): poly([(6.4 + i * 4.2, 3.8), (8.6 + i * 4.2, 3.8), (9.8 + i * 4.2, 7), (7.6 + i * 4.2, 7)], plain("#ffc84a" if i % 2 else "#2a2238", .5), -3.8, .4, .1)
+def kapsel():   # 12 breit, 14 hoch, Unterkante bei 0/0
+    box(-5, 1, 5, 10, metal("#f4ecd8", .4), 0, 8, 2.2); poly([(-4.8, 9), (4.8, 9), (2, 12.6), (-2, 12.6)], metal("#e5685a", .35), 0, 7, .9); box(-5.3, 4.4, 5.3, 6, metal(BRASS, .3), -.2, 8.4, .3); poly([(-3, -.4), (3, -.4), (2, 1.6), (-2, 1.6)], metal(DARK), 0, 4, .3)
+def heizung():
+    for x in (1.6, 15.4): box(x, 0, x + 3, 2.4, metal(DARK), 0, 6, .3)
+    for i in range(5): box(1 + i * 3.7, 2, 4.2 + i * 3.7, 14.6, metal("#f08a5a", .35), 0, 5, 1.4)
+    for z in (3.6, 11.4): box(0, z, 20, z + 1.5, metal(BRASS, .3), -.2, 5.8, .4)
+    disc(10, 8.2, 2.5, metal(DARK), -3, .8, .2); disc(10, 8.2, 1.8, glow("#ff8a2a", 1.4), -3.5, .5, .2)
+def kugel(c, seed, r=14):
+    s = N("planet", .7); a = s.noise(.09, 6); b = s.noise(.4, 4); k = s.mix(s.mr(a, .4, .6), c[0], c[1]); k = s.mix(s.mul(s.mr(b, .56, .68), .5), k, c[2]); s.col(k); s.bump(b, .5, .5); rock(0, 0, r, s.m, 0, seed, (1.06, 1, 1), .1, 5)
+def welt(k):
+    kugel({"heimat": ("#5fae52", "#c98a52", "#8fe0ee"), "mond": ("#e8dcc0", "#bfae8d", "#fff6dc"), "frost": ("#c9ecff", "#7fb9e6", "#ffffff")}[k], {"heimat": 3, "mond": 8, "frost": 5}[k])
+    if k == "mond":
+        for x, z, r in ((-5, 4, 3), (4.6, 5.6, 2), (3, -4.6, 3.6), (-6.4, -5.4, 1.8)): disc(x, z, r, plain("#a8966f", .8), -11.6 + (abs(x) + abs(z)) * .28, 1, .5)
+    elif k == "frost":
+        for q in (((0, 10, 8, 2.2, 0)), ((-6, 8, 6, 1.8, -.5)), ((6, 8, 6, 1.8, .5))): prism(*q, crystal("#dff6ff", "#7fc8ee", .4), 0)
+    else:
+        leaf((-.5, 0, 12), .6, 7, 3.6, .4, leafmat()); leaf((.5, 0, 12), -.5, 6, 3.2, .4, leafmat())
+
 def lager():
     hplanks(.4, 0, 19.6, 11.2, 4, 0, 6); hplanks(0, 11.4, 20, 16, 2, 0, 6.6, shade(W1, .08)); box(0, 11, 20, 11.6, plain("#5a3a2a"), -.2, 6.5, .1)
     for x in (2, 15.6): bolt_band(x, 0, x + 2.4, 16, -.3, 7)
@@ -381,7 +417,7 @@ def trieb(i):
     if i == 2: ball((.6, -1, 10), 1.3, glow("#befffa", .8))
 
 
-S = {"managlut": (28, 24, managlut), "schleifer": (20, 20, schleifer), "raffinerie": (24, 24, raffinerie), "gewaechshaus": (28, 20, gewaechshaus), "teleport": (16, 16, teleport), "basaltbohrer": (20, 16, basaltbohrer), "rampe": (48, 12, rampe),
+S = {"rakete": (52, 12, rakete), "fracht": (24, 20, fracht), "heizung": (20, 16, heizung), "managlut": (28, 24, managlut), "schleifer": (20, 20, schleifer), "raffinerie": (24, 24, raffinerie), "gewaechshaus": (28, 20, gewaechshaus), "teleport": (16, 16, teleport), "basaltbohrer": (20, 16, basaltbohrer), "rampe": (48, 12, rampe),
      "generator": (24, 20, generator), "mast": (4, 32, mast), "speicher": (16, 16, speicher), "eofen": (20, 20, eofen), "eofen_glut": (20, 20, eofen_glut), "wickler": (24, 20, wickler), "sensor": (8, 8, sensor), "schalter": (8, 10, schalter),
      "bahnhof": (32, 20, bahnhof), "stuetze": (4, 40, stuetze), "siegel": (16, 16, siegel),
      "rohr": (24, 4, rohr), "pumpe": (12, 10, pumpe), "kessel": (24, 24, kessel), "kessel_glut": (24, 24, kessel_glut), "hammer": (24, 24, hammer), "grube": (20, 10, grube),
@@ -390,7 +426,7 @@ S = {"managlut": (28, 24, managlut), "schleifer": (20, 20, schleifer), "raffiner
      "bett": (20, 6, bett), "ofen": (20, 20, ofen), "ofen_glut": (20, 20, ofen_glut), "stampfer": (20, 16, stampfer), "bohrer": (16, 12, bohrer), "lager": (20, 16, lager),
      "truhe_0": (16, 12, lambda: truhe(0)), "truhe_1": (16, 12, lambda: truhe(1)), "truhe_2": (16, 12, lambda: truhe(2)), "truhe_offen": (16, 12, truhe_offen)}
 # Teile mit eigenem Drehpunkt: Ausschnitt (x0, z0, x1, z1)
-T = {"schleifer_linse": ((-5, -5, 5, 5), schleifer_linse), "basaltbohrer_spitze": ((-7, -10, 7, 3), basaltbohrer_spitze), "sonde": ((-13, -2, 13, 46), sonde), "wickler_rolle": ((-9, -6, 9, 6), wickler_rolle), "schalter_hebel": ((-3, -2, 3, 8), schalter_hebel), "wagen": ((-13, -15, 13, 4), wagen), "hammer_kopf": ((-7, -9, 7, 3), hammer_kopf), "faeller_blatt": ((-6, -6, 6, 6), faeller_blatt), "windrad_fluegel": ((-18, -18, 18, 18), windrad_fluegel), "wasserrad_rad": ((-15, -15, 15, 15), wasserrad_rad),
+T = {"schiff": ((-22, -2, 22, 86), schiff), "kapsel": ((-6, -1, 6, 13), kapsel), "welt_heimat": ((-20, -20, 20, 20), lambda: welt("heimat")), "welt_mond": ((-20, -20, 20, 20), lambda: welt("mond")), "welt_frost": ((-20, -20, 20, 20), lambda: welt("frost")), "schleifer_linse": ((-5, -5, 5, 5), schleifer_linse), "basaltbohrer_spitze": ((-7, -10, 7, 3), basaltbohrer_spitze), "sonde": ((-13, -2, 13, 46), sonde), "wickler_rolle": ((-9, -6, 9, 6), wickler_rolle), "schalter_hebel": ((-3, -2, 3, 8), schalter_hebel), "wagen": ((-13, -15, 13, 4), wagen), "hammer_kopf": ((-7, -9, 7, 3), hammer_kopf), "faeller_blatt": ((-6, -6, 6, 6), faeller_blatt), "windrad_fluegel": ((-18, -18, 18, 18), windrad_fluegel), "wasserrad_rad": ((-15, -15, 15, 15), wasserrad_rad),
      "werfer_arm": ((-8, -4, 14, 4), werfer_arm), "stampfer_kolben": ((-7, -8, 7, 2), stampfer_kolben), "bohrer_spitze": ((-6, -7, 6, 2), bohrer_spitze), "rutsche": ((-1, -2, 5, 4), pfeil_rutsche),
      "trieb_0": ((-10, -3, 10, 17), lambda: trieb(0)), "trieb_1": ((-10, -3, 10, 17), lambda: trieb(1)), "trieb_2": ((-10, -3, 10, 17), lambda: trieb(2))}
 

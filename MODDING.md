@@ -34,7 +34,7 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 
 * **materials** – `key`, `name`, `kind` (`pulver`, `fluessig`, `fest`), `color` (Hex, mit Alpha möglich),
   `density` (schwerere Pulver sinken in leichteren Flüssigkeiten), `hardness` (0 = unabbaubar,
-  höher = langsamer abzubauen), `level` (nötige Spitzhacke: 0 Holz, 1 Eisen, 2 Mana),
+  höher = langsamer abzubauen), `level` (nötige Spitzhacke: 0 Holz, 1 Eisen, 2 Stahl oder Mana, 3 nur Mana),
   `pass` (gewachsen durchlaufbar wie Bäume), `rock` (Felsmuster). Gleicher `key` wie ein vorhandenes Material = überschreiben.
   Höchstens 127 Materialien insgesamt.
 * **machines** – neuer Key = neue Maschine, vorhandener Key = Werte überschreiben.
@@ -64,17 +64,23 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **materials** fürs Aussehen: `tex` (Muster: `erde`, `sand`, `fels`, `erz`, `holz`, `laub`, `kristall`, `kohle`, `mauer`,
   `basalt`, `grundgestein`, `knolle`, `metall`, `fluessig`, `gras`, `glatt`), `grund` (Grundfarbe des Gesteins, `color` wird
   dann zur Farbe der Einschlüsse, z. B. bei Erzen), `glow` (0–1, leuchtet im Dunkeln).
+* **fundorte** – fürs Lexikon: Material-Key → Liste von Sätzen, wo man es findet (siehe `data/fundorte.json`). Rezepte, Siebfunde und
+  Baukosten zeigt das Lexikon von selbst.
+* **quests** – Haupt- und Nebenquests (Welten ab 1.0), Aufbau und alle Zielarten stehen oben in `data/quests.json`. Neuer Key = neue
+  Quest, vorhandener Key = ersetzen. Die Mutterpotato nimmt Lieferungen nur an, wenn eine offene Quest (`liefere`, `stufe`)
+  oder die Forschung sie verlangt. Nach der letzten Hauptquest zählt der Appetit aller weiteren Stufen.
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
-* **tools** – Spitzhacken (siehe `data/tools.json`). **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
+* **tools** – Spitzhacken (siehe `data/tools.json`), `regeln` = erst ab diesem Regelwerk. **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
   Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10. `ab11` überschreibt
   einzelne Werte für Welten ab 0.11, dort auch `gleiten`. **start_unlocked_ab11** – zusätzliche Maschinen von Anfang an.
 * **machines** zusätzlich: `gruppe` – Abschnitt im Inventar (`Fördern`, `Verarbeiten`, `Abbau`, `Haus`, `Antrieb`), `regeln` (erst ab diesem
-  Regelwerk, 4 = Welten ab 0.11), `kraft` (so viel Antrieb nutzt sie), `liefert` und `reichweite` (Räder, Kessel),
+  Regelwerk, 4 = Welten ab 0.11, 5 = ab 1.0), `kraft` (so viel Antrieb nutzt sie), `liefert` und `reichweite` (Räder, Kessel),
   `braucht` (läuft nur mit Antrieb),
   `tiefste` (Bohrer nimmt die tiefste statt der ersten Ader), `mal_ader` (Vielfaches der Aderleistung),
   `strom` (so viel Strom macht ein Generator bei vollem Antrieb). Stufen der Mutterpotato können `regeln`, `fernbau` und `siegel` haben.
+  `filter` macht aus einem Band ein Filterband, `gewachsen` aus einer Mauer gewachsenen Boden (Erdblock).
   Neue Arten: `setzling`, `faeller`, `windrad`, `wasserrad`.
 * **pack** – eine Godot-`.pck`, die per `ProjectSettings.load_resource_pack` geladen wird
   (für eigene Grafiken/Klänge/Skripte).

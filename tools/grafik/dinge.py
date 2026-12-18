@@ -145,12 +145,12 @@ def waffe(k):
         ball((15.6, 0, 0), 6.2, plain("#180d0c"), (.35, 1, 1)); s = N("heiss", .6); a = s.noise(.5, 5); s.col(s.mix(s.mr(a, .4, .6), "#8a4a1e", "#e09a4a")); s.emit("#ff7a1e", s.mul(s.mr(a, .5, .62), 1.2)); ball((17, -.5, 0), 4.9, s.m, (.8, 1, 1)); curve([(.6, -1, 7.6), (.2, -1, 10), (1.8, -1, 12)], .42, leather("#e0c48c")); ball((1.9, -1, 12.2), 1.3, glow("#ff9a2a", 1.6))
 
 def hacke(k):
-    c = {"holz": "#b07a44", "eisen": "#aeb8cb", "mana": "#22c3d4"}[k]; stiel(-20, 15.5, 1.5, W1 if k != "mana" else "#5d4f78"); grip(-18, -10.5, 2.0, "#b98a4e" if k != "mana" else "#3f7f8c")
+    c = {"holz": "#b07a44", "eisen": "#aeb8cb", "stahl": "#5f78b8", "mana": "#22c3d4"}[k]; stiel(-20, 15.5, 1.5, W1 if k != "mana" else "#5d4f78"); grip(-18, -10.5, 2.0, "#b98a4e" if k != "mana" else "#3f7f8c")
     head = [(7.4, -15.6), (11.2, -11.6), (14.2, -6.6), (15.4, 0), (14.2, 6.6), (11.2, 11.6), (7.4, 15.6), (8.3, 9.4), (9.2, 4), (9.2, -4), (8.3, -9.4)]
-    poly(head, wood(c, (2, 1, .3)) if k == "holz" else metal(c, .22) if k == "eisen" else crystal("#22b4c8", "#12a0b8", .35), 0, 3.6, 1.15)
+    poly(head, wood(c, (2, 1, .3)) if k == "holz" else metal(c, .22) if k in ("eisen", "stahl") else crystal("#22b4c8", "#12a0b8", .35), 0, 3.6, 1.15)
     if k == "holz": box(8.2, -2.8, 15, 2.8, wood(W3), -.2, 4.6, .6); [curve([(u, -2.7, -2.6), (u + .7, -2.8, 2.6)], .5, leather("#e0c48c")) for u in (9.4, 11.2, 13)]
-    elif k == "eisen":
-        box(8, -3, 15.8, 3, metal(DARK, .3), -.2, 5, .7); [rivet(u, z, -2.8, BRASS, .6) for u, z in ((9.6, -1.6), (9.6, 1.6), (14.2, -1.6), (14.2, 1.6))]
+    elif k in ("eisen", "stahl"):
+        box(8, -3, 15.8, 3, metal(DARK if k == "eisen" else "#e2b548", .3), -.2, 5, .7); [rivet(u, z, -2.8, BRASS, .6) for u, z in ((9.6, -1.6), (9.6, 1.6), (14.2, -1.6), (14.2, 1.6))]
         for s_ in (1, -1): curve([(8.0, -1.6, 14.6 * s_), (11.4, -1.7, 10.8 * s_), (14.0, -1.7, 6 * s_)], [.15, .4, .2], metal("#f4f8ff", .1))
     else:
         box(8, -3, 15.8, 3, metal("#e2b548", .22), -.2, 5, .7); ball((11.9, -2.8, 0), 1.7, glow("#befffa", 1.0), (1, .6, 1))
@@ -224,6 +224,22 @@ def stoff(k):
     elif k == "treibstoff":
         box(-8.6, -12, 8.6, 8, metal("#e5484d", .35), 0, 10, 1.6); box(-9, -4.6, 9, -2.4, metal("#ffc84a", .3), 0, 10.8, .4); curve([(-5, 0, 8), (-5, 0, 11.6), (3, 0, 11.6), (3, 0, 8)], .9, metal("#aab4c8", .25)); box(4.6, 7.4, 8, 10.6, metal("#aab4c8", .25), 0, 4, .5)
         poly([(0, 5.6), (-3, .6), (-2.4, -1.4), (0, -2), (2.4, -1.4), (3, .6)], glow("#ffd27a", 1), -5.6, .6, .3)
+    elif k == "mondstaub": haufen([stone("#e8dcc0", .9), stone("#d8caa6", .9), stone("#f4ecd8", .9)], r=(2.0, 3.4), seed=11, rough=.2)
+    elif k == "mondgestein": rock(-1, -2, 11.5, stone("#cbbb98"), 2, 14, (1.12, .8, .92), .5, 2, True); rock(8.5, -8.5, 4.8, stone("#e0d3b4"), -6, 18, rough=.5, sub=2, flat=True); [disc(x, z, r, plain("#9c8c68", .9), -9.4, .8, .4) for x, z, r in ((-4, 1, 2.6), (3, -5, 1.9))]
+    elif k in ("panzerfels", "runenfels"):
+        st = [stone("#8a5560"), stone("#9c6570"), stone("#75464f")] if k == "panzerfels" else [stone("#3a3468"), stone("#48407c"), stone("#2e2956")]
+        [box(x, z, x + w, z + h, st[i % 3], random.uniform(-.6, .6), 9, 1.3) for i, (x, z, w, h) in enumerate(((-13, -12.5, 15, 9), (2.6, -12.5, 10.4, 12), (-13, -2.8, 9, 14.6), (-3.4, -2.8, 5.4, 6.8), (-3.4, 4.6, 16.4, 7.2), (2.6, .2, 10.4, 3.8)))]
+        if k == "panzerfels": [ball((x, -5.2, z), 1.2, metal("#d8a0a0", .3), (1, .5, 1)) for x, z in ((-11, -10.6), (0, -10.6), (4.4, -2.4), (11, -10.6), (-11, 9.8), (11, 9.8))]
+        else: [curve(p, [.5] * len(p), glow("#7ff6ff", 1.6)) for p in ([(-10, -5.4, -9), (-6, -5.4, -5), (-8, -5.4, 1), (-9, -5.4, 8)], [(5, -5.4, -10), (9, -5.4, -6), (6, -5.4, -2)], [(0, -5.4, 8), (5, -5.4, 6.4), (10, -5.4, 9)])]
+    elif k == "erdblock":
+        box(-12, -12, 12, 9, stone("#8d6040"), 0, 12, 1.4); box(-12.6, 7.4, 12.6, 12, leafmat("#3f9a3a", "#8fd65c"), 0, 13, 1.6)
+        for x, z, r in ((-6, 1, 1.7), (5, -4, 2.1), (-3, -8, 1.4), (8, 3, 1.3)): rock(x, z, r, stone("#68432b"), -6, int(x + 20))
+    elif k == "filterband":
+        for x0, x1 in ((-14.5, -4.6), (4.6, 14.5)): box(x0, 0, x1, 5, metal("#3d4560", .35), 0, 10, 1.2); box(x0, 4.2, x1, 6, metal("#1fbecc", .3), 0, 10.6, .5)
+        poly([(-5.4, 6), (5.4, 6), (2.6, -1), (-2.6, -1)], metal("#e2b548", .25), -3, 8, .5)
+        ball((-9.5, -3, 9), 2.8, plain("#ff9a5a", .3)); ball((10, -3, 9), 2.8, plain("#ff9a5a", .3)); ball((0, -4, -5), 2.8, glow("#7ff0f8", .9))
+        poly([(-1.5, -8.4), (1.5, -8.4), (1.5, -10.4), (4, -10.4), (0, -14.6), (-4, -10.4), (-1.5, -10.4)], glow("#7ff0f8", 1), -4, 1.4, .2)
+    elif k == "kaelteeis": cm = crystal("#c9f0ff", "#5fb4f4", .5); [prism(*q, cm, y) for q, y in (((0, -12, 22, 4.4, .08), 0), ((-6, -12, 16, 3.6, -.4), -2), ((6, -12, 17, 3.4, .42), -2), ((0, -12, 9, 2.6, -.1), -5))]; [ball((x, -6, z), .9, glow("#ffffff", 1)) for x, z in ((-9, 7), (9, 9), (3, 12))]
     elif k == "platte":
         for i in range(3): box(-12.4 + i * 1.6, -11 + i * 6.6, 9.2 + i * 1.6, -5.4 + i * 6.6, metal(("#aab4c8", "#bcc6d8", "#d3dbe8")[i], .22), -i * 1.4, 12, .7); ball((-10 + i * 1.6, -6.4 - i * 1.4, -8.2 + i * 6.6), .9, metal("#ffc84a", .3)); ball((6.8 + i * 1.6, -6.4 - i * 1.4, -8.2 + i * 6.6), .9, metal("#ffc84a", .3))
     elif k == "zahnrad":
@@ -261,7 +277,7 @@ def tomate_frucht():
     for i in range(6): a_ = i * math.tau / 6 + .25; d = Vector((math.cos(a_), math.sin(a_), 0)); ribbon([tuple(d * 9 * t + Vector((0, 0, 7 + 1.6 * math.sin(t * 2.4) - 4.2 * t * t))) for t in [j / 7 for j in range(8)]], [.5 + 2 * math.sin(math.pi * (j / 7) ** .6) * (1 - j / 7) ** .35 for j in range(8)], [(-d.y, d.x, 0)] * 8, g, g, .4)
     curve([(0, 0, 6.5), (.2, 0, 10), (2, -.2, 12.5)], [1.4, 1.1, 1.3], g)
 
-MATS = "erde sand stein grundgestein wasser lava knolle kohle kupfererz glas kupfer ofenkartoffel staerke mauer tomate ketchup holz laub eisenerz eisen golderz gold manakristall basalt platte zahnrad asche schlacke spule batterie manalinse treibstoff".split()
+MATS = "erde sand stein grundgestein wasser lava knolle kohle kupfererz glas kupfer ofenkartoffel staerke mauer tomate ketchup holz laub eisenerz eisen golderz gold manakristall basalt platte zahnrad asche schlacke spule batterie manalinse mondstaub mondgestein kaelteeis treibstoff panzerfels runenfels erdblock filterband".split()
 
 
 def main(only):
@@ -275,7 +291,7 @@ def main(only):
         e.rotation_euler = (0, -math.pi / 4, 0); e.scale = (.84, .84, .84); lights(34); save(outline(grade(shot(-16, -16, 16, 16, 8, 48)), 2.6), name)
     for k in ("spaten", "schleuder", "schrot", "splitter", "moerser"):
         if want(k): diag(lambda: waffe(k), "waffe_" + k)
-    for k in ("holz", "eisen", "mana"):
+    for k in ("holz", "eisen", "stahl", "mana"):
         if want("hacke_" + k): diag(lambda: hacke(k), "werkzeug_" + k)
     for k in MATS:
         if want("stoff_" + k): reset(); random.seed(1); stoff(k); lights(32, (0, 0)); save(outline(grade(shot(-16, -16, 16, 16, 4, 64)), 1.7), "material_" + k)

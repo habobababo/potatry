@@ -13,6 +13,13 @@ const GUARD_SPAWN := 135.0    # so nah muss jemand an eine Truhe, damit die Wäc
 const GUARD_GONE := 300.0
 const GUARD_SIGHT := 85.0
 const GUARD_LEASH := 110.0    # weiter laufen sie nicht von der Truhe weg
+const TIEF_WEG := 230.0       # so weit weg verschwinden umherstreifende Faulige wieder
+const TIEF_RUHE := 45.0       # näher an Maschinen erscheinen sie nicht
+# je Schicht (oben, mittlere Tiefe, tiefste Schicht)
+const MAL_LEBEN := [1.0, 1.8, 3.0]
+const MAL_SCHADEN := [1.0, 1.5, 2.2]
+const MAL_BEUTE := [1.0, 1.5, 2.0]
+const TIEF_TON := [Color.WHITE, Color(1.0, 0.78, 0.72), Color(0.78, 0.7, 1.0)]
 
 var world: Node2D
 var game: Node2D
@@ -40,17 +47,18 @@ func def(m: Dictionary) -> Dictionary:
 # ---------------------------------------------------------------- Host: Ablauf
 
 func tick() -> void:
-	if game.is_night():
+	if game.is_night() and game.sterne.daheim():
 		_spawn_t -= 1
 		if _spawn_t <= 0:
 			var n: int = maxi(1, game.players.size())
 			_spawn_t = randi_range(110, 220) / n + 40
-			if list.filter(func(q): return not q.has("home")).size() < mini(MAX_MOBS, 6 + 3 * n + 2 * game.nights):
+			if list.filter(func(q): return not q.has("home") and not q.has("tief")).size() < mini(MAX_MOBS, 6 + 3 * n + 2 * game.nights):
 				_try_spawn()
 	_guard_t -= 1
 	if _guard_t <= 0:
 		_guard_t = 30
 		_tick_guards()
+		_tick_tiefe()
 	var i := 0
 	while i < list.size():
 		var m: Dictionary = list[i]
@@ -87,6 +95,58 @@ func _tick_guards() -> void:
 					_spawn_guard(type, c.id, home)
 
 
+## Gegner stärker machen, je tiefer sie hausen
+func _staerke(m: Dictionary) -> void:
+	m.st = game.schicht(Vector2(m.x, m.y))
+	m.hp = float(def(m).get("hp", 10)) * float(MAL_LEBEN[m.st])
+	m.mh = m.hp
+
+
+func _schaden(m: Dictionary, n: float) -> float:
+	return n * float(MAL_SCHADEN[int(m.get("st", 0))])
+
+
+## Unterhalb der ersten Grenze streifen Faulige auch ohne Truhe umher (Welten ab 1.0)
+func _tick_tiefe() -> void:
+	if not game.schichten():
+		return
+	for p in game.players.values():
+		var pc: Vector2 = p.position / CELL
+		var L: int = game.schicht(pc)
+		if L == 0 or p.sleeping_bed != 0 or randf() > 0.05:
+			continue
+		if list.filter(func(q): return q.has("tief") and pc.distance_to(Vector2(q.x, q.y)) < TIEF_WEG).size() >= 1 + L:
+			continue
+		_spawn_tief(pc, L)
+
+
+func _spawn_tief(pc: Vector2, L: int) -> void:
+	var type: String = ["faulspross", "faulspross", "faulspucker", "faulbrocken"][randi() % (2 + L)]
+	if not Defs.mobs.has(type):
+		return
+	var s := float(Defs.mobs[type].get("size", 6))
+	for versuch in 12:
+		var x := pc.x + (1.0 if randf() < 0.5 else -1.0) * randf_range(60, 125)
+		var y := pc.y + randf_range(-50, 50)
+		if x < 12 or x > world.W - 12 or y > world.H - 12 or _box_blocked(x, y, s):
+			continue
+		for k in 60:
+			if _box_blocked(x, y + 1.0, s):
+				break
+			y += 1.0
+		if game.schicht(Vector2(x, y)) != L or world.is_liquid(int(x), int(y) - 1):
+			continue
+		for q in game.machines.list.values():
+			if q.beh != "truhe" and Vector2(clampf(x, q.x, q.x + q.w), clampf(y, q.y, q.y + q.h)).distance_to(Vector2(x, y)) < TIEF_RUHE:
+				return
+		var m := {"id": next_id, "type": type, "x": x, "y": y, "vx": 0.0, "vy": 0.0, "hp": 1.0, "cd": 0, "jt": randi_range(10, 60),
+			"ground": false, "face": 1, "tief": true, "spit": randi_range(60, 150)}
+		_staerke(m)
+		next_id += 1
+		list.append(m)
+		return
+
+
 func _spawn_guard(type: String, chest_id: int, home: Vector2) -> void:
 	var s := float(Defs.mobs[type].get("size", 6))
 	var m := {"id": next_id, "type": type, "x": home.x, "y": home.y - 7.0, "vx": 0.0, "vy": 0.0,
@@ -99,6 +159,7 @@ func _spawn_guard(type: String, chest_id: int, home: Vector2) -> void:
 			m.x = x
 			m.y = y
 			break
+	_staerke(m)
 	next_id += 1
 	list.append(m)
 
@@ -165,7 +226,7 @@ func _box_blocked(x: float, y: float, s: float) -> bool:
 func _nearest_player(m: Dictionary) -> Node2D:
 	var best: Node2D = null
 	var guard := m.has("home")
-	var bd := GUARD_SIGHT if guard else SIGHT
+	var bd := GUARD_SIGHT if guard or m.has("tief") else SIGHT
 	for p in game.players.values():
 		if guard and Vector2(m.hx, m.hy).distance_to(p.position / CELL) > GUARD_LEASH:
 			continue
@@ -181,7 +242,12 @@ func _step_mob(m: Dictionary) -> void:
 	var s := float(d.get("size", 6))
 	var target := _nearest_player(m)
 	var guard := m.has("home")
-	if target == null and not guard:
+	var tief := m.has("tief")
+	if target == null and tief:
+		if game.players.values().all(func(p): return Vector2(m.x, m.y).distance_to(p.position / CELL) > TIEF_WEG):
+			m.gone = true
+			return
+	elif target == null and not guard:
 		# niemand in der Nähe: tagsüber verschwinden, nachts herumhüpfen
 		var far := true
 		for p in game.players.values():
@@ -194,7 +260,7 @@ func _step_mob(m: Dictionary) -> void:
 	if rooted:
 		m.root -= 1
 	var in_liq: bool = world.is_liquid(int(m.x), int(m.y - s * 0.5))
-	m.vy = clampf(m.vy + GRAV * (0.3 if in_liq else 1.0), -6.0, 5.0)
+	m.vy = clampf(m.vy + GRAV * world.schwere * (0.3 if in_liq else 1.0), -6.0, 5.0)
 	if in_liq:
 		m.vy -= 0.08
 	if m.ground:
@@ -258,7 +324,7 @@ func _step_mob(m: Dictionary) -> void:
 	if world.get_mat(int(m.x), int(m.y)) == Defs.mid("lava"):
 		m.hp -= 2.0
 	# Sonne: tagsüber faulen Tomaten weg
-	if guard:
+	if guard or tief:
 		_spit(m, d, s, target)
 	elif not game.is_night():
 		m.hp -= 0.25
@@ -274,7 +340,7 @@ func _step_mob(m: Dictionary) -> void:
 			continue
 		var pc: Vector2 = p.position / CELL
 		if absf(pc.x - m.x) < s * 0.5 + 2.0 and pc.y > m.y - s - 1.0 and pc.y - 7.5 < m.y:
-			game.damage_player(pid, float(d.get("damage", 8)), m.x)
+			game.damage_player(pid, _schaden(m, float(d.get("damage", 8))), m.x)
 			m.cd = HIT_COOLDOWN
 			m.vx = -signf(pc.x - m.x) * 1.2
 			m.vy = -0.8
@@ -294,7 +360,7 @@ func _spit(m: Dictionary, d: Dictionary, s: float, target: Node2D) -> void:
 	var ticks := clampf(from.distance_to(to) / 1.6, 14.0, 60.0)
 	var g := 0.05
 	var v := (to - from) / ticks - Vector2(0, 0.5 * g * ticks)
-	shots.append({"x": from.x, "y": from.y, "vx": v.x, "vy": v.y, "g": g, "dmg": float(d.spit), "mat": -2, "blast": 0.0, "life": 200, "foe": true})
+	shots.append({"x": from.x, "y": from.y, "vx": v.x, "vy": v.y, "g": g, "dmg": _schaden(m, float(d.spit)), "mat": -2, "blast": 0.0, "life": 200, "foe": true})
 
 
 func hurt(m: Dictionary, dmg: float, kx: float, by: int = 0) -> void:
@@ -325,20 +391,34 @@ func _kill(m: Dictionary, drop: bool) -> void:
 		var id := Defs.mid(k)
 		if id < 0:
 			continue
-		for n in int(dr[k]):
+		for n in roundi(int(dr[k]) * float(MAL_BEUTE[int(m.get("st", 0))])):
 			world.spawn_flying(m.x + randf_range(-s, s) * 0.4, m.y - s * 0.6, randf_range(-0.8, 0.8), randf_range(-1.6, -0.4), id)
 
 
 ## Morgens: alle Tomaten zerplatzen (ohne Beute). Wächter bleiben bei ihren Truhen.
 func clear_all() -> void:
 	for m in list:
-		if not m.has("home"):
+		if not m.has("home") and not m.has("tief"):
 			_kill(m, false)
-	list = list.filter(func(m): return m.has("home"))
+	list = list.filter(func(m): return m.has("home") or m.has("tief"))
 	shots.clear()
 
 
 # ---------------------------------------------------------------- Waffen
+
+## Liegt zwischen a und b nichts Festes? Offene Türen zählen als frei.
+func _sicht(a: Vector2, b: Vector2) -> bool:
+	var n := ceili(a.distance_to(b) / 0.5)
+	for k in range(1, n + 1):
+		var p := a.lerp(b, float(k) / n)
+		var x := floori(p.x)
+		var y := floori(p.y)
+		if world.is_wall(x, y):
+			var t: Dictionary = game.machines.at_cell(x, y)
+			if t.is_empty() or t.beh != "tuer" or not game.machines._door_open(t):
+				return false
+	return true
+
 
 ## Nahkampf: trifft alle Tomaten im Kegel vor dem Spieler
 func melee(origin: Vector2, aim: Vector2, w: Dictionary, by: int = 0) -> int:
@@ -356,6 +436,8 @@ func melee(origin: Vector2, aim: Vector2, w: Dictionary, by: int = 0) -> int:
 			continue
 		if v.length() > 3.0 and dir.dot(v.normalized()) < 0.35:
 			continue
+		if not (_sicht(origin, c) or _sicht(origin, c - Vector2(0, s * 0.35)) or _sicht(origin, c + Vector2(0, s * 0.35))):
+			continue               # Wand dazwischen
 		if str(pk.get("art", "")) == "wurzelgriff":
 			var t := int(float(pk.get("dauer", 1.5)) * 60.0 * (0.5 if s >= 12.0 else 1.0))
 			if int(m.get("root", 0)) < t:
@@ -504,7 +586,7 @@ func encode() -> Array:
 	var types: Array = []
 	for m in list:
 		var d := def(m)
-		ms.append_array([m.x, m.y, clampf(m.hp / float(d.get("hp", 10)), 0.0, 1.0), m.vy, m.face, m.id, int(m.get("root", 0))])
+		ms.append_array([m.x, m.y, clampf(m.hp / float(m.get("mh", d.get("hp", 10))), 0.0, 1.0), m.vy, m.face, m.id, int(m.get("root", 0)), int(m.get("st", 0))])
 		types.append(m.type)
 	var ss := PackedFloat32Array()
 	for s in shots:
@@ -522,7 +604,7 @@ func apply(data: Array) -> void:
 		old[m.id] = m
 	list = []
 	for i in types.size():
-		var o := i * 7
+		var o := i * 8
 		var id := int(ms[o + 5])
 		var m: Dictionary = old.get(id, {"x": ms[o], "y": ms[o + 1]})
 		m.id = id
@@ -533,6 +615,7 @@ func apply(data: Array) -> void:
 		m.vy = ms[o + 3]
 		m.face = int(ms[o + 4])
 		m.root = int(ms[o + 6])
+		m.st = int(ms[o + 7])
 		list.append(m)
 	shots = []
 	var ss: PackedFloat32Array = data[2]
@@ -764,7 +847,11 @@ func _draw_sprite(m: Dictionary, t: float, tex: Texture2D) -> void:
 	var rooted := int(m.get("root", 0)) > 0
 	var sway := 0.0 if rooted else sin(t * 3.0 + float(int(m.id) % 9)) * 0.05
 	draw_set_transform(feet, sway, Vector2(f / sqrt(squash), squash))
-	draw_texture_rect(tex, Rect2(-12.0 * k, -(14.0 + bot) * k, 24.0 * k, 24.0 * k), false)
+	var st := clampi(int(m.get("st", 0)), 0, 2)
+	if st > 0:
+		# stärkere Gegner aus der Tiefe glühen
+		draw_circle(Vector2(0, -8.0 * k), 11.0 * k, Color([Color("#ff6a4a"), Color("#9a6aff")][st - 1], 0.16 + 0.06 * sin(t * 4.0)))
+	draw_texture_rect(tex, Rect2(-12.0 * k, -(14.0 + bot) * k, 24.0 * k, 24.0 * k), false, TIEF_TON[st])
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if rooted:
 		# Wurzelgriff: Wurzeln halten die Füße fest
@@ -781,7 +868,7 @@ func _draw_sprite(m: Dictionary, t: float, tex: Texture2D) -> void:
 func _life_bar(m: Dictionary, d: Dictionary, x: float, y: float, s: float) -> void:
 	var hpf := float(m.get("hpf", 1.0))
 	if game and game.is_host:
-		hpf = clampf(float(m.hp) / float(d.get("hp", 10)), 0.0, 1.0)
+		hpf = clampf(float(m.hp) / float(m.get("mh", d.get("hp", 10))), 0.0, 1.0)
 	if hpf < 0.999:
 		var w := maxf(8.0, s)
 		draw_rect(Rect2(x - w * 0.5, y, w, 1.5), Color(0, 0, 0, 0.6))

@@ -26,6 +26,7 @@ var _busy := {}
 var _plus := {}
 var _minus := {}
 var _t := 0
+var _abgelehnt := {}         # mat_id -> wann zuletzt gemeldet
 
 
 func _ready() -> void:
@@ -44,6 +45,9 @@ func lege_adern(s: int) -> void:
 	rng.seed = s + 313
 	var w: Node2D = game.world
 	var sx: int = game.spawn.x
+	if game.map_version >= 10:
+		_lege_planet(sx, rng)
+		return
 	# rund um den Start liegt von allem Einfachen etwas
 	for a in [["erde", -28, 22], ["knolle", 40, 24], ["stein", -150, 30], ["kohle", 168, 32], ["sand", 232, 36], ["eisenerz", -225, 44], ["kupfererz", 300, 44], ["erde", -290, 26]]:
 		_setze_ader(sx + int(a[1]) + rng.randi_range(-6, 6), int(a[2]) + rng.randi_range(0, 8), a[0], rng)
@@ -63,6 +67,26 @@ func lege_adern(s: int) -> void:
 	w.mark_all_dirty()
 
 
+## Fremde Planeten: ihr eigener Rohstoff liegt gleich neben dem Landeplatz
+func _lege_planet(sx: int, rng: RandomNumberGenerator) -> void:
+	var mond: bool = game.map_version == WorldGen.MOND
+	var nah: Array = [["mondstaub", 90, 26], ["mondstaub", -110, 30], ["eisenerz", 190, 50], ["golderz", -210, 60], ["manakristall", 60, 190]] if mond \
+		else [["kaelteeis", 95, 44], ["kohle", -100, 46], ["kupfererz", 200, 54], ["eis", -200, 24], ["manakristall", 50, 170]]
+	for a in nah:
+		_setze_ader(sx + int(a[1]) + rng.randi_range(-6, 6), int(a[2]) + rng.randi_range(0, 8), a[0], rng)
+	var oben: Array = ["mondstaub", "eisenerz", "golderz", "mondstaub", "kupfererz"] if mond else ["kaelteeis", "kohle", "kupfererz", "kaelteeis", "eisenerz"]
+	var i := 0
+	var x := 60
+	while x < game.world.W - 60:
+		if absi(x - sx) > 260:
+			_setze_ader(x, rng.randi_range(30, 80), oben[i % oben.size()], rng)
+		if i % 2 == 0:
+			_setze_ader(x + rng.randi_range(-20, 20), rng.randi_range(180, 270), "manakristall" if i % 4 == 0 else "golderz", rng)
+		i += 1
+		x += rng.randi_range(90, 130)
+	game.world.mark_all_dirty()
+
+
 func _setze_ader(x: int, tiefe: int, key: String, rng: RandomNumberGenerator) -> void:
 	var w: Node2D = game.world
 	var mat := Defs.mid(key)
@@ -78,12 +102,16 @@ func _setze_ader(x: int, tiefe: int, key: String, rng: RandomNumberGenerator) ->
 		y += 4
 	if w.cells[y * w.W + x] < 128:
 		return
+	if Defs.level[w.cells[y * w.W + x] & 127] >= 2 and game.schichten():
+		for i in WorldGen.GRENZEN.size():      # nicht in eine harte Grenze legen, sondern darunter
+			if absi(y - WorldGen.grenze(i, x)) < WorldGen.GRENZ_HALB + 8:
+				y = WorldGen.grenze(i, x) + WorldGen.GRENZ_HALB + 10
 	for a in adern:
 		if absi(a[0] - x) < ADER_HALB * 2 + 6 and absi(a[1] - y) < 60:
 			return
 	adern.append([x, y, key])
 	var ersetzt := {}
-	for m in ["erde", "stein", "sand", "sandstein", "schnee", "eis", "basalt"]:
+	for m in ["erde", "stein", "sand", "sandstein", "schnee", "eis", "basalt", "mondstaub", "mondgestein"]:
 		ersetzt[Defs.mid(m)] = true
 	var c: PackedByteArray = w.cells
 	WorldGen._blob(c, x, y, 7, mat, ersetzt, rng)
@@ -172,7 +200,7 @@ func _auswerten() -> void:
 	var f := 3600.0 / MESSEN
 	var neue := {}
 	for m in game.machines.list.values():
-		if m.beh in ["wand", "tuer", "bett", "truhe", "ziel", "windrad", "wasserrad", "kessel", "rohr", "grube", "generator", "mast", "speicher", "sensor", "schalter", "stuetze", "managlut"]:
+		if m.beh in ["wand", "tuer", "bett", "truhe", "ziel", "windrad", "wasserrad", "kessel", "rohr", "grube", "generator", "mast", "speicher", "sensor", "schalter", "stuetze", "managlut", "rakete", "heizung"]:
 			continue
 		if int(m.get("sg", 0)) > 0:
 			neue[m.id] = raten.get(m.id, [0.0, -1.0])      # versiegelt: die gemessenen Werte gelten weiter
@@ -234,6 +262,8 @@ func leistung(type: String) -> String:
 				var q: Vector2i = game.rohre.quelle(gh.x, gh.y + int(d.h), int(d.w))
 				tx += " Hier ist nichts zu pumpen." if q.x < 0 else " Hier: %s%s" % [Defs.mat_name(game.world.get_mat(q.x, q.y)), ", wird nie leer" if game.rohre._gross(q) else ", wird irgendwann leer"]
 			return tx
+		"heizung":
+			return "Wärmt %d Zellen weit." % int(game.sterne.WARM.heizung)
 		"teleport":
 			return "Schafft mit vollem Antrieb 3600 Teile pro Minute."
 		"windrad", "wasserrad", "kessel", "managlut":
@@ -260,7 +290,7 @@ func leistung(type: String) -> String:
 
 ## Die eine Stelle, an der es gerade klemmt: [Text, Maschinen-ID]
 func engpass() -> Array:
-	for w in [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]:
+	for w in [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
 		for m in game.machines.list.values():
 			if int(m.get("warn", 0)) == w:
 				return ["%s: %s" % [Defs.machines[m.type].name, game.machines.WARN_TEXT[w]], m.id]
@@ -292,6 +322,56 @@ func geliefert(mat: int) -> void:
 	_minus[mat] = int(_minus.get(mat, 0)) + 1
 
 
+## Was die Mutterpotato gerade annimmt (Regelwerk 5): Lieferungen offener Quests, die laufende Forschung und ihren Appetit,
+## sobald die Stufe in einer Quest dran ist. Nie mehr als nötig, damit nichts Wertvolles verschwindet.
+func _hunger(dank: bool) -> Array:
+	var l: Array = []
+	if game.quests.stufe_dran:
+		l.append(appetit(game.tier))
+	if dank:
+		l.append(appetit(game.tier - 1))
+	return l
+
+
+func wunschliste() -> Array:
+	var out := {}
+	for id in game.quests.wuensche:
+		if int(game.delivered.get(id, 0)) < int(game.quests.wuensche[id]):
+			out[id] = true
+	if game.tech_active != "":
+		var cost := Defs.tech_cost_ids(game.tech_active)
+		for id in cost:
+			if int(game.tech_prog.get(game.tech_active, {}).get(id, 0)) < int(cost[id]):
+				out[id] = true
+	for a in _hunger(game.machines.list.values().any(func(m): return m.beh == "ziel" and m.cfg.get("dank", false))):
+		for k in a:
+			out[Defs.mid(k)] = true
+	return out.keys()
+
+
+func will(m: Dictionary, mat: int) -> bool:
+	if game.evo.regeln < 5 or Defs.quests.is_empty():
+		return true
+	if int(game.delivered.get(mat, 0)) < int(game.quests.wuensche.get(mat, 0)):
+		return true
+	if game.tech_active != "" and int(game.tech_prog.get(game.tech_active, {}).get(mat, 0)) < int(Defs.tech_cost_ids(game.tech_active).get(mat, 0)):
+		return true
+	var key: String = Defs.mat_key(mat)
+	var soll := 0.0
+	for a in _hunger(m.cfg.get("dank", false)):
+		soll = maxf(soll, float(a.get(key, 0.0)))
+	if soll > 0.0:
+		# so viel, wie im Messfenster fehlt. Die älteste Sekunde fällt beim nächsten Messen heraus und zählt nicht mit
+		var da := int(_jetzt.get(mat, 0))
+		for i in range(1 if _ring.size() >= FENSTER else 0, _ring.size()):
+			da += int(_ring[i].get(mat, 0))
+		return da < ceili(soll * FENSTER / 60.0)
+	if _t - int(_abgelehnt.get(mat, -9999)) > 3600:
+		game._broadcast_toast("Die Mutterpotato braucht gerade kein %s. Behalte es, sie nimmt nur an, was Quest oder Forschung verlangen." % Defs.mat_name(mat))
+		_abgelehnt[mat] = _t
+	return false
+
+
 func _gestillt(a: Dictionary) -> bool:
 	for k in a:
 		if float(zufluss.get(Defs.mid(k), 0.0)) < float(a[k]):
@@ -308,8 +388,8 @@ func _sekunde() -> void:
 	for s in _ring:
 		for k in s:
 			zufluss[k] = float(zufluss.get(k, 0.0)) + s[k] * 60.0 / FENSTER
-	if not neu():
-		return
+	if not neu() or not game.sterne.daheim():
+		return                # die Mutterpotato steht daheim und wartet
 	var vorher := bonus
 	bonus = _gestillt(appetit(game.tier - 1))
 	if bonus and not vorher:
@@ -339,6 +419,11 @@ func lade(d: Dictionary) -> void:
 	satt = float(d.get("satt", 0.0))
 	raten = {}
 	bilanz = {}
+	_ring = []
+	_jetzt = {}
+	_abgelehnt = {}
+	zufluss = {}
+	bonus = false
 
 
 func _process(_dt: float) -> void:
