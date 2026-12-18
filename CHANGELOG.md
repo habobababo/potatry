@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 – unveröffentlicht
+## 0.7.0 – 18.12.2026
 
 * **Neuer Stil „weich und hell“:** Statt kantig und rustikal ist das Spiel jetzt rund, freundlich und hell.
 * **Figuren und Gegner neu:** Die fünf Knollen sind jetzt runde, glänzende Figuren mit großen dunklen Augen,
