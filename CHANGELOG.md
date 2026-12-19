@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.6.1 – 19.12.2026
 
 * **Loses Material stört beim Bauen nicht mehr:** Maschinen, Bänder, Rohre, Mauern, Setzlinge und Baupläne lassen sich
   direkt in loses Material setzen. Es wird zur Seite geschoben, nichts geht verloren.
