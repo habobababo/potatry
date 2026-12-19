@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.6.0 – 19.12.2026
 
 * **Truhen per Rechtsklick:** Rechtsklick auf eine Truhe oder Lagertruhe in deiner Nähe öffnet sie, wie E. Weiter weg
   schießt der Rechtsklick wie bisher eine Wurzel.
@@ -27,6 +27,7 @@
   auch, wie viele Teile seitdem vernichtet wurden.
 * **Optionen:** Alle wichtigen Tasten lassen sich frei belegen (liegt eine Taste schon woanders, tauschen die beiden), dazu
   UI-Größe (60–200 %) und wie oft automatisch gespeichert wird (aus, 1, 2, 5 oder 10 Minuten).
+* **Neue Bilder:** Ein Menübild und ein Ladebild sind neu gestaltet.
 
 ## 1.5.1 – 19.12.2026
 
