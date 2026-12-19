@@ -15,11 +15,11 @@ const GUARD_SIGHT := 85.0
 const GUARD_LEASH := 110.0    # weiter laufen sie nicht von der Truhe weg
 const TIEF_WEG := 230.0       # so weit weg verschwinden umherstreifende Faulige wieder
 const TIEF_RUHE := 45.0       # näher an Maschinen erscheinen sie nicht
-# je Schicht (oben, mittlere Tiefe, tiefste Schicht)
-const MAL_LEBEN := [1.0, 1.8, 3.0]
-const MAL_SCHADEN := [1.0, 1.5, 2.2]
-const MAL_BEUTE := [1.0, 1.5, 2.0]
-const TIEF_TON := [Color.WHITE, Color(1.0, 0.78, 0.72), Color(0.78, 0.7, 1.0)]
+# je Schicht von oben nach unten (alte Karten haben drei, neue fünf)
+const MAL_LEBEN := [1.0, 1.8, 3.0, 4.2, 5.5]
+const MAL_SCHADEN := [1.0, 1.5, 2.2, 2.8, 3.4]
+const MAL_BEUTE := [1.0, 1.5, 2.0, 2.5, 3.0]
+const TIEF_TON := [Color.WHITE, Color(1.0, 0.78, 0.72), Color(0.78, 0.7, 1.0), Color(1.0, 0.62, 0.45), Color(0.8, 0.5, 0.95)]
 
 var world: Node2D
 var game: Node2D
@@ -52,7 +52,7 @@ func tick() -> void:
 		if _spawn_t <= 0:
 			var n: int = maxi(1, game.players.size())
 			_spawn_t = randi_range(110, 220) / n + 40
-			if list.filter(func(q): return not q.has("home") and not q.has("tief")).size() < mini(MAX_MOBS, 6 + 3 * n + 2 * game.nights):
+			if list.filter(func(q): return not q.has("home") and not q.has("tief") and not q.has("boss")).size() < mini(MAX_MOBS, 6 + 3 * n + 2 * game.nights):
 				_try_spawn()
 	_guard_t -= 1
 	if _guard_t <= 0:
@@ -63,7 +63,10 @@ func tick() -> void:
 	while i < list.size():
 		var m: Dictionary = list[i]
 		_step_mob(m)
-		if m.hp <= 0:
+		if m.hp <= 0 and m.has("boss"):
+			game.on_kill(m)
+			game.bosse.besiegt(m)
+		elif m.hp <= 0:
 			game.on_kill(m)
 			_kill(m, true)
 			list.remove_at(i)
@@ -115,13 +118,13 @@ func _tick_tiefe() -> void:
 		var L: int = game.schicht(pc)
 		if L == 0 or p.sleeping_bed != 0 or randf() > 0.05:
 			continue
-		if list.filter(func(q): return q.has("tief") and pc.distance_to(Vector2(q.x, q.y)) < TIEF_WEG).size() >= 1 + L:
+		if list.filter(func(q): return q.has("tief") and pc.distance_to(Vector2(q.x, q.y)) < TIEF_WEG).size() >= mini(4, 1 + L):
 			continue
 		_spawn_tief(pc, L)
 
 
 func _spawn_tief(pc: Vector2, L: int) -> void:
-	var type: String = ["faulspross", "faulspross", "faulspucker", "faulbrocken"][randi() % (2 + L)]
+	var type: String = ["faulspross", "faulspross", "faulspucker", "faulbrocken"][randi() % mini(4, 2 + L)]
 	if not Defs.mobs.has(type):
 		return
 	var s := float(Defs.mobs[type].get("size", 6))
@@ -238,6 +241,9 @@ func _nearest_player(m: Dictionary) -> Node2D:
 
 
 func _step_mob(m: Dictionary) -> void:
+	if m.has("boss"):
+		game.bosse.schritt(m)
+		return
 	var d := def(m)
 	var s := float(d.get("size", 6))
 	var target := _nearest_player(m)
@@ -364,6 +370,9 @@ func _spit(m: Dictionary, d: Dictionary, s: float, target: Node2D) -> void:
 
 
 func hurt(m: Dictionary, dmg: float, kx: float, by: int = 0) -> void:
+	if m.has("boss"):
+		game.bosse.treffer(m, dmg, by)
+		return
 	if int(m.get("root", 0)) > 0:
 		dmg *= 1.0 + float(m.get("root_bonus", 0.0))
 		kx *= 0.2
@@ -398,9 +407,9 @@ func _kill(m: Dictionary, drop: bool) -> void:
 ## Morgens: alle Tomaten zerplatzen (ohne Beute). Wächter bleiben bei ihren Truhen.
 func clear_all() -> void:
 	for m in list:
-		if not m.has("home") and not m.has("tief"):
+		if not m.has("home") and not m.has("tief") and not m.has("boss"):
 			_kill(m, false)
-	list = list.filter(func(m): return m.has("home") or m.has("tief"))
+	list = list.filter(func(m): return m.has("home") or m.has("tief") or m.has("boss"))
 	shots.clear()
 
 
@@ -438,7 +447,7 @@ func melee(origin: Vector2, aim: Vector2, w: Dictionary, by: int = 0) -> int:
 			continue
 		if not (_sicht(origin, c) or _sicht(origin, c - Vector2(0, s * 0.35)) or _sicht(origin, c + Vector2(0, s * 0.35))):
 			continue               # Wand dazwischen
-		if str(pk.get("art", "")) == "wurzelgriff":
+		if str(pk.get("art", "")) == "wurzelgriff" and not m.has("boss"):
 			var t := int(float(pk.get("dauer", 1.5)) * 60.0 * (0.5 if s >= 12.0 else 1.0))
 			if int(m.get("root", 0)) < t:
 				m.root = t
@@ -564,7 +573,8 @@ func burst(c: Vector2, r: float, dmg: float, push: float, by: int) -> void:
 		var d := Vector2(m.x, m.y - sz * 0.5).distance_to(c)
 		if d < r + sz * 0.5:
 			hurt(m, dmg, signf(m.x - c.x) * push * (1.0 if sz < 12.0 else 0.5), by)
-			m.vy = minf(m.vy, -1.4)
+			if not m.has("boss"):
+				m.vy = minf(m.vy, -1.4)
 	_event(["entladung", c.x, c.y, r])
 
 
@@ -586,7 +596,7 @@ func encode() -> Array:
 	var types: Array = []
 	for m in list:
 		var d := def(m)
-		ms.append_array([m.x, m.y, clampf(m.hp / float(m.get("mh", d.get("hp", 10))), 0.0, 1.0), m.vy, m.face, m.id, int(m.get("root", 0)), int(m.get("st", 0))])
+		ms.append_array([m.x, m.y, clampf(m.hp / float(m.get("mh", d.get("hp", 10))), 0.0, 1.0), m.vy, m.face, m.id, int(m.get("root", 0)), int(m.get("st", 0)), int(m.get("an", 0)) + (10 if m.get("spiel", false) else 0)])
 		types.append(m.type)
 	var ss := PackedFloat32Array()
 	for s in shots:
@@ -604,7 +614,7 @@ func apply(data: Array) -> void:
 		old[m.id] = m
 	list = []
 	for i in types.size():
-		var o := i * 8
+		var o := i * 9
 		var id := int(ms[o + 5])
 		var m: Dictionary = old.get(id, {"x": ms[o], "y": ms[o + 1]})
 		m.id = id
@@ -616,6 +626,8 @@ func apply(data: Array) -> void:
 		m.face = int(ms[o + 4])
 		m.root = int(ms[o + 6])
 		m.st = int(ms[o + 7])
+		m.an = int(ms[o + 8]) % 10
+		m.spiel = ms[o + 8] >= 10.0
 		list.append(m)
 	shots = []
 	var ss: PackedFloat32Array = data[2]
@@ -652,6 +664,16 @@ func _play(e: Array) -> void:
 				fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": cos(a) * 0.5, "vy": sin(a) * 0.5, "t": 0.4, "c": Color("#befffa")})
 		"rauch":
 			fx.append({"k": "rauch", "x": e[1], "y": e[2], "vx": 0.0, "vy": -0.3, "t": 0.8, "c": Color(0.6, 0.6, 0.6, 0.6)})
+		"ausholen":
+			for k in 10:
+				var a := TAU * k / 10.0
+				fx.append({"k": "funke", "x": e[1], "y": e[2], "vx": cos(a) * 1.3, "vy": sin(a) * 1.3, "t": 0.35, "c": Color("#ff6a4a")})
+		"beben":
+			# Stampfer: Staub läuft am Boden nach beiden Seiten
+			for k in 24:
+				var dir := 1.0 if k % 2 else -1.0
+				fx.append({"k": "rauch", "x": e[1] + dir * randf_range(2, 8), "y": e[2] - randf_range(0, 2), "vx": dir * randf_range(0.2, 1.0) * e[3] / 14.0, "vy": randf_range(-0.35, 0.0), "t": randf_range(0.4, 0.9), "c": Color(0.62, 0.55, 0.5, 0.8)})
+				fx.append({"k": "tropfen", "x": e[1] + dir * randf_range(0, e[3] * 0.7), "y": e[2] - 1.0, "vx": dir * 0.4, "vy": randf_range(-2.0, -0.6), "t": 0.5, "c": Color("#7a6c62")})
 		"entladung":
 			fx.append({"k": "welle", "x": e[1], "y": e[2], "r": e[3], "t": 0.45, "c": Color("#7ff6ff")})
 			for k in 22:
@@ -727,6 +749,9 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for m in list:
+		if def(m).get("boss", false):
+			game.bosse.zeichne(self, m, t)
+			continue
 		var tex := Icons.art("gegner_" + str(m.type))
 		if tex:
 			_draw_sprite(m, t, tex)
@@ -738,6 +763,9 @@ func _draw() -> void:
 		if int(s.mat) == -2:
 			draw_circle(Vector2(s.x, s.y) * CELL, 2.4, Color("#5f7a1e"))
 			draw_circle(Vector2(s.x - 0.2, s.y - 0.2) * CELL, 1.3, Color("#b9dc4a"))
+			continue
+		if int(s.mat) < -2:
+			_draw_wurf(s, t)
 			continue
 		var c: Color = Defs.colors[int(s.mat)] if int(s.mat) >= 0 else Color.WHITE
 		_draw_shot(s, c, t)
@@ -765,6 +793,31 @@ func _draw() -> void:
 		draw_line(p + Vector2(-pulse, -pulse), p + Vector2(pulse, pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
 		draw_line(p + Vector2(-pulse, pulse), p + Vector2(pulse, -pulse), Color(1, 0.25, 0.2, 0.9), 1.5)
 		draw_string(_font, p + Vector2(-60, -pulse - 4), mk.text, HORIZONTAL_ALIGNMENT_CENTER, 120, 7, Color(1, 0.9, 0.85))
+
+
+## Geschosse der Bosse: -3 = Glut, -4 = Manakugel, -5 = Felsbrocken
+func _draw_wurf(s: Dictionary, t: float) -> void:
+	var p := Vector2(s.x, s.y) * CELL
+	var v := Vector2(float(s.get("vx", 0.0)), float(s.get("vy", 0.0)))
+	match int(s.mat):
+		-3:
+			for k in 3:
+				draw_circle(p - v * (k + 1) * 1.6, 3.0 - k * 0.8, Color(1.0, 0.45 - k * 0.1, 0.1, 0.5 - k * 0.13))
+			draw_circle(p, 3.8, Color("#c8321a"))
+			draw_circle(p, 2.9, Color("#ff8a1e"))
+			draw_circle(p - Vector2(0.5, 0.6), 1.5, Color("#ffe98a"))
+		-4:
+			draw_circle(p, 5.0 + sin(t * 12.0 + s.x) * 0.8, Color(0.6, 0.35, 1.0, 0.35))
+			draw_circle(p, 3.0, Color("#7a3ad0"))
+			draw_circle(p, 2.1, Color("#5ff0f6"))
+			draw_circle(p - Vector2(0.4, 0.5), 0.9, Color.WHITE)
+		_:
+			var a: float = t * 5.0 + float(s.x)
+			var ecken := PackedVector2Array()
+			for k in 7:
+				ecken.append(p + Vector2.from_angle(a + TAU * k / 7.0) * (4.6 if k % 2 else 3.7))
+			draw_colored_polygon(ecken, Color("#4a4654"))
+			draw_circle(p - Vector2(0.7, 0.9), 2.4, Color("#8b8798"))
 
 
 ## Geschosse: Spur in Flugrichtung, Form nach Munition

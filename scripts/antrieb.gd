@@ -41,6 +41,15 @@ func leistung(type: String, x: int, y: int) -> float:
 	var voll := float(d.get("liefert", 0))
 	if str(d.behavior) == "kessel":
 		return voll
+	if str(d.behavior) == "erdwaerme":
+		# Lava bis 24 Zellen darunter; ab 120 Zellen läuft sie voll
+		var lava := Defs.mid("lava")
+		var n := 0
+		for yy in range(y + int(d.h), mini(w.H - 1, y + int(d.h) + 24)):
+			for xx in range(x, x + int(d.w)):
+				if w.cells[yy * w.W + xx] == lava:
+					n += 1
+		return voll * clampf(n / 120.0, 0.0, 1.0) if n >= 20 else 0.0
 	if str(d.behavior) == "managlut":
 		return voll if game.fabrik.ader_unter(x, y + int(d.h), int(d.w), type) >= 0 else 0.0
 	if str(d.behavior) == "wasserrad":
@@ -302,6 +311,8 @@ func _ziel(at: Vector2) -> Dictionary:
 	var best := {}
 	var bd := ZIEL_WEIT
 	for q in game.mobs.list:
+		if int(q.get("an", 0)) >= 4 and q.has("boss"):
+			continue                # schlafende Bosse und Freunde in Ruhe lassen
 		if q.has("home"):
 			continue                # Truhenwächter sind Sache der Spieler
 		var d := at.distance_to(Vector2(q.x, q.y))

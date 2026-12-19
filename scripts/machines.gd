@@ -40,8 +40,8 @@ func default_cfg(beh: String) -> Dictionary:
 		"faeller":
 			return {"filter": ""}
 		"lager":
-			# was seitlich herauskommt: "-" = nichts, "" = alles, sonst ein Material
-			return {"out": "-"}
+			# was hineindarf und was seitlich herauskommt: "-" = nichts, "" = alles, sonst ein Material
+			return {"in": "", "out": "-"}
 		"sensor":
 			return {"was": "", "ab": 500, "mehr": true, "kanal": 1}
 		"schalter":
@@ -54,6 +54,8 @@ func default_cfg(beh: String) -> Dictionary:
 			return {"auf": not game.sterne.daheim(), "ort": "mond" if game.sterne.daheim() else "heimat"}
 		"bahnhof":
 			return {"auf": true, "filter": "", "name": ""}
+		"bossraum":
+			return {"boss": ""}
 	return {}
 
 
@@ -81,6 +83,8 @@ func can_place(type: String, x: int, y: int, w: int = 0, hh: int = 0) -> bool:
 			if world.cells[yy * world.W + xx] != 0:
 				return false
 	if str(d.behavior) in ["rakete", "rampe"] and not game.sterne.daheim():
+		return false
+	if str(d.behavior) == "bossraum" and not game.bosse.platz_frei(x, y, w):
 		return false
 	if str(d.behavior) == "setzling":
 		return game.antrieb.pflanzbar(x + w / 2, y + h)
@@ -178,7 +182,7 @@ func apply_states(states: Array) -> void:
 func get_states() -> Array:
 	var out: Array = []
 	for m in list.values():
-		if m.beh in ["band", "aufzug", "ziel", "tuer", "bett", "truhe"]:
+		if m.beh in ["band", "aufzug", "tuer", "bett", "werkbank", "truhe"]:
 			continue
 		out.append([m.id, m.buf, m.n, m.out, m.on, m.prog, m.fuel, m.rec, int(m.get("warn", 0))])
 	return out
@@ -229,7 +233,7 @@ func work(m: Dictionary) -> int:
 ## Bänder sind für Spieler Plattformen: Nur wer von oben kommt, steht darauf (player.gd, _plattform)
 func walk_through(id: int) -> bool:
 	var m = list.get(id)
-	return m != null and (m.beh in ["tuer", "band"] or m.beh == "ziel" and game.evo.regeln >= 2)
+	return m != null and (m.beh in ["tuer", "band"] or m.type == "foerderkorb" or m.beh == "ziel" and game.evo.regeln >= 2)
 
 
 func is_door(id: int) -> bool:
@@ -274,8 +278,11 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 				return false
 			if m.n >= buffer(m, 200):
 				return false
-		"verteiler", "werfer", "sieb", "lager":
+		"verteiler", "werfer", "sieb":
 			if m.n >= buffer(m, 100):
+				return false
+		"lager":
+			if not lager_nimmt(m, mat) or m.n >= buffer(m, 3000):
 				return false
 		"prozessor":
 			if not Defs.accepts.get(m.type, {}).has(mat) or not _passt_rezept(m, mat):
@@ -299,6 +306,9 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 		"rakete":
 			if not game.sterne.rakete_nimmt(m, mat):
 				return false
+		"bossraum":
+			if not game.bosse.nimmt(m, mat):
+				return false
 		"fracht":
 			if not m.cfg.get("auf", true) or m.n >= game.sterne.PUFFER:
 				return false
@@ -313,11 +323,14 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 			game.fabrik.verbraucht(mat, 1)
 			return true
 		"ziel":
-			if not game.fabrik.will(m, mat):
-				return false
-			game.deliver(mat)
-			game.fabrik.geliefert(mat)
-			return true
+			# gezählt wird nur, was sie gerade braucht. In den Vorrat kommt alles, und was nicht mehr passt, ist weg:
+			# So stockt kein Band.
+			if game.fabrik.will(m, mat):
+				game.deliver(mat)
+				game.fabrik.geliefert(mat)
+			if m.n >= buffer(m, 10000):
+				game.fabrik.vernichtet()
+				return true
 		_:
 			return false
 	m.buf[mat] = int(m.buf.get(mat, 0)) + 1
@@ -381,6 +394,8 @@ func tick_all() -> void:
 				game.antrieb.tick_faeller(m)
 			"kessel":
 				game.rohre.tick_kessel(m)
+			"bossraum":
+				game.bosse.tick_raum(m)
 		if game.fabrik.bonus and world.tick % 4 == 0:
 			_schritt(m)
 		if game.antrieb.extra(m):
@@ -417,6 +432,12 @@ func _passt_rezept(m: Dictionary, mat: int) -> bool:
 		if r.machine == m.type and r.out.has(rz) and r.in.has(mat):
 			return true
 	return false
+
+
+## Lagertruhe: Darf das Material durch den Eingang? (Von Hand einlagern geht immer.)
+func lager_nimmt(m: Dictionary, mat: int) -> bool:
+	var f := str(m.cfg.get("in", ""))
+	return f == "" or f != "-" and Defs.mid(f) == mat
 
 
 ## Lagertruhe: gibt auf Wunsch seitlich aus
@@ -498,6 +519,9 @@ func _trouble(m: Dictionary) -> int:
 		"lager":
 			if m.n >= buffer(m, 3000):
 				return 4
+		"bossraum":
+			if m.on >= game.bosse.VOLL and stuck:
+				return 2
 	return 0
 
 
@@ -642,6 +666,11 @@ func _tick_band(m: Dictionary) -> void:
 
 ## Vorderstes Teilchen am Bandende abgeben: an Maschine daneben, sonst fällt es herunter
 func _band_hand_off(m: Dictionary, mat: int) -> bool:
+	if m.type == "foerderkorb":
+		# steht genau darüber der nächste Schacht, fährt alles darin weiter
+		var o: int = world.owner_map[(m.y - 1) * world.W + m.x + m.w / 2] if m.y > 1 else 0
+		if o != 0 and list.has(o) and list[o].type == "foerderkorb":
+			return _band_put(list[o], mat, 0.5)
 	if m.beh == "aufzug":
 		var ax: int = m.x + m.w if m.dir > 0 else m.x - 1
 		for yy in [m.y, m.y + 1, m.y + 2]:
@@ -1215,6 +1244,8 @@ func _draw() -> void:
 	for m in list.values():
 		if int(m.get("warn", 0)) > 0:
 			_draw_warn(m, t)
+		if m.beh == "ziel":
+			_draw_vorrat(m)
 	if not ghost.is_empty():
 		if ghost.type == "*teile":
 			_draw_clip_ghost()
@@ -1321,6 +1352,10 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 				draw_rect(r, Color("#8a5a2e"))
 				draw_rect(r, Color("#5a3a1e"), false, 1.0)
 				draw_rect(Rect2(r.end.x - 2, r.get_center().y, 1, 2), Color("#e0b440"))
+		"werkbank":
+			draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), Color("#a96f42"))
+			draw_rect(Rect2(r.position.x + 1, r.position.y + 3, 3, r.size.y - 3), Color("#6e4522"))
+			draw_rect(Rect2(r.end.x - 4, r.position.y + 3, 3, r.size.y - 3), Color("#6e4522"))
 		"bett":
 			draw_rect(Rect2(r.position.x, r.position.y + 2, r.size.x, r.size.y - 2), Color("#8a5a2e"))
 			draw_rect(Rect2(r.position.x, r.position.y - 2, 2, r.size.y + 2), Color("#6e4522"))
@@ -1384,6 +1419,31 @@ func _draw_machine(m: Dictionary, t: float) -> void:
 # ---------------------------------------------------------------- gerenderte Maschinen (grafik/bau_*)
 
 const RAND := 4.0   # Luft rund um jedes Maschinenbild (Spielpixel)
+
+
+## Förderkorb: Schacht aus Balken und Schienen, darin laufende Seile und die Fracht
+func _zeichne_korb(m: Dictionary, r: Rect2, t: float) -> bool:
+	var schacht := _art("foerderkorb_schacht")
+	var kopf := _art("foerderkorb")
+	if schacht == null or kopf == null:
+		return false
+	var y := r.end.y
+	while y > r.position.y + 0.01:
+		var h := minf(16.0, y - r.position.y)
+		draw_texture_rect_region(schacht, Rect2(r.position.x, y - h, r.size.x, h), Rect2(0, schacht.get_height() * (1.0 - h / 16.0), schacht.get_width(), schacht.get_height() * h / 16.0))
+		y -= 16.0
+	var off := fmod(t * 60.0, 12.0)
+	var yy := r.end.y - off
+	while yy > r.position.y:
+		for x in [0.3, 0.7]:
+			draw_rect(Rect2(r.position.x + r.size.x * x - 0.5, yy - 1.5, 1.0, 1.5), Color("#f0d090", 0.7))
+		yy -= 12.0
+	var ip: PackedFloat32Array = m.ip
+	for i in ip.size():
+		_item(Vector2((m.x + 2.5 + (i % 3) * 1.6) * CELL, (m.y + m.h - ip[i]) * CELL), m.im[i])
+	draw_texture_rect(kopf, Rect2(r.position.x - 2.0, r.position.y - 4.0, r.size.x + 4.0, 12.0), false)
+	_chute(r.end.x if m.dir > 0 else r.position.x, r.position.y + 2.0, m.dir)
+	return true
 
 
 func _art(name: String) -> Texture2D:
@@ -1452,6 +1512,24 @@ func _chute(x: float, y: float, dir: int) -> void:
 		_part(tex, Vector2(x, y), Rect2(-1, -2, 6, 6), 0.0, Vector2(dir, 1))
 
 
+## Lagertruhe: Pfeile zeigen, wo Material hineinkommt – oben und seitlich, außer auf der Ausgabeseite
+func _draw_eingang(m: Dictionary, r: Rect2) -> void:
+	var f := str(m.cfg.get("in", ""))
+	if f == "-":
+		return
+	var col: Color = Color("#7fe8c8") if f == "" else Defs.colors[Defs.mid(f)].lightened(0.25) if Defs.mid(f) >= 0 else Color("#ff8a7a")
+	var stellen := [[Vector2(r.get_center().x, r.position.y + 2.6), Vector2(0, 1)]]
+	for seite in [-1, 1]:
+		if str(m.cfg.get("out", "-")) == "-" or seite != m.dir:
+			stellen.append([Vector2(r.end.x - 2.6 if seite > 0 else r.position.x + 2.6, r.get_center().y), Vector2(-seite, 0)])
+	for s in stellen:
+		var v: Vector2 = s[1]
+		var q := Vector2(-v.y, v.x)
+		for k in [[1.5, Color("#1d1a24")], [1.0, col]]:
+			var g: float = k[0]
+			draw_colored_polygon(PackedVector2Array([s[0] + v * 1.7 * g, s[0] - v * 1.1 * g + q * 1.7 * g, s[0] - v * 1.1 * g - q * 1.7 * g]), k[1])
+
+
 func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 	match m.beh:
 		"band":
@@ -1488,6 +1566,8 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 						_badge(Vector2(kx, r.end.y + 4.0), str(k))
 						break
 		"aufzug":
+			if m.type == "foerderkorb":
+				return _zeichne_korb(m, r, t)
 			var lvl := clampi(game.band_level(), 0, 3)
 			var tile := _art("aufzug_%d" % lvl)
 			var bucket := _art("eimer_%d" % lvl)
@@ -1570,6 +1650,11 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			_fill_bar(m, r, buffer(m, 100))
 		"tuer":
 			var tex := _art("tuer_offen" if _door_open(m) else "tuer")
+			if tex == null:
+				return false
+			_spr(tex, r)
+		"werkbank":
+			var tex := _art("werkbank")
 			if tex == null:
 				return false
 			_spr(tex, r)
@@ -1692,7 +1777,16 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			var tc: Color = game.strom.FARBEN[clampi(int(m.cfg.get("kanal", 1)), 1, 6) - 1][1]
 			draw_colored_polygon(_pfeil(Vector2(r.position.x + 8.0, r.end.y - 10.0), 1.0 if m.cfg.get("auf", true) else -1.0), tc)
 			_fill_bar(m, r, game.mana.PUFFER)
-		"rakete", "heizung":
+		"erdherz":
+			var tex := _art("erdherz")
+			if tex == null:
+				return false
+			var wach: bool = game.fabrik.herz
+			var schlag := pow(maxf(0.0, sin(t * (3.2 if wach else 0.9))), 6.0)
+			for k in 4:
+				draw_circle(r.get_center(), (14.0 + k * 9.0) * (1.0 + schlag * 0.12), Color(1.0, 0.45, 0.25, 0.10) if wach else Color(0.6, 0.4, 0.9, 0.045))
+			_spr(tex, r.grow(schlag * (1.6 if wach else 0.5)), false, Color.WHITE if wach else Color(0.62, 0.58, 0.75))
+		"rakete", "heizung", "erdwaerme":
 			var tex := _art(m.type)
 			if tex == null:
 				return false
@@ -1705,6 +1799,15 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			if not m.cfg.get("auf", true):
 				_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 5.0, m.dir)
 			_fill_bar(m, r, game.sterne.PUFFER)
+		"bossraum":
+			var tex := _art("bossraum")
+			var hinten := _art("bossraum_hinten")
+			if tex == null or hinten == null:
+				return false
+			draw_rect(Rect2(r.position.x + 12, r.position.y - 46, r.size.x - 24, 46), Color("#221d2c"))
+			draw_texture_rect(hinten, Rect2(r.position.x - 4, r.position.y - 72, 104, 76), false)
+			_spr(tex, r)
+			_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 4.0, m.dir)
 		"rampe":
 			var tex := _art("rampe")
 			if tex == null:
@@ -1815,6 +1918,7 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 				draw_texture_rect(Icons.mat(most), Rect2(Vector2(r.position.x + 10, r.end.y - 6.25) - Vector2(3.4, 3.4), Vector2(6.8, 6.8)), false)
 			if str(m.cfg.get("out", "-")) != "-":
 				_chute(r.end.x if m.dir > 0 else r.position.x, r.end.y - 4.0, m.dir)
+			_draw_eingang(m, r)
 			_fill_bar(m, r, buffer(m, 3000))
 		"ziel":
 			return _draw_mutter_art(r, t)
@@ -1919,6 +2023,7 @@ func _draw_lager(m: Dictionary, r: Rect2) -> void:
 	if str(m.cfg.get("out", "-")) != "-":
 		var ox: float = r.end.x if m.dir > 0 else r.position.x
 		draw_colored_polygon(PackedVector2Array([Vector2(ox, r.end.y - 5), Vector2(ox + m.dir * 3, r.end.y - 3), Vector2(ox, r.end.y - 1)]), Color("#e7b862"))
+	_draw_eingang(m, r)
 	_fill_bar(m, r, buffer(m, 3000))
 
 
@@ -2000,6 +2105,29 @@ func _fill_bar(m: Dictionary, r: Rect2, cap: int) -> void:
 	var f := clampf(float(m.n) / cap, 0.0, 1.0)
 	draw_rect(Rect2(r.position.x, r.position.y - 2, r.size.x, 1), Color(0, 0, 0, 0.5))
 	draw_rect(Rect2(r.position.x, r.position.y - 2, r.size.x * f, 1), Color("#7fd16b") if f < 0.95 else Color("#e05a4a"))
+
+
+const Stil := preload("res://scripts/style.gd")
+
+
+## Vorrat der Mutterpotato: Balken mit Zahlen über ihren Trieben
+func _draw_vorrat(m: Dictionary) -> void:
+	var r := _r(m)
+	var cap := maxi(1, buffer(m, 10000))
+	var f := clampf(float(m.n) / cap, 0.0, 1.0)
+	var b := Rect2(r.position.x, r.end.y - 63.0, r.size.x, 5.0)
+	var col := Color("#8fd14a") if f < 0.75 else (Color("#f0c46c") if f < 1.0 else Color("#f0503c"))
+	var text := "%d / %d" % [int(m.n), cap] if f < 1.0 else "Voll: Überschuss wird vernichtet"
+	# groß zeichnen und verkleinern, sonst werden Rahmen und Schrift beim Zoomen matschig
+	var font: Font = Stil.schrift(1)
+	draw_set_transform(b.position, 0.0, Vector2(0.25, 0.25))
+	draw_style_box(Stil.kasten("balken"), Rect2(Vector2.ZERO, b.size * 4.0))
+	if f > 0.0:
+		draw_style_box(Stil.fuellung(col), Rect2(0, 0, maxf(b.size.x * 4.0 * f, 18.0), b.size.y * 4.0))
+	draw_set_transform(Vector2(b.get_center().x, b.position.y - 3.0), 0.0, Vector2(0.25, 0.25))
+	draw_string_outline(font, Vector2(-300, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 28, 8, Color("#1d1a24"))
+	draw_string(font, Vector2(-300, 0), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 28, Color.WHITE)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 ## Mutterpotato: riesige Manaknolle zwischen Basaltsäulen, je Stufe mehr Adern und Triebe
@@ -2097,11 +2225,14 @@ func _draw_ghost() -> void:
 	draw_rect(r, col)
 	draw_rect(r, Color(col, 0.9), false, 1.0)
 	var beh: String = d.behavior
-	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe", "fracht"]:
+	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe", "fracht", "bossraum"]:
 		var c := r.get_center()
 		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, 2), Color.WHITE, 1.5)
+	if beh == "bossraum":
+		# so viel freie Höhe braucht der Boss darüber
+		draw_rect(Rect2(r.position - Vector2(0, game.bosse.KOPF * CELL), Vector2(r.size.x, game.bosse.KOPF * CELL)), Color(col, 0.8), false, 1.0)
 	elif beh == "werfer":
 		var fake := {"x": ghost.x, "y": ghost.y, "w": int(d.w), "h": int(d.h), "cfg": {"angle": ghost.angle, "power": 8}}
 		draw_trajectory(fake)

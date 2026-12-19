@@ -46,6 +46,11 @@
 		{"key": "mondgestein",   "name": "Mondgestein",    "kind": "pulver",   "color": "#bfae8d",   "density": 50, "hardness": 2, "level": 1, "rock": true, "tex": "fels"},
 		{"key": "kaelteeis",     "name": "Kälteeis",       "kind": "pulver",   "color": "#5fb8ff",   "density": 46, "hardness": 2, "level": 1, "tex": "kristall", "glow": 0.5},
 		{"key": "panzerfels",    "name": "Panzerfels",     "kind": "pulver",   "color": "#6d7488",   "density": 68, "hardness": 3, "level": 2, "rock": true, "tex": "basalt"},
-		{"key": "runenfels",     "name": "Runenfels",      "kind": "pulver",   "color": "#6ff0ff",   "density": 70, "hardness": 3, "level": 3, "rock": true, "tex": "basalt", "runen": true, "grund": "#4d4a70", "glow": 0.45}
+		{"key": "runenfels",     "name": "Runenfels",      "kind": "pulver",   "color": "#6ff0ff",   "density": 70, "hardness": 3, "level": 3, "rock": true, "tex": "basalt", "runen": true, "grund": "#4d4a70", "glow": 0.45},
+		{"key": "hartwurz",      "name": "Hartwurz",       "kind": "pulver",   "color": "#c2467f",   "density": 44, "hardness": 1, "tex": "holz"},
+		{"key": "glutkern",      "name": "Glutkern",       "kind": "pulver",   "color": "#ffb02e",   "density": 46, "hardness": 1, "tex": "kristall", "glow": 0.6},
+		{"key": "runenschale",   "name": "Runenschale",    "kind": "pulver",   "color": "#c48cf0",   "density": 42, "hardness": 1, "tex": "glatt", "glow": 0.35},
+		{"key": "glutkruste",    "name": "Glutkruste",     "kind": "pulver",   "color": "#ff8a3c",   "density": 72, "hardness": 3, "level": 4, "rock": true, "tex": "basalt", "runen": true, "grund": "#3d2226", "glow": 0.5},
+		{"key": "herzschale",    "name": "Herzschale",     "kind": "pulver",   "color": "#d08cff",   "density": 74, "hardness": 3, "level": 5, "rock": true, "tex": "basalt", "runen": true, "grund": "#2c1f45", "glow": 0.5}
 	]
 }

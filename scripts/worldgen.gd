@@ -6,7 +6,7 @@ extends RefCounted
 ## Nur Vorkommen und Truheninhalt hängen am Seed.
 ## Welten bis 0.7 (Kartenversion 1 und 2, 1024 x 512) laden weiter aus dem Spielstand.
 
-const MAP_VERSION := 3
+const MAP_VERSION := 4       # 4 = fünf Schichten auf 3200 Zellen Tiefe, Produktreviere, Bossnester
 const MOND := 10             # fremde Planeten (sterne.gd)
 const FROST := 11
 const PLANET_W := 2048
@@ -17,25 +17,83 @@ const SPAWN_X := 1536
 const SEA_END := 170         # Eismeer ganz links
 const SEA_LEVEL := 172
 
-## Die Tiefe ist in drei Schichten geteilt. Dazwischen liegt lückenlos hartes Gestein, das erst eine bessere Spitzhacke
-## bricht (Welten ab 1.0). Werte: Mitte der Grenze in Zellen.
-const GRENZEN := [322, 452]
-const GRENZ_STOFF := ["panzerfels", "runenfels"]
+## Harte Grenzen teilen die Tiefe in Schichten. Dazwischen liegt lückenlos Gestein, das erst eine bessere Spitzhacke
+## bricht. Werte: Mitte der Grenze in Zellen. Karten der Version 3 (1.0 bis 1.2) haben zwei Grenzen, neue vier.
+const GRENZEN_ALT := [322, 452]
+const GRENZEN_NEU := [600, 1250, 1900, 2550]
+const STOFF_ALT := ["panzerfels", "runenfels"]
+const STOFF_NEU := ["panzerfels", "runenfels", "glutkruste", "herzschale"]
+const SCHICHTEN := ["Krume", "Steinreich", "Kristallreich", "Glutreich", "Herzgrund"]
+static var GRENZEN: Array = GRENZEN_NEU
+static var GRENZ_STOFF: Array = STOFF_NEU
 const GRENZ_HALB := 7
+
+
+static func setze_version(v: int) -> void:
+	if v == 3 or v == 4:
+		GRENZEN = GRENZEN_ALT if v == 3 else GRENZEN_NEU
+		GRENZ_STOFF = STOFF_ALT if v == 3 else STOFF_NEU
 
 
 static func grenze(i: int, x: float) -> int:
 	return int(GRENZEN[i]) + int(3.0 * sin(x * 0.021 + i * 2.0) + 1.5 * sin(x * 0.09))
 
 
-## 0 = oben, 1 = mittlere Tiefe, 2 = tiefste Schicht
+## 0 = oben, dann je harter Grenze eine Schicht tiefer
 static func schicht(x: float, y: float) -> int:
-	return 0 if y < grenze(0, x) else (1 if y < grenze(1, x) else 2)
+	var n := 0
+	for i in GRENZEN.size():
+		if y >= grenze(i, x):
+			n = i + 1
+	return n
+
+
+## Begrüßung beim ersten Schritt in eine tiefere Schicht
+static func schicht_text(L: int, version: int) -> String:
+	if version == 3:
+		return ["", "Mittlere Tiefe: Faulige streifen hier umher und sind stärker.", "Tiefste Schicht: Hier hausen die stärksten Faulige."][L]
+	return ["", "Steinreich: kühl und weit, mit Gold und dem ersten Mana. Faulige streifen hier umher.",
+		"Kristallreich: Hier wächst das Mana. Die Fauligen sind noch stärker.",
+		"Glutreich: Lava gibt Erdwärme, und die Erze sind reich. Pass auf, wohin du trittst.",
+		"Herzgrund: Tiefer geht es nicht. Irgendwo hier schläft das Erdherz."][L]
+
+
+## Feste Orte der neuen Karte: [Art, Mitte x, Mitte y, halbe Breite, halbe Höhe]. In jeder Schicht etwas Eigenes.
+const ORTE := [
+	["wurzel", 2150, 440, 130, 46],     # Wurzelhalle in der Krume
+	["see", 900, 900, 190, 62],         # Stiller See im Steinreich
+	["saal", 2560, 800, 150, 70],       # Säulensaal im Steinreich
+	["dom", 1536, 1560, 150, 96],       # Kristalldom unter dem Start
+	["dom", 2480, 1640, 100, 64],
+	["lava", 760, 2230, 200, 60],       # Lavasee im Glutreich
+	["lava", 2150, 2300, 230, 56],
+	["herz", 1536, 2960, 170, 92],      # Herzkammer
+]
+## Bossnester: [Boss, Mitte x, Boden y]. Innen leer, Wand aus dem Stoff der Grenze darunter: Erst mit der Beute bricht man sie.
+const NESTER := [["ruebrecht", 1180, 560], ["kuerbrand", 2050, 1200], ["zwiebold", 900, 1850]]
+const NEST_W := 170
+const NEST_H := 56
+const NEST_WAND := 4
+
+
+## Liegt die Stelle in einem Bossnest oder an einem festen Ort (samt Rand)?
+static func belegt(x: float, y: float, rand: float) -> bool:
+	for n in NESTER:
+		if absf(x - n[1]) < NEST_W / 2 + NEST_WAND + rand and y > n[2] - NEST_H - NEST_WAND - rand and y < n[2] + NEST_WAND + rand:
+			return true
+	for o in ORTE:
+		if absf(x - o[1]) < o[3] + rand and absf(y - o[2]) < o[4] + rand:
+			return true
+	return false
+
+
+static func bossraeume() -> Array:
+	return NESTER.map(func(n): return {"key": n[0], "x": int(n[1]) - NEST_W / 2, "y": int(n[2]) - NEST_H, "w": NEST_W, "h": NEST_H})
 
 
 ## Größe der Welt, die gerade erzeugt wird (aus world.W / world.H)
 static var W := 3072
-static var H := 640
+static var H := 3200
 
 ## Biome: Schlüssel, linker Rand (x), Grasart (Blau-Kanal im Relief, siehe gelaende.gdshader), Hügelfarbe hinten
 const BIOMES := [
@@ -57,7 +115,7 @@ static func biome_at(x: int) -> int:
 
 
 static func biome_key(x: int, version: int = MAP_VERSION) -> String:
-	return "wiese" if version != 3 else str(BIOMES[biome_at(x)][0])
+	return "wiese" if not version in [3, 4] else str(BIOMES[biome_at(x)][0])
 
 
 ## Aussehen einer Spalte: Grasart und Hügelfarbe im Hintergrund (weich übergeblendet)
@@ -76,7 +134,7 @@ static func biome_look(x: int, version: int = MAP_VERSION) -> Dictionary:
 
 ## Fürs Waldbild am Horizont: Biom links und rechts der nächsten Grenze und der Anteil des rechten (breit übergeblendet)
 static func biome_mix(x: int, version: int = MAP_VERSION) -> Color:
-	if version != 3:
+	if not version in [3, 4]:
 		return Color8(3, 3, 0)
 	for i in range(1, BIOMES.size()):
 		var e := int(BIOMES[i][1])
@@ -125,7 +183,7 @@ static func bed_s(cx: int) -> int:
 ## Bis zu dieser Zeile ist hinter dem Gelände Himmel, darunter Höhlenwand. Über Seen reicht er bis zum Grund.
 static func himmel_bis(x: int, version: int = MAP_VERSION) -> int:
 	var s := surface_at(x, version)
-	if version != 3:
+	if not version in [3, 4]:
 		return s
 	for lk in SEEN:
 		var hw: int = lk[1]
@@ -206,34 +264,10 @@ static func noise_bytes(seed_v: int, freq: float, w: int, h: int, setup: Callabl
 	return img.get_data()
 
 
-## Felsplatten: 0 = Riss, 1–6 = Plattenton, 7 = Glanzkante. Nur für die Anzeige.
-static func rock_texture(w: int, h: int) -> PackedByteArray:
-	var warp := func(n: FastNoiseLite) -> void:
-		n.noise_type = FastNoiseLite.TYPE_CELLULAR
-		n.cellular_jitter = 0.95
-		n.fractal_type = FastNoiseLite.FRACTAL_NONE
-		n.domain_warp_enabled = true
-		n.domain_warp_amplitude = 14.0
-		n.domain_warp_frequency = 0.018
-	var edge := noise_bytes(311, 0.032, w, h, func(n): warp.call(n); n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB)
-	var tone := noise_bytes(311, 0.032, w, h, func(n): warp.call(n); n.cellular_return_type = FastNoiseLite.RETURN_CELL_VALUE)
-	var grain := noise_bytes(99, 0.09, w, h)
-	var out := PackedByteArray()
-	out.resize(w * h)
-	for i in w * h:
-		var e := edge[i]
-		if e < 13:
-			out[i] = 0
-		elif e < 22 and i >= w and edge[i - w] < 13:
-			out[i] = 7
-		else:
-			out[i] = clampi(1 + (tone[i] * 3 + grain[i] * 2) / 220, 1, 6)
-	return out
-
-
 static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	W = world.W
 	H = world.H
+	setze_version(MAP_VERSION)
 	var cells: PackedByteArray = world.cells
 	var E := Defs.mid("erde")
 	var SA := Defs.mid("sand")
@@ -243,10 +277,6 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	var WA := Defs.mid("wasser")
 	var LA := Defs.mid("lava")
 	var KN := Defs.mid("knolle")
-	var KO := Defs.mid("kohle")
-	var KU := Defs.mid("kupfererz")
-	var EI := Defs.mid("eisenerz")
-	var GO := Defs.mid("golderz")
 	var MA := Defs.mid("manakristall")
 	var HO := Defs.mid("holz")
 	var SN := Defs.mid("schnee")
@@ -255,9 +285,6 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	var fix := RandomNumberGenerator.new()      # feste Karte: immer gleich
 	fix.seed = 4242
 	var rough := noise_bytes(7, 0.045, W, H)
-	var ridge := noise_bytes(21, 0.011, W, H, func(n):
-		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-		n.fractal_octaves = 2)
 	var surf := PackedInt32Array()
 	surf.resize(W)
 	var bio := PackedByteArray()
@@ -267,7 +294,8 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		# Grenze der Biome im Boden leicht verzahnt
 		bio[x] = biome_at(x + int(14.0 * sin(x * 0.13)))
 
-	# --- massiver Fels, oben je Biom bedeckt, nach unten immer mehr Basalt, dazu schmale Spalten
+	# --- massiver Fels, oben je Biom bedeckt, im Glutreich und im Herzgrund immer mehr Basalt
+	cells.fill(ST | F)
 	for x in W:
 		var s := surf[x]
 		var b := bio[x]
@@ -305,40 +333,59 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			if ab < 46.0:
 				n2 = int(n2 * smoothstep(0.0, 46.0, ab))
 				n1 = mini(n1, 5 + int(ab * 0.45))
-		for y in range(s, H):
+		for y in s:
+			cells[y * W + x] = 0
+		for y in range(s, s + n1 + n2):
+			cells[y * W + x] = (c1 if y < s + n1 else c2) | F
+	for y in range(1800, H - 1, 2):          # je 2 x 2 Zellen, die Kante rauht der Shader auf
+		var ab := 200 - (y - 1900) / 8
+		for x in range(0, W, 2):
 			var i := y * W + x
-			if y < s + n1:
-				cells[i] = c1 | F
-			elif y < s + n1 + n2:
-				cells[i] = c2 | F
-			elif rough[i] + (y - 450) / 2 > 205 + absi(ridge[i] - 128) / 8:
+			if rough[i] > ab:
 				cells[i] = BA | F
-			else:
-				cells[i] = ST | F
+				cells[i + 1] = BA | F
+				cells[i + W] = BA | F
+				cells[i + W + 1] = BA | F
 
-	# --- Höhlensystem: feste Hallen in drei Schichten, Gänge dazwischen, Eingänge je Biom
+	# --- Höhlensystem: feste Hallen, in jeder Schicht etwas anders, Gänge dazwischen, Eingänge je Biom
+	# Halle: [x, y, halbe Breite, halbe Höhe, Flüssigkeit, Truhe (Schicht) oder -1, Versatz der Truhe, Reihe]
 	var halls: Array = [[SPAWN_X + 100, BASE + 56, 44, 20, "", 0, 24, 0]]   # Vorhalle am Start
-	var layers := [[212, 262], [370, 404], [502, 552]]
-	for L in 3:
-		var x := 70 + fix.randi_range(0, 70)
+	# Reihen: Mitte, Streuung. Zwischen den Reihen liegt immer genug Fels für Adern und Werke.
+	var reihen := [[236, 24], [385, 22], [515, 20], [720, 45], [885, 40], [1060, 45], [1360, 40], [1535, 45], [1740, 50], [2010, 45], [2190, 40], [2400, 50], [2660, 45], [2850, 45], [3060, 30]]
+	for L in reihen.size():
+		var sch := 0 if L < 3 else L / 3
+		var x := 70 + fix.randi_range(0, 90)
 		while x < W - 70:
-			var rx := fix.randi_range(40, 66) + L * 6
-			var ry := fix.randi_range(18, 26) + L * 2
-			var y := fix.randi_range(int(layers[L][0]), int(layers[L][1]))
+			var rx: int = fix.randi_range(36, 66) + [0, 8, 4, 14, 10][sch]
+			var ry: int = fix.randi_range(17, 25) + [0, 3, 10, 2, 6][sch]
+			var y := int(reihen[L][0]) + fix.randi_range(-int(reihen[L][1]), int(reihen[L][1]))
 			y = maxi(y, surf[x] + ry + (34 if L == 0 else 0))
-			if not (L == 0 and absi(x - int(halls[0][0])) < 120) and y + ry < H - 30:
+			var frei: bool = not (L == 0 and absi(x - int(halls[0][0])) < 120) and y + ry < H - 30 and not belegt(x, y, rx + 12)
+			if L > 2 and fix.randf() < 0.22:
+				frei = false                     # Lücken: dort ist massiver Fels
+			if frei:
 				var liq := ""
 				var r := fix.randf()
-				if L == 0 and r < 0.12:
-					liq = "wasser"
-				elif L == 1:
-					liq = "wasser" if r < 0.2 else ("lava" if r < 0.28 else "")
-				elif L == 2:
-					liq = "lava" if r < 0.3 else ("wasser" if r < 0.45 else "")
-				var tier := L if fix.randf() > 0.15 and liq == "" else -1
-				var cdx := 0 if liq != "" else fix.randi_range(-rx / 2, rx / 2)
-				halls.append([x, y, rx, ry, liq, tier, cdx, L])
-			x += fix.randi_range(130, 205)
+				match sch:
+					0:
+						liq = "wasser" if r < 0.12 else ""
+					1:
+						liq = "wasser" if r < 0.22 else ""
+					2:
+						liq = "wasser" if r < 0.1 else ("lava" if r < 0.16 else "")
+					3:
+						liq = "lava" if r < 0.5 else ""
+					4:
+						liq = "lava" if r < 0.25 else ""
+				var truhe: bool = liq == "" and fix.randf() < [0.6, 0.4, 0.35, 0.35, 0.4][sch]
+				halls.append([x, y, rx, ry, liq, sch if truhe else -1, 0 if liq != "" else fix.randi_range(-rx / 2, rx / 2), L])
+			x += fix.randi_range(130, 205) + [0, 25, 20, 10, 40][sch]
+	for o in ORTE:
+		var reihe := 0
+		for L in reihen.size():
+			if absi(int(reihen[L][0]) - int(o[2])) < absi(int(reihen[reihe][0]) - int(o[2])):
+				reihe = L
+		halls.append([o[1], o[2], o[3], o[4], {"see": "wasser", "lava": "lava"}.get(o[0], ""), -1, 0, reihe])
 	for h in halls:
 		_hall(cells, rough, h[0], h[1], h[2], h[3])
 	# Gänge: Nachbarn in derselben Schicht, dazu je Halle eine Verbindung nach unten
@@ -355,7 +402,7 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			if b[7] == a[7] + 1 and (down < 0 or absi(b[0] - a[0]) < absi(halls[down][0] - a[0])):
 				down = j
 		for j in [right, down if a[4] == "" else -1]:      # ein See liefe durch einen Gang nach unten aus
-			if j >= 0 and absi(halls[j][0] - a[0]) < 260:
+			if j >= 0 and absi(halls[j][0] - a[0]) < 300 and schicht(a[0], a[1]) == schicht(halls[j][0], halls[j][1]):
 				_worm(cells, Vector2(a[0], a[1]), Vector2(halls[j][0], halls[j][1]), float(fix.randi_range(7, 9)), fix)
 	var mouths := [SPAWN_X + 80, 262, 420, 640, 860, 1080, 1250, 1880, 2060, 2420, 2650, 2960]
 	for mx in mouths:
@@ -366,6 +413,34 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		if mx == mouths[0]:
 			best = 0
 		_worm(cells, Vector2(mx, surf[mx] - 8), Vector2(halls[best][0], halls[best][1]), float(fix.randi_range(8, 10)), fix)
+
+	# --- Bossnester: erst ein Gang von der nächsten trockenen Halle, dann Wand und leerer Raum darüber
+	for q in NESTER.size():
+		var cx := int(NESTER[q][1])
+		var boden := int(NESTER[q][2])
+		var halb := NEST_W / 2 + NEST_WAND
+		var best: Array = []
+		for h in halls:
+			if h[4] != "" or absi(h[0] - cx) < halb + 24 or schicht(h[0], h[1]) != q:
+				continue
+			if best.is_empty() or Vector2(h[0] - cx, (h[1] - boden) * 2).length() < Vector2(best[0] - cx, (best[1] - boden) * 2).length():
+				best = h
+		var seite := 1 if best.is_empty() or best[0] > cx else -1
+		var tuer := cx + seite * (halb + 16)
+		if not best.is_empty():
+			_worm(cells, Vector2(best[0], best[1]), Vector2(tuer, boden - 11), 9.0, fix)
+		var wand := Defs.mid(GRENZ_STOFF[q]) | F
+		for y in range(boden - NEST_H - NEST_WAND, boden + NEST_WAND):
+			for x in range(cx - halb, cx + halb):
+				var innen := absi(x - cx) < NEST_W / 2 or x == cx - NEST_W / 2
+				cells[y * W + x] = 0 if innen and y >= boden - NEST_H and y < boden else wand
+		# Eingang auf Bodenhöhe
+		for y in range(boden - 20, boden):
+			for k in range(NEST_W / 2 - 2, halb + 18):
+				cells[y * W + cx + seite * k] = 0
+		for k in range(halb, halb + 18):
+			for y in range(boden, boden + 3):
+				cells[y * W + cx + seite * k] = wand
 
 	# --- Eismeer links: Wasser bis zum Meeresspiegel, Eisberge und Schollen
 	for x in range(0, SEA_END + 60):
@@ -429,17 +504,14 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	# garantiert in Startnähe: Knollen in der Erde
 	_blob(cells, SPAWN_X + side * rng.randi_range(25, 70), BASE + rng.randi_range(9, 15), 8, KN, replace, rng)
 	_blob(cells, SPAWN_X - side * rng.randi_range(30, 60), BASE + rng.randi_range(9, 15), 6, KN, replace, rng)
+	# Erze liegen nur noch rund um echte Adern (fabrik.gd, _spuren): Wer Brocken sieht, ist nah dran.
 	# Anzahl, Tiefe von/bis unter der Oberfläche, Größe von/bis; die letzte Spalte bevorzugt ein Biom
 	var spec := [
-		[E, 100, 25, 460, 7, 14, -1],
-		[SA, 36, 20, 380, 6, 12, -1],
-		[KN, 50, 10, 380, 5, 9, 2],
-		[KO, 72, 40, 420, 6, 12, 1],
-		[EI, 78, 50, 460, 5, 10, 0],
-		[KU, 60, 70, 460, 5, 10, 4],
-		[GO, 46, 190, 470, 4, 7, 5],
-		[MA, 46, 215, 470, 4, 7, 0],
-		[WA, 15, 60, 330, 4, 8, -1],
+		[E, 100, 25, 430, 7, 14, -1],
+		[SA, 30, 20, 400, 6, 12, 5],
+		[KN, 30, 10, 90, 5, 8, 2],
+		[WA, 15, 60, 400, 4, 8, -1],
+		[WA, 24, 500, 1050, 5, 9, -1],
 	]
 	for sp in spec:
 		for n in int(sp[1]):
@@ -454,24 +526,26 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			_blob(cells, x, y, rng.randi_range(int(sp[4]), int(sp[5])), int(sp[0]), replace, rng)
 
 	# --- Höhlenböden mit Erde, hängende Wurzeln (im Eis Eiszapfen), Kristalle in der Tiefe
-	for x in range(4, W - 4):
-		var b := bio[x]
-		var hang := IC if b == 0 else HO
-		var hang_n := 150 if hang == HO else 26
-		for y in range(surf[x] + 8, H - 14):
-			var i := y * W + x
-			if cells[i] != 0:
-				continue
+	var zi := cells.find(0, 60 * W)
+	while zi >= 0 and zi < (H - 14) * W:
+		var x := zi % W
+		var y := zi / W
+		if x >= 4 and x < W - 4 and y >= surf[x] + 8:
+			var i := zi
+			var b := bio[x]
+			var tief := y >= grenze(0, x)
+			var hang := IC if b == 0 and not tief else HO
+			var hang_n := 26 if hang == IC else (900 if tief else 150)
 			var below := cells[i + W]
 			if below == (ST | F) or below == (BA | F):
 				# oben flache Polster aus Erde, an den Rändern dünn; tiefer bleibt der Fels blank
-				var dick := (rough[(y % 64) * W + x] - 104) / 14 if y < grenze(0, x) else 0
+				var dick := (rough[(y % 64) * W + x] - 104) / 14 if not tief else 0
 				if dick > 0:
 					var floor_m := SN if b == 0 and y < surf[x] + 120 else (SA if b == 5 and y < surf[x] + 120 else E)
 					for k in range(1, mini(dick, 6) + 1):
 						if cells[i + k * W] == (ST | F) or cells[i + k * W] == (BA | F):
 							cells[i + k * W] = floor_m | F
-				elif y > 340 and fix.randi() % 46 == 0:
+				elif y > GRENZEN[1] and y < GRENZEN[2] and fix.randi() % 60 == 0:
 					_crystal(cells, x, y, fix.randi_range(3, 8), MA)
 			var above := cells[i - W]
 			if (above == (ST | F) or above == (E | F) or above == (IC | F)) and fix.randi() % hang_n == 0:
@@ -488,6 +562,7 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 						cells[ri + 1] = IC | F
 					if hang == HO and fix.randi() % 4 == 0:
 						rx = clampi(rx + fix.randi_range(-1, 1), 4, W - 5)
+		zi = cells.find(0, zi + 1)
 
 	# --- Flüssigkeiten in den Hallen: ein Becken in den Boden, dann bis knapp darüber auffüllen
 	for h in halls:
@@ -519,15 +594,19 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	for h in halls:
 		if int(h[5]) >= 0:
 			chests.append(_chest_place(cells, h[0] + h[6], h[1], int(h[5]), ST | F))
-	for k in 12:
-		var vx := 130 + k * 250 + fix.randi_range(-40, 40)
-		var vy := fix.randi_range(520, H - 40)
+	for k in 24:
+		var vx := 130 + (k % 12) * 250 + fix.randi_range(-40, 40)
+		var vy := fix.randi_range(2000, 2480) if k < 12 else fix.randi_range(2620, H - 60)
+		if belegt(vx, vy, 36):
+			continue
 		for dy in range(-17, 18):
 			for dx in range(-24, 25):
 				var q := Vector2(dx / 24.0, dy / 17.0).length()
 				if q <= 1.0:
 					cells[(vy + dy) * W + vx + dx] = 0 if q < 0.66 else BA | F
-		chests.append(_chest_place(cells, vx, vy, 2, BA | F))
+		chests.append(_chest_place(cells, vx, vy, 3 + k / 12, BA | F))
+
+	_schmuecke(cells, fix)
 
 	# --- Pflanzen je Biom
 	var tx := 8
@@ -618,6 +697,10 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			cells[y * W + x] = BR | F
 
 	_settle_liquids(cells)
+	for n in bossraeume():
+		for y in range(n.y, n.y + n.h):
+			for x in range(n.x, n.x + n.w):
+				cells[y * W + x] = 0
 
 	# Startplatz freiräumen
 	for x in range(SPAWN_X - 110, SPAWN_X + 60):
@@ -627,7 +710,67 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 		"spawn": Vector2i(SPAWN_X, BASE),
 		"ziel": Vector2i(SPAWN_X - 92, BASE - int(Defs.machines["mutterknolle"]["h"])),
 		"chests": chests,
+		"bossraeume": bossraeume(),
+		"herz": Vector2i(1536, _boden(cells, 1536, 2960)),
 	}
+
+
+static func _boden(cells: PackedByteArray, x: int, y: int) -> int:
+	while y < H - 14 and cells[y * W + x] == 0:
+		y += 1
+	return y
+
+
+## Feste Orte ausschmücken: Wurzeln, Säulen, große Kristalle, Sockel für das Erdherz
+static func _schmuecke(cells: PackedByteArray, fix: RandomNumberGenerator) -> void:
+	var HO := Defs.mid("holz")
+	var ST := Defs.mid("stein")
+	var MA := Defs.mid("manakristall")
+	for o in ORTE:
+		var cx: int = o[1]
+		var cy: int = o[2]
+		var rx: int = o[3]
+		match str(o[0]):
+			"wurzel":
+				for k in 16:
+					var x := cx + fix.randi_range(-rx + 14, rx - 14)
+					var y := cy
+					while y > 4 and cells[y * W + x] == 0:
+						y -= 1
+					for l in fix.randi_range(18, 46):
+						var dick := 2 if l < 14 else 1
+						for dx in range(-dick, dick + 1):
+							var i := (y + l) * W + clampi(x + dx + int(3.0 * sin(l * 0.17 + k)), 4, W - 5)
+							if cells[i] == 0:
+								cells[i] = HO | F
+			"saal":
+				for k in 5:
+					var x := cx - rx + 50 + k * 50
+					for y in range(cy - int(o[4]) - 8, cy + int(o[4]) + 8):
+						var t := absf(y - cy) / float(o[4])
+						for dx in range(-5 - int(9.0 * t * t), 6 + int(9.0 * t * t)):
+							if cells[y * W + x + dx] == 0:
+								cells[y * W + x + dx] = ST | F
+			"dom":
+				for k in 15:
+					var x := cx + fix.randi_range(-rx + 16, rx - 16)
+					var oben := k % 3 == 0
+					var y := cy
+					while y > 4 and y < H - 14 and cells[y * W + x] == 0:
+						y += -1 if oben else 1
+					var lang := fix.randi_range(12, 34)
+					var neig := fix.randf_range(-0.35, 0.35)
+					for l in range(-3, lang):
+						var hw := int(4.5 * (1.0 - float(maxi(l, 0)) / lang)) + 1
+						for dx in range(-hw, hw + 1):
+							var i := (y + (l if oben else -l)) * W + x + dx + int(neig * l)
+							if cells[i] == 0 or l < 0:
+								cells[i] = MA | F
+			"herz":
+				var b := _boden(cells, cx, cy)
+				for y in range(b, b + 8):
+					for x in range(cx - 40, cx + 40):
+						cells[y * W + x] = Defs.mid("herzschale") | F
 
 
 ## Flüssigkeit, die zur Seite oder nach unten ins Leere laufen würde, gleich entfernen.

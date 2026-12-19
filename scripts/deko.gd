@@ -93,6 +93,12 @@ func geaendert(dirty: PackedByteArray) -> void:
 		i = dirty.find(1, i + 1)
 
 
+## Was wächst hier? Drei Arten Bewuchs auf drei oder fünf Schichten verteilt
+func _bewuchs_schicht(x: int, y: int) -> int:
+	var L: int = WorldGen.schicht(x, y)
+	return L if game.map_version == 3 else [0, 1, 1, 2, 2][L]
+
+
 static func _zufall(x: int, y: int, s: int) -> int:
 	var h := (x * 374761393 + y * 668265263 + s * 982451653) & 0x7fffffff
 	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
@@ -167,7 +173,7 @@ func _waehle(liste: Array, cells: PackedByteArray, ww: int, wh: int, x: int, y: 
 			else:
 				tabelle = MOND if mond else FROST
 		else:
-			var t := WorldGen.schicht(x, y) if game.map_version == 3 else clampi((y - s) * 3 / maxi(1, wh - s), 0, 2)
+			var t := _bewuchs_schicht(x, y) if game.map_version in [3, 4] else clampi((y - s) * 3 / maxi(1, wh - s), 0, 2)
 			tabelle = BODEN[t] if boden else (DECKE_EIS if biom == "eis" and y < s + 130 else DECKE[t])
 	# gewichtet auswählen; die Summe der Gewichte bestimmt, wie dicht es wächst
 	var z := _zufall(x, y, 3) % 100
@@ -204,6 +210,6 @@ func _zeichne(b: Node2D) -> void:
 			ziel.size.x = -gr
 		# Steine und Tropfsteine in der Farbe des Felses der Schicht
 		var f := Color.WHITE
-		if int(e[0]) in [24, 25, 26, 32, 33] and game.map_version == 3:
-			f = [Color(0.95, 0.88, 0.86), Color(0.72, 0.84, 0.98), Color(0.84, 0.7, 0.95)][WorldGen.schicht(e[1], e[2])]
+		if int(e[0]) in [24, 25, 26, 32, 33] and game.map_version in [3, 4]:
+			f = [Color(0.95, 0.88, 0.86), Color(0.72, 0.84, 0.98), Color(0.84, 0.7, 0.95), Color(0.95, 0.66, 0.56), Color(0.75, 0.62, 0.95)][WorldGen.schicht(e[1], e[2])]
 		b.draw_texture_rect_region(BILD, ziel, feld, f)

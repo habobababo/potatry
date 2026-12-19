@@ -4,17 +4,18 @@ render_mode blend_disabled, unshaded;
 // A = Lava. Die Durchgänge 1 und 2 zeichnen das Bild weich (waagrecht, senkrecht). Gelände und Höhlenwand lesen daraus, wie
 // tief im Gestein ein Punkt liegt und was in der Nähe leuchtet.
 uniform int gang = 0;
-uniform sampler2D zellen : filter_nearest;
+uniform sampler2DArray zellen : filter_nearest;   // Lagen zu 128 Zeilen
+uniform ivec2 gr;                                  // Größe der Welt in Zellen
 uniform sampler2D farben : filter_nearest;
 uniform sampler2D vorher : filter_nearest, repeat_disable;
 
 void fragment() {
 	if (gang == 0) {
-		ivec2 gr = textureSize(zellen, 0);
 		ivec2 o = ivec2(UV * vec2(gr / 4)) * 4;
 		vec4 s = vec4(0.0);
 		for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
-			int v = int(texelFetch(zellen, min(o + ivec2(i, j), gr - 1), 0).r * 255.0 + 0.5);
+			ivec2 c = min(o + ivec2(i, j), gr - 1);
+			int v = int(texelFetch(zellen, ivec3(c.x, c.y & 127, c.y >> 7), 0).r * 255.0 + 0.5);
 			if (v == 0) continue;
 			vec4 inf = texelFetch(farben, ivec2(v & 127, 15), 0);
 			int art = int(inf.b * 255.0 + 0.5) & 7;
@@ -27,13 +28,13 @@ void fragment() {
 		}
 		COLOR = clamp(s / 16.0, 0.0, 1.0);
 	} else {
-		ivec2 gr = textureSize(vorher, 0);
-		ivec2 c = ivec2(UV * vec2(gr)), d = gang == 1 ? ivec2(1, 0) : ivec2(0, 1);
+		ivec2 vg = textureSize(vorher, 0);
+		ivec2 c = ivec2(UV * vec2(vg)), d = gang == 1 ? ivec2(1, 0) : ivec2(0, 1);
 		vec4 s = vec4(0.0); float w = 0.0;
 		for (int i = -8; i <= 8; i++) {
 			float g = exp(-float(i * i) / 15.0);
 			ivec2 q = c + d * i;
-			vec4 t = q.y < 0 ? vec4(0.0) : texelFetch(vorher, clamp(q, ivec2(0), gr - 1), 0);
+			vec4 t = q.y < 0 ? vec4(0.0) : texelFetch(vorher, clamp(q, ivec2(0), vg - 1), 0);
 			s += t * g; w += g;
 		}
 		COLOR = s / w;

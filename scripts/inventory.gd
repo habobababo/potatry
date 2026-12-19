@@ -69,14 +69,14 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	m.add_child(v)
 	var head := HBoxContainer.new()
 	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 20)
+	Style.titel(_title, 30)
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	for d in [["Schließen (Tab)", toggle]]:
@@ -147,7 +147,7 @@ func _passt(e: String) -> bool:
 func _section(parent: Control, text: String, columns: int) -> GridContainer:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_color_override("font_color", Style.GOLD)
+	Style.akzent(l)
 	parent.add_child(l)
 	var g := GridContainer.new()
 	g.columns = columns
@@ -566,7 +566,7 @@ func _shoulder(text: String) -> Label:
 	l.text = text
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.size_flags_vertical = Control.SIZE_FILL
-	l.add_theme_color_override("font_color", Style.GOLD)
+	Style.akzent(l)
 	return l
 
 

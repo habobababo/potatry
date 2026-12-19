@@ -2,6 +2,9 @@ extends Control
 ## Hauptmenü mit Unterseiten: Einzelspieler, Mehrspieler (hosten / beitreten), Mods, Optionen.
 
 const GameScript := preload("res://scripts/game.gd")
+const Style := preload("res://scripts/style.gd")
+const Welten := preload("res://scripts/welten.gd")
+const Buehne := preload("res://scripts/buehne.gd")
 
 # Auswahl bleibt beim Blättern zwischen den Seiten erhalten
 var _cfg := ConfigFile.new()
@@ -25,6 +28,7 @@ var _upd_buttons: HBoxContainer
 
 
 func _ready() -> void:
+	set_process(false)        # bei Direktstart (--host, --load …) wird das Menü gar nicht erst gebaut
 	Updater.mark_good()
 	for a in OS.get_cmdline_user_args():
 		if a == "--version":
@@ -64,41 +68,15 @@ func _ready() -> void:
 		return
 	_cfg.load(Net.SETTINGS)
 	_apply_fullscreen()
-	var bg := ColorRect.new()
-	theme = preload("res://scripts/style.gd").theme()
-	bg.color = Color("#1b1b24")
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-	var deco := _Deco.new()
-	deco.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
-	deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(deco)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
-	v.custom_minimum_size = Vector2(460, 0)
-	center.add_child(v)
-
-	var title := _label(v, "POTATRY", 64, Color("#e7b862"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_outline_color", Color("#3a2410"))
-	title.add_theme_constant_override("outline_size", 12)
-	_content = VBoxContainer.new()
-	_content.add_theme_constant_override("separation", 10)
-	v.add_child(_content)
-	_status = _label(v, Net.last_error, 15, Color("#ffb36b"))
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	var ver := Label.new()
-	ver.text = "v" + Defs.VERSION
-	ver.position = Vector2(12, 8)
-	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
-	add_child(ver)
-
+	Net.lade.weg()
+	Style.setze(_test_look() if _test_look() >= 0 else Welten.hoechster())
+	theme = Style.theme()
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_skaliere()
+	get_window().size_changed.connect(_skaliere)
+	Net.klang.musik(true)
+	_baue_rahmen()
+	set_process(true)
 	_build_update_box()
 	Updater.state_changed.connect(_update_box)
 	if "--update-test" in OS.get_cmdline_user_args():
@@ -120,12 +98,13 @@ func _ready() -> void:
 	Defs.pad.host = self
 	Defs.pad.cross = Vector2(-1, -1)
 	show_page("start")
+	_auftritt()
 	# Test: --menufoto=SEITE:PFAD speichert ein Bild der Menüseite und beendet
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--menufoto="):
 			var spec := arg.substr(11)
 			show_page(spec.get_slice(":", 0))
-			for k in 40:
+			for k in 90:
 				await get_tree().process_frame
 			get_viewport().get_texture().get_image().save_png(spec.substr(spec.find(":") + 1))
 			get_tree().quit()
@@ -150,7 +129,192 @@ func pad_back() -> void:
 		show_page(_back)
 
 
+func _test_look() -> int:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			return int(a.substr(7))
+	return -1
+
+
+## Das Menü ist für 900 Zeilen gebaut und wächst mit dem Fenster (4K, Steam Deck). Das Spiel selbst rechnet mit Faktor 1.
+func _skaliere() -> void:
+	var s := Vector2(get_window().size)
+	get_window().content_scale_factor = clampf(minf(s.x / 1600.0, s.y / 900.0), 0.7, 3.0)
+
+
+func _exit_tree() -> void:
+	if get_window().size_changed.is_connected(_skaliere):
+		get_window().size_changed.disconnect(_skaliere)
+
+
+var _logo: TextureRect
+var _fenster: PanelContainer        # Rahmen der Unterseiten
+var _start: VBoxContainer           # große Einträge der Startseite
+var _rollen: ScrollContainer
+var _eintraege: Array = []          # [Knopf, Kasten, Glanz 0..1]
+var _schleier: ColorRect
+var _t := 0.0
+
+
+func _baue_rahmen() -> void:
+	add_child(Buehne.new())
+	# dunkler Verlauf links, damit die Schrift auf jedem Bild steht
+	var v := TextureRect.new()
+	var g := Gradient.new()
+	var d := Style.BASALT.darkened(0.45)
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray([Color(d, 0.86), Color(d, 0.5), Color(d, 0.0)])
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	v.texture = gt
+	v.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	v.offset_right = 760
+	add_child(v)
+
+	_logo = TextureRect.new()
+	_logo.texture = load("res://grafik/logo.png")
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_logo.size = Vector2(560, 204)
+	_logo.position = Vector2(48, 34)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://grafik/logo.gdshader")
+	m.set_shader_parameter("glut", load("res://grafik/logo_glut.png"))
+	_logo.material = m
+	add_child(_logo)
+
+	_start = VBoxContainer.new()
+	_start.add_theme_constant_override("separation", 2)
+	_start.position = Vector2(84, 262)
+	_start.custom_minimum_size.x = 480
+	_start.draw.connect(_zeichne_glanz)
+	add_child(_start)
+
+	_fenster = PanelContainer.new()
+	_fenster.add_theme_stylebox_override("panel", Style.kasten("fenster"))
+	_fenster.material = Style.stoff("fenster")
+	_fenster.position = Vector2(84, 258)
+	_fenster.custom_minimum_size = Vector2(620, 0)
+	add_child(_fenster)
+	var rand := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		rand.add_theme_constant_override("margin_" + side, 14)
+	_fenster.add_child(rand)
+	_rollen = ScrollContainer.new()
+	_rollen.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	rand.add_child(_rollen)
+	_inhalt = VBoxContainer.new()
+	_inhalt.add_theme_constant_override("separation", 10)
+	_inhalt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rollen.add_child(_inhalt)
+	var fk := preload("res://scripts/funken.gd").new()
+	fk.ziele = func(): return [Rect2(_fenster.position, _fenster.size)] if _fenster.visible else []
+	add_child(fk)
+
+	var unten := VBoxContainer.new()
+	unten.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	unten.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	unten.offset_left = 92
+	unten.offset_bottom = -26
+	unten.custom_minimum_size.x = 620
+	unten.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(unten)
+	_status = _label(unten, Net.last_error, 16, Color("#ffb36b"))
+	_status.add_theme_constant_override("outline_size", 5)
+	_status.add_theme_color_override("font_outline_color", Color.BLACK)
+	_label(unten, "Version %s" % Defs.VERSION, 13, Color(Style.TEXT, 0.5))
+
+	var z: Dictionary = Style.ZEITALTER[Style.look]
+	_zeit = VBoxContainer.new()
+	_zeit.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_zeit.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_zeit.offset_right = -44
+	_zeit.offset_top = 30
+	_zeit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_zeit)
+	for q in [[str(z.name), 30, Style.GOLD], [str(z.text), 17, Style.TEXT]]:
+		var l := Label.new()
+		l.text = q[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		Style.titel(l, q[1], q[2])
+		l.add_theme_constant_override("outline_size", 6)
+		l.add_theme_color_override("font_outline_color", Color(Style.BASALT.darkened(0.5), 0.7))
+		_zeit.add_child(l)
+
+	_schleier = ColorRect.new()
+	_schleier.color = Color.BLACK
+	_schleier.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_schleier.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_schleier)
+
+
+var _inhalt: VBoxContainer
+var _zeit: VBoxContainer
+
+
+## Auftritt: aufblenden, der Schriftzug wächst herein, die Einträge folgen nacheinander
+func _auftritt() -> void:
+	_logo.pivot_offset = Vector2(60, _logo.size.y)
+	_logo.modulate.a = 0.0
+	_logo.scale = Vector2.ONE * 0.86
+	_zeit.modulate.a = 0.0
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_schleier, "color:a", 0.0, 0.9)
+	tw.tween_property(_logo, "modulate:a", 1.0, 0.5).set_delay(0.25)
+	tw.tween_property(_logo, "scale", Vector2.ONE, 0.9).set_delay(0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_zeit, "modulate:a", 1.0, 0.8).set_delay(0.8)
+	var i := 0
+	for e in _eintraege:
+		e[0].modulate.a = 0.0
+		tw.tween_property(e[0], "modulate:a", 1.0, 0.35).set_delay(0.45 + 0.07 * i)
+		i += 1
+
+
+## Glanz hinter dem gewählten Eintrag der Startseite
+func _zeichne_glanz() -> void:
+	for e in _eintraege:
+		if e[2] < 0.01 or not is_instance_valid(e[0]):
+			continue
+		var r := Rect2(e[0].position, e[0].size)
+		var c := Color(Style.MANA, 0.42 * e[2])
+		var o := Color(Style.MANA, 0.0)
+		var br: float = 470.0 * (0.6 + 0.4 * e[2])
+		_start.draw_polygon(PackedVector2Array([r.position, r.position + Vector2(br, 0), r.position + Vector2(br, r.size.y), r.position + Vector2(0, r.size.y)]), PackedColorArray([c, o, o, c]))
+		_start.draw_rect(Rect2(r.position, Vector2(4, r.size.y)), Color(Style.funke(), e[2]))
+
+
+func _glanz(dt: float) -> void:
+	for e in _eintraege:
+		var b: Button = e[0]
+		if not is_instance_valid(b):
+			continue
+		var an: bool = b.is_hovered() or b.has_focus() and not _maus_drauf()
+		if Defs.pad.active:
+			an = Defs.pad._nav == b
+		e[2] = move_toward(e[2], 1.0 if an else 0.0, dt * 6.0)
+		e[1].content_margin_left = 16.0 + 18.0 * smoothstep(0.0, 1.0, e[2])
+	_start.queue_redraw()
+
+
+func _maus_drauf() -> bool:
+	return _eintraege.any(func(e): return is_instance_valid(e[0]) and e[0].is_hovered())
+
+
+## Höhe des Fensters nach dem Inhalt richten, bei langen Seiten wird gescrollt
+func _passe_fenster() -> void:
+	if _fenster.visible:
+		var platz := get_viewport_rect().size.y - _fenster.position.y - 130.0
+		_rollen.custom_minimum_size.y = minf(_inhalt.get_combined_minimum_size().y, platz)
+		_fenster.size = Vector2.ZERO
+
+
 func _process(dt: float) -> void:
+	_t += dt
+	_glanz(dt)
+	_passe_fenster()
 	if _page != "beitreten" or not Net.steam_available():
 		return
 	_refresh -= dt
@@ -174,9 +338,23 @@ func show_page(p: String) -> void:
 	_page = p
 	Defs.pad.reset()
 	_friends = null
-	for c in _content.get_children():
-		_content.remove_child(c)
-		c.queue_free()
+	for k in [_start, _inhalt]:
+		for c in k.get_children():
+			k.remove_child(c)
+			c.queue_free()
+	_eintraege = []
+	var vorn := p == "start"
+	_content = _start if vorn else _inhalt
+	_start.visible = vorn
+	_fenster.visible = not vorn
+	_fenster.custom_minimum_size.x = 940 if p == "figur" else 620
+	_rollen.scroll_vertical = 0
+	if not vorn:
+		_fenster.modulate.a = 0.0
+		_fenster.position.x = 60
+		var tw := create_tween().set_parallel()
+		tw.tween_property(_fenster, "modulate:a", 1.0, 0.18)
+		tw.tween_property(_fenster, "position:x", 84.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if not Net.last_invite.is_empty():
 		_invite_banner()
 	match p:
@@ -200,13 +378,51 @@ func show_page(p: String) -> void:
 
 func _page_start() -> void:
 	_back = ""
-	_big("Einzelspieler", func(): show_page("einzel")).grab_focus()
-	_big("Mehrspieler", func(): show_page("mehr"))
+	var l := Welten.alle()
+	var erster: Button
+	if not l.is_empty():
+		var i: Dictionary = l[0]
+		erster = _gross("Weiterspielen", func():
+			_use_save = true
+			_save = str(i.name)
+			_los("offline"))
+		var u := _label(_start, "%s  ·  %s" % [i.name, Welten.beschreibung(i)], 15, Color(Style.TEXT, 0.75))
+		var r := MarginContainer.new()
+		_start.remove_child(u)
+		r.add_theme_constant_override("margin_left", 18)
+		r.add_theme_constant_override("margin_bottom", 10)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.add_child(u)
+		_start.add_child(r)
+	var e := _gross("Einzelspieler", func(): show_page("einzel"))
+	(erster if erster else e).grab_focus()
+	_gross("Mehrspieler", func(): show_page("mehr"))
 	var fk := Defs.figur(str(_cfg.get_value("spieler", "figur", "")))
-	_big("Figur: %s" % Defs.charaktere.get(fk, {}).get("name", fk), func(): show_page("figur"))
-	_big("Mods", func(): show_page("mods"))
-	_big("Optionen", func(): show_page("optionen"))
-	_big("Beenden", func(): get_tree().quit())
+	_gross("Figur: %s" % Defs.charaktere.get(fk, {}).get("name", fk), func(): show_page("figur"))
+	_gross("Mods", func(): show_page("mods"))
+	_gross("Optionen", func(): show_page("optionen"))
+	_gross("Beenden", func(): get_tree().quit())
+
+
+## Eintrag der Startseite: große Zierschrift, rückt beim Anwählen ein und leuchtet
+func _gross(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var k := StyleBoxEmpty.new()
+	k.content_margin_left = 16
+	k.content_margin_top = 3
+	k.content_margin_bottom = 5
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		b.add_theme_stylebox_override(st, k)
+	b.add_theme_font_override("font", Style.schrift(1, true))
+	b.add_theme_font_size_override("font_size", 38)
+	b.add_theme_color_override("font_outline_color", Color(Style.BASALT.darkened(0.6), 0.8))
+	b.add_theme_constant_override("outline_size", 7)
+	b.pressed.connect(cb)
+	_start.add_child(b)
+	_eintraege.append([b, k, 0.0])
+	return b
 
 
 ## Spielbare Figur wählen (gilt für alle Welten, auch im Mehrspieler)
@@ -224,7 +440,7 @@ func _page_figur() -> void:
 func _page_single() -> void:
 	_heading("Einzelspieler", "start")
 	_world_picker()
-	_big("Spielen", func(): _start("offline"))
+	_big("Spielen", func(): _los("offline"))
 	_back_button()
 
 
@@ -265,13 +481,13 @@ func _page_host() -> void:
 		upnp.button_pressed = _upnp()
 		upnp.toggled.connect(func(on): _store("netz", "upnp", on))
 		row.add_child(upnp)
-	_big("Hosten", func(): _start(_via)).disabled = not can
+	_big("Hosten", func(): _los(_via)).disabled = not can
 	_back_button()
 
 
 func _page_join() -> void:
 	_heading("Spiel beitreten", "mehr")
-	_label(_content, "Über Steam", 18, Color("#e7b862"))
+	_label(_content, "Über Steam", 18, Style.GOLD)
 	_steam_state()
 	if Net.steam_available():
 		var sc := ScrollContainer.new()
@@ -293,7 +509,7 @@ func _page_join() -> void:
 				_status.text = "Der Lobby-Code besteht nur aus Ziffern."
 		code.text_submitted.connect(func(_t): go.call())
 		_small(row, "Beitreten", go)
-	_label(_content, "Über IP-Adresse", 18, Color("#e7b862"))
+	_label(_content, "Über IP-Adresse", 18, Style.GOLD)
 	var ir := HBoxContainer.new()
 	_content.add_child(ir)
 	var addr := _edit(ir, "IP oder IP:Port", str(_cfg.get_value("netz", "adresse", "")), func(t): _store("netz", "adresse", t.strip_edges()))
@@ -325,6 +541,33 @@ func _page_options() -> void:
 		_store("anzeige", "vollbild", on)
 		_apply_fullscreen())
 	_content.add_child(fs)
+	for q in [["Musik", "musik", "laut_musik"], ["Klänge", "klang", "laut_klang"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 14)
+		_content.add_child(row)
+		var l := Label.new()
+		l.text = q[0]
+		l.custom_minimum_size.x = 90
+		row.add_child(l)
+		var sl := HSlider.new()
+		sl.max_value = 100
+		sl.step = 5
+		sl.value = float(Net.klang.get(q[2])) * 100.0
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sl.custom_minimum_size.y = 28
+		row.add_child(sl)
+		var zahl := Label.new()
+		zahl.text = "%d %%" % int(sl.value)
+		zahl.custom_minimum_size.x = 56
+		zahl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(zahl)
+		sl.value_changed.connect(func(x):
+			zahl.text = "%d %%" % int(x)
+			Net.klang.set(q[2], x / 100.0)
+			_store("ton", q[1], x / 100.0)
+			if q[1] == "klang":
+				Net.klang.spiele("klick"))
 	var au := CheckBox.new()
 	au.text = "Beim Start nach Updates suchen"
 	au.button_pressed = bool(_cfg.get_value("update", "auto_check", true))
@@ -338,17 +581,12 @@ func _page_options() -> void:
 
 func _build_update_box() -> void:
 	_upd_box = PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.08, 0.1, 0.14, 0.92)
-	st.border_color = Color("#e7b862")
-	st.set_border_width_all(1)
-	st.set_corner_radius_all(6)
-	st.set_content_margin_all(10)
-	_upd_box.add_theme_stylebox_override("panel", st)
+	_upd_box.add_theme_stylebox_override("panel", Style.kasten("leiste"))
+	_upd_box.material = Style.stoff("leiste")
 	_upd_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_upd_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_upd_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_upd_box.position = Vector2(-16, -16)
+	_upd_box.position = Vector2(-30, -30)
 	_upd_box.custom_minimum_size = Vector2(320, 0)
 	var v := VBoxContainer.new()
 	_upd_label = Label.new()
@@ -409,7 +647,8 @@ func _small_btn(text: String, cb: Callable) -> void:
 
 func _heading(text: String, back: String) -> void:
 	_back = back
-	_label(_content, text, 26, Color.WHITE).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Style.titel(_label(_content, text, 26, Color.WHITE), 38)
+	_content.add_child(HSeparator.new())
 
 
 func _back_button() -> void:
@@ -417,7 +656,7 @@ func _back_button() -> void:
 	var b := _big("Zurück", func():
 		Net.leave()
 		show_page(to))
-	b.flat = true
+	b.theme_type_variation = "Leise"
 
 
 ## Neue oder gespeicherte Welt wählen
@@ -430,16 +669,64 @@ func _world_picker() -> void:
 			_use_save = i == 1
 			show_page(_page))
 	if _use_save:
-		var ob := OptionButton.new()
-		for s in saves:
-			ob.add_item(s)
-		ob.selected = maxi(0, saves.find(_save))
-		_save = saves[ob.selected]
-		ob.item_selected.connect(func(i): _save = saves[i])
-		_content.add_child(ob)
+		var l := Welten.alle()
+		if not saves.has(_save):
+			_save = str(l[0].name)
+		var grp := ButtonGroup.new()
+		var sc := ScrollContainer.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size.y = minf(l.size() * 114.0, 320.0)
+		_content.add_child(sc)
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(v)
+		for i in l:
+			v.add_child(_weltkarte(i, grp))
 	else:
 		_edit(_content, "Weltname (optional)", _world_name, func(t): _world_name = t)
 		_edit(_content, "Seed (leer = zufällig)", _seed_text, func(t): _seed_text = t)
+
+
+## Karte einer gespeicherten Welt: Vorschaubild, Name, Zeitalter, Tag und Spielzeit
+func _weltkarte(i: Dictionary, grp: ButtonGroup) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.button_group = grp
+	b.button_pressed = str(i.name) == _save
+	b.custom_minimum_size.y = 108
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(func(): _save = str(i.name))
+	b.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.double_click and _page == "einzel":
+			_save = str(i.name)
+			_los("offline"))
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	row.add_theme_constant_override("separation", 14)
+	b.add_child(row)
+	var bild := TextureRect.new()
+	var t := Welten.bild(str(i.name))
+	bild.texture = t if t else load("res://grafik/laden_%d.webp" % Welten.look(i))
+	bild.custom_minimum_size = Vector2(156, 88)
+	bild.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bild.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bild.clip_contents = true
+	row.add_child(bild)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 1)
+	row.add_child(v)
+	var n := Style.titel(_label(v, str(i.name), 24, Color.WHITE), 25, Color.WHITE)
+	n.autowrap_mode = TextServer.AUTOWRAP_OFF
+	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_label(v, Welten.beschreibung(i), 14, Style.TEXT)
+	var am := str(i.get("gespeichert", ""))
+	if am.length() >= 16:
+		_label(v, "zuletzt %s.%s.%s, %s Uhr" % [am.substr(8, 2), am.substr(5, 2), am.substr(0, 4), am.substr(11, 5)], 13, Color(Style.TEXT, 0.6))
+	for c in b.find_children("*", "Control", true, false):
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
 
 
 func _steam_state() -> void:
@@ -512,8 +799,9 @@ func _small(parent: Control, text: String, cb: Callable) -> Button:
 
 func _big(text: String, cb: Callable) -> Button:
 	var b := _small(_content, text, cb)
-	b.custom_minimum_size.y = 46
-	b.add_theme_font_size_override("font_size", 20)
+	b.custom_minimum_size.y = 52
+	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_font_override("font", Style.schrift(1, true))
 	return b
 
 
@@ -528,7 +816,6 @@ func _tabs(names: Array, current: int, cb: Callable) -> void:
 		b.button_group = grp
 		b.button_pressed = i == current
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_color_override("font_pressed_color", Color("#e7b862"))
 		b.pressed.connect(func(): cb.call(i))
 		row.add_child(b)
 
@@ -563,7 +850,7 @@ func _apply_fullscreen() -> void:
 		DisplayServer.window_set_mode(want)
 
 
-func _start(how: String) -> void:
+func _los(how: String) -> void:
 	Net.session = {"mode": "offline", "seed": 0, "save": "", "name": Net.player_name(), "save_name": ""}
 	if _use_save:
 		Net.session.save = _save
@@ -594,101 +881,3 @@ func _join_ip(address: String) -> void:
 func _open_mods() -> void:
 	DirAccess.make_dir_recursive_absolute("user://mods")
 	OS.shell_open(ProjectSettings.globalize_path("user://mods"))
-
-
-## Hintergrund: heller Himmel, Bauschwolken, sanfte Hügel und die schlafende Manaknolle
-class _Deco extends Control:
-	var t := 0.0
-	const DEKO := preload("res://grafik/deko.png")
-	const WorldGen := preload("res://scripts/worldgen.gd")
-	var _kulisse: TextureRect
-	func _ready() -> void:
-		# kleine Welt aus lauter Himmel, damit der Hintergrund aussieht wie im Spiel
-		var br := 1024
-		var ho := 300
-		var hinten := Image.create(br, ho, false, Image.FORMAT_RGB8)
-		hinten.fill(Color8(0, 0, 255))
-		var biom := Image.create(br, 2, false, Image.FORMAT_RGBA8)
-		biom.fill(Color8(3, 3, 0))
-		var mat := ShaderMaterial.new()
-		mat.shader = preload("res://grafik/hintergrund.gdshader")
-		mat.set_shader_parameter("hinten", ImageTexture.create_from_image(hinten))
-		mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
-		mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
-		mat.set_shader_parameter("w_berge", load("res://grafik/welt_berge.png"))
-		mat.set_shader_parameter("tag", 0.2)
-		_kulisse = TextureRect.new()
-		_kulisse.texture = ImageTexture.create_from_image(hinten)
-		_kulisse.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_kulisse.material = mat
-		_kulisse.show_behind_parent = true
-		_kulisse.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_kulisse)
-	static func _boden(sz: Vector2, u: float) -> float:
-		var rand := absf(u - 0.5) * 2.0
-		return sz.y * (0.9 - 0.05 * rand * rand + 0.008 * sin(u * 19.0))
-	func _process(dt: float) -> void:
-		t += dt
-		# 330 Spielpixel Höhe ausfüllen; die Kamera wandert langsam, dadurch ziehen Berge und Wälder verschieden schnell
-		var k := size.y / 330.0
-		var weg := 700.0 + 260.0 * sin(t * 0.02)
-		_kulisse.size = Vector2(2048, 600) * k
-		_kulisse.position = Vector2(size.x * 0.5 - weg * k, 0)
-		_kulisse.material.set_shader_parameter("kamera", Vector2(weg, 165))
-		queue_redraw()
-	func _draw() -> void:
-		var sz := size
-		# Himmel, Berge und Wald zeichnet das Kind dahinter mit dem Hintergrund-Shader des Spiels; vorn steht ein Grashügel
-		var grund := PackedVector2Array()
-		for i in 81:
-			var u := i / 80.0
-			grund.append(Vector2(sz.x * u, _boden(sz, u)))
-		for lage in [[0.0, Color("#3c7a34")], [5.0, Color("#6fb544")], [15.0, Color("#4b8a37")], [26.0, Color("#6b4731")], [40.0, Color("#5a3b2b")]]:
-			var pts := PackedVector2Array()
-			for p in grund:
-				var z: float = lage[0] + (sin(p.x * 0.31) + sin(p.x * 0.083 + 2.0)) * (2.0 if lage[0] > 4.0 else 1.0)
-				pts.append(p + Vector2(0, z - 4.0))
-			pts.append(Vector2(sz.x, sz.y + 60.0)); pts.append(Vector2(0, sz.y + 60.0))
-			draw_colored_polygon(pts, lage[1])
-		for i in int(sz.x / 26.0):
-			var x := (i + 0.5 * sin(i * 7.7)) * 26.0
-			var feld: int = [0, 0, 1, 0, 2, 0, 3, 5, 0, 4][i * 7 % 10]
-			var g := sz.y * (0.06 + 0.02 * sin(i * 3.1))
-			draw_texture_rect_region(DEKO, Rect2(x - g * 0.5, _boden(sz, x / sz.x) - g * 0.9, g, g), Rect2(feld * 128, 0, 128, 128))
-		var mt := Icons.art("bau_mutter_wach" if fmod(t, 5.0) > 0.14 else "bau_mutter_schlaf")
-		if mt:
-			# Mutterpotato schaut hinter dem Hügel hervor
-			var mw := minf(sz.x * 0.4, sz.y * 0.75)
-			var mh := mw * 48.0 / 68.0
-			var mr := Rect2(sz.x * 0.5 - mw * 0.5, sz.y - mh * 0.62 + sin(t * 1.1) * 3.0, mw, mh)
-			draw_texture_rect(mt, mr, false)
-			var gl := Icons.art("bau_mutter_glanz")
-			if gl:
-				draw_texture_rect(gl, mr, false, Color(Color("#1fbecc").lerp(Color("#befffa"), 0.5 + 0.5 * sin(t * 1.6)), 0.35))
-		else:
-			var c := Vector2(sz.x * 0.5, sz.y * 1.12)
-			var rx := sz.x * 0.34
-			var ry := sz.y * 0.3
-			for l in [[1.0, Color("#96683a")], [0.965, Color("#186888")], [0.94, Color("#b98a4c")]]:
-				draw_set_transform(c, 0.0, Vector2(rx * l[0], ry * l[0]))
-				draw_circle(Vector2.ZERO, 1.0, l[1])
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		for i in 46:
-			var x := fmod(i * 97.3 + sin(t * 0.4 + i) * 14.0, sz.x)
-			var y := sz.y - fmod(i * 53.1 + t * (9.0 + (i % 7) * 4.0), sz.y + 20.0)
-			draw_circle(Vector2(x, y), 2.0 + i % 3, Color("#ffffff" if i % 4 else "#ffe08a", 0.6 * y / sz.y))
-		# die fünf Knollen stehen vorn und wippen
-		var keys: Array = Defs.charakter_order
-		var fx := [0.07, 0.18, 0.82, 0.93, 0.29]
-		var fs := minf(sz.y * 0.2, 150.0)
-		for k in mini(keys.size(), fx.size()):
-			var d: Dictionary = Defs.charaktere[keys[k]]
-			var tex := Icons.portrait(str(d.get("bild", keys[k])), "zu" if fmod(t + k * 0.9, 4.3) < 0.13 else "normal")
-			if tex == null:
-				continue
-			var bob := absf(sin(t * 2.2 + k * 1.3)) * fs * 0.04
-			var p := Vector2(sz.x * fx[k], sz.y - fs * 0.42 - bob)
-			var flip := -1.0 if fx[k] > 0.5 else 1.0
-			draw_set_transform(p, 0.0, Vector2(flip, 1))
-			draw_texture_rect(tex, Rect2(-fs * 0.5, -fs * 0.6, fs, fs), false)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

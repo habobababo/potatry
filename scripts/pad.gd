@@ -68,7 +68,7 @@ func trigger(right: bool) -> bool:
 	return false
 
 
-func _held(b: JoyButton) -> bool:
+func held(b: JoyButton) -> bool:
 	for d in Input.get_connected_joypads():
 		if Input.is_joy_button_pressed(d, b):
 			return true
@@ -225,13 +225,13 @@ func _popup_open() -> bool:
 
 func _nav_dir() -> Vector2i:
 	var s := stick(false)
-	if _held(JOY_BUTTON_DPAD_UP) or s.y < -0.6:
+	if held(JOY_BUTTON_DPAD_UP) or s.y < -0.6:
 		return Vector2i.UP
-	if _held(JOY_BUTTON_DPAD_DOWN) or s.y > 0.6:
+	if held(JOY_BUTTON_DPAD_DOWN) or s.y > 0.6:
 		return Vector2i.DOWN
-	if _held(JOY_BUTTON_DPAD_LEFT) or s.x < -0.6:
+	if held(JOY_BUTTON_DPAD_LEFT) or s.x < -0.6:
 		return Vector2i.LEFT
-	if _held(JOY_BUTTON_DPAD_RIGHT) or s.x > 0.6:
+	if held(JOY_BUTTON_DPAD_RIGHT) or s.x > 0.6:
 		return Vector2i.RIGHT
 	return Vector2i.ZERO
 

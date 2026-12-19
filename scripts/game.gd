@@ -23,12 +23,14 @@ const ManaScript := preload("res://scripts/mana.gd")
 const SterneScript := preload("res://scripts/sterne.gd")
 const QuestScript := preload("res://scripts/quests.gd")
 const RasterScript := preload("res://scripts/raster.gd")
+const BosseScript := preload("res://scripts/bosse.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
 const SAVE_EXT := ".potatry"
 const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
 const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
+const AUF_R := 6                # Radius beim Aufsammeln (E halten)
 const DIG_R := 10               # größter Radius einer Spitzhacke
 const ROT_CHANCE := 24          # lose Baumreste: Chance 1/n je Durchgang (~10 s) zu verrotten → im Schnitt ~4 min
 const REGROW_MIN := 360.0       # Sekunden, bis aus einem Stumpf wieder ein Baum wird
@@ -52,6 +54,7 @@ var siegel: Node2D         # versiegelte Werke
 var mana: Node2D           # Manaherd, Teleport-Trichter, Startrampe
 var sterne: Node2D         # Rakete, fremde Planeten, Frachtrampen
 var raster: Node2D         # Bauraster
+var bosse: Node2D          # Bosse und Bossräume
 var quests: Node           # Haupt- und Nebenquests
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
@@ -64,7 +67,10 @@ var is_host := true
 var initialized := false
 var seed_value := 0
 var spawn := Vector2i(512, 120)
-var map_version := WorldGen.MAP_VERSION
+var map_version := WorldGen.MAP_VERSION:
+	set(v):
+		map_version = v
+		WorldGen.setze_version(v)        # Lage der harten Grenzen
 var surf := PackedInt32Array()     # Oberfläche je Spalte (für Licht in der Tiefe)
 var save_name := ""
 
@@ -79,6 +85,7 @@ var hp := {}               # Spielername -> Lebenspunkte
 var weapons_owned := {}    # Spielername -> [Waffen-Keys]
 var picks := {}            # Spielername -> Spitzhacken-Key
 var _dig_at := {}          # peer_id -> ms
+var _auf_at := {}          # peer_id -> ms (Aufsammeln)
 var _hint_at := {}         # peer_id -> ms (Hinweis „zu hart“)
 var beds := {}             # Spielername -> Vector2i (Startpunkt am Bett)
 var stumps := []           # Baumstümpfe, aus denen etwas nachwächst: [x, Boden-y, fällig ab play_t]
@@ -107,6 +114,8 @@ var my_weapons: Array = []
 var weapon := ""           # gewählte Waffe
 var my_pick := "holz"
 var _dig_cd := 0.0
+var _auf_cd := 0.0
+var sammelt := false       # E gehalten und loses Material in Reichweite
 var _cave := 0.0           # 0 = oben, 1 = tief im Fels (Licht)
 var _line_start := Vector2i(-1, -1)
 var _lmb_release := false
@@ -183,6 +192,10 @@ func _ready() -> void:
 	sterne.name = "Sterne"
 	sterne.game = self
 	add_child(sterne)
+	bosse = BosseScript.new()
+	bosse.name = "Bosse"
+	bosse.game = self
+	add_child(bosse)
 	quests = QuestScript.new()
 	quests.name = "Quests"
 	quests.game = self
@@ -229,6 +242,8 @@ func _ready() -> void:
 			_test_figur = a.substr(8)
 		if a == "--figuren":
 			_test_figuren = true
+		if a.begins_with("--boss="):
+			_test_boss = a.substr(7)
 		if a == "--schau":
 			_test_schau = true
 		if a == "--ohne-hud":
@@ -239,12 +254,19 @@ func _ready() -> void:
 			# --shot=FRAME:PFAD  speichert einen Screenshot (für Tests)
 			_shot_frame = int(a.substr(7).get_slice(":", 0))
 			_shot_path = a.substr(7).substr(a.substr(7).find(":") + 1)
+	var mit_hud: bool = hud.visible
+	if Net.lade.aktiv():
+		# hinter dem Ladebild: nichts zeichnen, nichts rechnen, bis die Welt steht
+		process_mode = Node.PROCESS_MODE_DISABLED
+		visible = false
+		hud.visible = false
 	if is_host:
 		var ok := false
 		if str(Net.session.get("save", "")) != "":
+			await _lade_schritt("Deine Welt wird ausgegraben …", 0.4)
 			ok = load_game(Net.session.save)
 		if not ok:
-			_new_world(int(Net.session.get("seed", 0)))
+			await _new_world(int(Net.session.get("seed", 0)))
 		var my_name: String = Net.session.get("name", "Knolle")
 		peer_names[1] = my_name
 		_ensure_inv(my_name)
@@ -252,15 +274,21 @@ func _ready() -> void:
 		my_weapons = weapons_owned[my_name]
 		my_pick = picks[my_name]
 		_recompute_unlocks()
-		_build_background()
+		await _lade_schritt("Berge und Wälder wachsen …", 0.75)
+		var fern = await _im_hintergrund(_hintergrund_daten)
+		await _lade_schritt("Licht fällt in die Höhlen …", 0.92)
+		_build_background(fern)
 		if "--night" in OS.get_cmdline_user_args():
 			day_t = float(Defs.day.night_from) - 0.0002
 		_spawn_local(1, my_name)
+		if _test_boss != "":
+			bosse.probe(_test_boss)
 		local.set_hp(float(hp[my_name]))
 		if beds.has(my_name):
 			local.position = Vector2(beds[my_name]) * CELL
 			cam.position = local.position
 		initialized = true
+		_lade_ende(mit_hud)
 		if ok:
 			hud.toast("Welt „%s“ · Seed %d" % [save_name, seed_value])
 			if _legacy:
@@ -268,9 +296,71 @@ func _ready() -> void:
 		else:
 			hud.toast("Mana sickert in die Erde … du erwachst.", 5.0)
 	else:
-		hud.toast("Lade Welt vom Host …", 30.0)
-		rpc_id(1, "req_hello", str(Net.session.get("name", "Knolle")), Defs.mod_signature)
-		rpc_id(1, "req_figur", my_figur())
+		Net.lade.schritt("Die Welt deines Hosts kommt an …", 0.5)
+		# der Host steckt vielleicht selbst noch im Ladebild: nachfragen, bis die Welt da ist
+		while not initialized:
+			rpc_id(1, "req_hello", str(Net.session.get("name", "Knolle")), Defs.mod_signature)
+			rpc_id(1, "req_figur", my_figur())
+			for i in 30:
+				await get_tree().create_timer(0.1).timeout
+				if initialized or not is_inside_tree():
+					break
+			if not is_inside_tree():
+				return
+		_lade_ende(mit_hud)
+
+
+# ---------------------------------------------------------------- Ladebildschirm (siehe lade.gd)
+
+var _faden: Thread
+
+
+## Text und Balken zeigen, bevor der Rechner kurz beschäftigt ist
+func _lade_schritt(text: String, anteil: float) -> void:
+	if not Net.lade.aktiv():
+		return
+	Net.lade.schritt(text, anteil)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+## f in einem eigenen Faden rechnen, damit das Ladebild weiterläuft. f darf nur rechnen, keine Knoten anfassen.
+func _im_hintergrund(f: Callable) -> Variant:
+	if not Net.lade.aktiv():
+		return f.call()
+	_faden = Thread.new()
+	_faden.start(f)
+	while _faden.is_alive():
+		await get_tree().process_frame
+	var r = _faden.wait_to_finish()
+	_faden = null
+	return r
+
+
+func _lade_ende(mit_hud: bool) -> void:
+	process_mode = Node.PROCESS_MODE_INHERIT
+	visible = true
+	hud.visible = mit_hud
+	if Net.lade.aktiv():
+		for i in 8:          # die ersten Bilder laden Texturen nach und ruckeln
+			await get_tree().process_frame
+	Net.lade.fertig()
+
+
+func _exit_tree() -> void:
+	if _faden and _faden.is_started():
+		_faden.wait_to_finish()
+
+
+## Vorschaubild für das Hauptmenü: die Welt ohne Oberfläche (beim Öffnen des Pausenmenüs)
+func vorschau() -> void:
+	if not is_host or not initialized or not hud.visible or DisplayServer.get_name() == "headless":
+		return
+	hud.visible = false
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	hud.visible = true
+	WorkerThreadPool.add_task(load("res://scripts/welten.gd").bild_sichern.bind(save_name, img))
 
 
 ## Weltgröße setzen (neue Welt, alter Spielstand, Beitritt) und die Kamera anpassen
@@ -289,7 +379,9 @@ func _new_world(s: int) -> void:
 		save_name = "welt_%d" % s
 	_apply_world_size(world.NEW_W, world.NEW_H)
 	var t0 := Time.get_ticks_msec()
-	var info: Dictionary = WorldGen.generate(world, s)
+	await _lade_schritt("Fels, Erde und Adern schichten sich auf …", 0.3)
+	var info: Dictionary = await _im_hintergrund(func(): return WorldGen.generate(world, s))
+	await _lade_schritt("Die Mutterpotato schlägt Wurzeln …", 0.65)
 	if _smoke:
 		print("SMOKE worldgen ms: ", Time.get_ticks_msec() - t0)
 		if OS.has_environment("POTATRY_MAPPNG"):
@@ -304,6 +396,8 @@ func _new_world(s: int) -> void:
 	var z: Vector2i = info.ziel
 	map_version = WorldGen.MAP_VERSION
 	machines.create("mutterknolle", z.x, z.y, 1, 0)
+	var hz: Vector2i = info.herz
+	machines.create("erdherz", hz.x - int(Defs.machines["erdherz"].w) / 2, hz.y - int(Defs.machines["erdherz"].h), 1, 0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = s + 17
 	for c in info.chests:
@@ -315,10 +409,11 @@ func _new_world(s: int) -> void:
 	tech_prog = {}
 	day_t = float(Defs.day.start)
 	nights = 0
-	evo.setze([5, 0, 0])
+	evo.setze([6, 0, 0])
 	lade_teile({})
 	mana.lade({})
 	sterne.lade({})
+	bosse.setze_hoehlen(info.get("bossraeume", []))
 	quests.lade({})
 	_recompute_unlocks()
 	fabrik.lege_adern(s)
@@ -349,49 +444,50 @@ func _fill_chest(m: Dictionary, t: int, rng: RandomNumberGenerator) -> void:
 			m.n += m.buf[id]
 
 
-## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
-func _build_background() -> void:
-	RenderingServer.set_default_clear_color(Color("#78a8f4"))
-	world.setze_planet(map_version)
-	surf.resize(world.W)
+## Alles Gerechnete für Himmel, Horizont und Höhlenwand (ohne Knoten, läuft beim Laden in einem eigenen Faden)
+func _hintergrund_daten() -> Array:
+	var ober := PackedInt32Array()
+	ober.resize(world.W)
 	var gras := PackedByteArray()
 	gras.resize(world.W)
-	var biom := Image.create(world.W, 2, false, Image.FORMAT_RGBA8)
-	var himmel := PackedInt32Array()
-	himmel.resize(world.W)
+	var biom := Image.create(world.W, 3, false, Image.FORMAT_RGBA8)
 	for x in world.W:
-		surf[x] = WorldGen.surface_at(x, map_version)
+		ober[x] = WorldGen.surface_at(x, map_version)
 		var b: Dictionary = WorldGen.biome_look(x, map_version)
 		gras[x] = int(b.gras)
 		biom.set_pixel(x, 0, b.huegel)
 		biom.set_pixel(x, 1, WorldGen.biome_mix(x, map_version))
-		himmel[x] = WorldGen.himmel_bis(x, map_version)
-	world.set_surface(surf, gras)
+		biom.set_pixel(x, 2, Color8(WorldGen.himmel_bis(x, map_version) / 2, 0, 0))
 	var bw: int = world.W
 	var bh: int = world.H
-	var rock: PackedByteArray = WorldGen.rock_texture(bw / 2, bh / 2)
 	var vein: PackedByteArray = WorldGen.noise_bytes(55, 0.016, bw / 2, bh / 2, func(n):
 		n.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 		n.fractal_octaves = 3)
-	var buf := PackedByteArray()
-	buf.resize(bw * bh * 3)
-	for y in bh:
-		for x in bw:
-			var i := (y / 2) * (bw / 2) + x / 2
-			var o := (y * bw + x) * 3
-			buf[o] = rock[i]
-			buf[o + 1] = vein[i]
-			buf[o + 2] = himmel[x] / 2
+	return [biom, vein, gras, ober]
+
+
+## Himmel in der Dämmerung der Mana-Welt, ferne Basaltberge, dahinter der dunkle Fels mit Manaadern
+func _build_background(fern = null) -> void:
+	RenderingServer.set_default_clear_color(Color("#78a8f4"))
+	world.setze_planet(map_version)
+	if fern == null:
+		fern = _hintergrund_daten()
+	var biom: Image = fern[0]
+	var vein: PackedByteArray = fern[1]
+	surf = fern[3]
+	world.set_surface(surf, fern[2])
+	var bw: int = world.W
+	var bh: int = world.H
 	if _bg:
 		_bg.queue_free()
 	_bg = Sprite2D.new()
-	var img := Image.create(bw * 2, bh * 2, false, Image.FORMAT_L8)
-	_bg.texture = ImageTexture.create_from_image(img)
+	_bg.texture = ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_L8))
+	_bg.scale = Vector2(bw * CELL, bh * CELL)
 	_bg.centered = false
 	_bg.z_index = -10
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://grafik/hintergrund.gdshader")
-	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
+	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw / 2, bh / 2, false, Image.FORMAT_L8, vein)))
 	for k in ["fels", "erde", "berge"]:
 		mat.set_shader_parameter("w_" + k, load("res://grafik/welt_%s.png" % k))
 	mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
@@ -399,6 +495,8 @@ func _build_background() -> void:
 	mat.set_shader_parameter("licht0", world.licht0)
 	mat.set_shader_parameter("planet", 1 if world.leicht else 2 if world.frost else 0)
 	mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
+	mat.set_shader_parameter("tief", int(map_version == 4))
+	world.setze_tief(map_version == 4)
 	_bg.material = mat
 	add_child(_bg)
 	move_child(_bg, 0)
@@ -447,6 +545,7 @@ var _quit_after := 0
 var _shot_path := ""
 var _test_stufe := -1             # --stufe=N: neue Welt beginnt auf dieser Evolutionsstufe
 var _test_figur := ""             # --figur=KEY: eigene Figur (für Bildschirmfotos)
+var _test_boss := ""        # --boss=ruebrecht | kuerbrand | zwiebold | raum
 var _test_schau := false          # --schau: alle Maschinen und Gegner über dem Start aufbauen
 var _test_figuren := false        # --figuren: alle Figuren nebeneinander zeigen
 var _test_pos := Vector2(-1, -1)   # --pos=X,Y (Zellen): Spieler für Bildschirmfotos dorthin setzen
@@ -472,6 +571,7 @@ func _physics_process(_dt: float) -> void:
 		mana.tick()
 		siegel.tick()
 		sterne.tick()
+		bosse.tick()
 		quests.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
@@ -496,6 +596,7 @@ func _physics_process(_dt: float) -> void:
 		if _frame % NET_EVERY == 0 and local:
 			rpc_id(1, "rx_pstate", local.position, local.flags, local.aim, local.weapon, local.root_points())
 	_dig_cd = maxf(0.0, _dig_cd - 1.0 / 60.0)
+	_auf_cd = maxf(0.0, _auf_cd - 1.0 / 60.0)
 	_attack_cd = maxf(0.0, _attack_cd - 1.0 / 60.0)
 	if _quit_after > 0 and "--test-actions" in OS.get_cmdline_user_args():
 		if _frame == 60:
@@ -672,6 +773,9 @@ func _feature_step() -> void:
 		1265:
 			# Steinschleuder bauen und auf eine Tomate schießen
 			req_craft("schleuder")
+			_check("ohne Werkbank keine Waffe", not my_weapons.has("schleuder"))
+			req_build("werkbank", 490, 114, 1, 0)
+			req_craft("schleuder")
 			_check("Steinschleuder hergestellt", my_weapons.has("schleuder"), my_weapons)
 			var t: Dictionary = {"id": 9998, "type": "kirschtomate", "x": 474.0, "y": 119.0, "vx": 0.0, "vy": 0.0, "hp": 5.0, "cd": 999, "jt": 999, "ground": true, "face": 1}
 			mobs.list.append(t)
@@ -716,6 +820,10 @@ func _process(dt: float) -> void:
 		print("SHOT ", _shot_path)
 		_shot_path = ""
 	if _quit_after > 0 and _frame >= _quit_after:
+		if "--test-speichern" in OS.get_cmdline_user_args():
+			_quit_after = 0
+			await vorschau()
+			save_game(true)
 		print("NETTEST host=%s players=%d machines=%d inv=%s chunks_ok=%s night=%s mobs=%d hp=%d" % [is_host, players.size(), machines.list.size(), my_inv, world.cells.count(0) < world.cells.size(), is_night(), mobs.list.size(), int(local.hp)])
 		get_tree().quit()
 		_quit_after = 0
@@ -827,8 +935,6 @@ func _unhandled_input(ev: InputEvent) -> void:
 			raster.schalte()
 		elif ev.is_action("waffe"):
 			_cycle_weapon()
-		elif ev.is_action("werkbank"):
-			hud.toggle_craft()
 		elif ev.is_action("cfg_nehmen"):
 			_take_cfg()
 		elif ev.is_action("cfg_geben") and _cfg_clip.is_empty():
@@ -839,6 +945,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			rotate_build(-45 if k.shift_pressed else 45)
 		elif ev.is_action("material"):
 			cycle_spray(1)
+		elif ev.is_action("benutzen") and hud.craft_offen():
+			hud.toggle_craft()
 		elif ev.is_action("benutzen"):
 			use_machine(machines.at_cell(_mouse_cell().x, _mouse_cell().y))
 		elif ev.is_action("abreissen"):
@@ -859,6 +967,26 @@ func rotate_build(step: int) -> void:
 		build_dir = -build_dir
 
 
+## Steht eine Werkbank in Reichweite? (Weltposition)
+func an_werkbank(pos: Vector2) -> bool:
+	for m in machines.list.values():
+		if m.beh == "werkbank" and _bank_nah(m, pos):
+			return true
+	return false
+
+
+func _bank_nah(m: Dictionary, pos: Vector2) -> bool:
+	return pos.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) <= STORE_RANGE * CELL
+
+
+func _darf_werken(pid: int) -> bool:
+	var p: Node2D = players.get(pid)
+	if p != null and an_werkbank(p.position):
+		return true
+	_toast_to(pid, "Dafür musst du an einer Werkbank stehen.")
+	return false
+
+
 func use_machine(m: Dictionary) -> void:
 	if m.is_empty() or m.beh == "tuer":
 		return
@@ -866,8 +994,15 @@ func use_machine(m: Dictionary) -> void:
 		_send("req_sleep", [m.id])
 	elif m.beh == "truhe":
 		_send("req_open", [m.id])
-	elif m.beh == "lager":
+	elif m.beh in ["lager", "ziel"]:
 		hud.lager.auf(m.id)
+	elif m.beh == "erdherz":
+		_send("req_herz", [m.id])
+	elif m.beh == "werkbank":
+		if _bank_nah(m, local.position):
+			hud.toggle_craft()
+		else:
+			hud.toast("Geh näher heran: %s." % Defs.machines[m.type].name, 2.0)
 	else:
 		hud.open_config(m.id)
 
@@ -932,7 +1067,10 @@ func _pad_button(b: int) -> void:
 			if is_edit_tool(tool):
 				_next_edit()
 			else:
-				_pad_use()
+				# liegt am Fadenkreuz etwas Loses, sammelt X es auf (_handle_tools)
+				var mz := _mouse_cell()
+				if not machines.at_cell(mz.x, mz.y).is_empty() or sammel_ziel(aim_pos()).x < 0:
+					_pad_use()
 		JOY_BUTTON_B:
 			set_tool("")
 		JOY_BUTTON_LEFT_STICK:
@@ -1081,7 +1219,7 @@ func _give_cfg(m: Dictionary) -> void:
 	hud.toast("Einstellungen übertragen.", 1.2)
 
 
-# ---------------------------------------------------------------- Lagertruhe
+# ---------------------------------------------------------------- Lagertruhe und Vorrat der Mutterpotato
 
 const STORE_RANGE := 60.0
 
@@ -1095,10 +1233,10 @@ func req_store(id: int, how: String, mat: int, anzahl: int = 0) -> void:
 	var inv = _inv_for(pid)
 	var p: Node2D = players.get(pid)
 	var m: Dictionary = machines.list.get(id, {})
-	if inv == null or p == null or m.is_empty() or m.beh != "lager":
+	if inv == null or p == null or m.is_empty() or not m.beh in ["lager", "ziel"]:
 		return
 	if p.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) > STORE_RANGE * CELL:
-		_toast_to(pid, "Geh näher an die Lagertruhe.")
+		_toast_to(pid, "Geh näher heran: %s." % Defs.machines[m.type].name)
 		return
 	var into := how in ["alles", "gleiches", "rein"]
 	if int(m.get("sg", 0)) > 0:
@@ -1150,20 +1288,41 @@ func dig_target(to: Vector2) -> Dictionary:
 		if not world.inside(x, y):
 			continue
 		var c: int = world.cells[y * world.W + x]
-		if c == 0 or c == Defs.MACH or world.is_liquid(x, y):
-			continue
+		if c == 0 or c == Defs.MACH or world.is_liquid(x, y) or world.is_loose(x, y):
+			continue        # was schon lose liegt, hält die Spitzhacke nicht auf
 		if c >= world.FIXED and Defs.passable[c & 127] == 1 and s < l - r:
 			continue        # Bäume und Wurzeln davor nur, wenn man auf sie zeigt
 		var m := c & 127
-		var hard: bool = Defs.hardness[m] == 0 or c >= world.FIXED and Defs.level[m] > int(t.get("level", 0))
+		var hard: bool = Defs.hardness[m] == 0 or c >= world.FIXED and Defs.level[m] > hacke_level(my_pick)
 		return {"x": x, "y": y, "hard": m if hard else 0}
 	return {"x": int(floor(p.x)), "y": int(floor(p.y)), "hard": 0}
+
+
+## Wo wird aufgesammelt? Loses Material an der Maus, sonst das erste auf dem Weg dorthin. (-1, -1) = nichts da
+func sammel_ziel(to: Vector2) -> Vector2i:
+	var o: Vector2 = local.hand_pos() / CELL
+	var v := to / CELL - o
+	var l := minf(v.length(), float(Defs.tools.get(my_pick, {}).get("reach", 30)))
+	var d := v.normalized()
+	var z := Vector2i((o + d * l).floor())
+	for q in _dig_offsets:
+		if q.length_squared() > AUF_R * AUF_R:
+			break
+		if world.is_loose(z.x + q.x, z.y + q.y):
+			return z
+	var s := 0.0
+	while s <= l:
+		var c := Vector2i((o + d * s).floor())
+		if world.is_loose(c.x, c.y):
+			return c
+		s += 0.5
+	return Vector2i(-1, -1)
 
 
 ## F: Waffe ziehen, nochmal F: nächste Waffe
 func _cycle_weapon() -> void:
 	if my_weapons.is_empty():
-		hud.toast("Du hast keine Waffe. C öffnet die Werkbank.")
+		hud.toast("Du hast keine Waffe. Waffen baust du an der Werkbank.")
 		return
 	if tool != "*waffe":
 		if weapon == "" or not my_weapons.has(weapon):
@@ -1178,7 +1337,7 @@ func _cycle_weapon() -> void:
 ## Eine bestimmte Waffe ziehen (Leiste)
 func use_weapon(key: String) -> void:
 	if not my_weapons.has(key):
-		hud.toast("%s hast du noch nicht. C öffnet die Werkbank." % Defs.weapons[key].name)
+		hud.toast("%s hast du noch nicht. Waffen baust du an der Werkbank." % Defs.weapons[key].name)
 		return
 	weapon = key
 	set_tool("*waffe")
@@ -1192,6 +1351,50 @@ func build_list() -> Array:
 	return out
 
 
+## Finale in der Tiefe: Das Erdherz nimmt, was es noch braucht, und schlägt, wenn es alles hat
+@rpc("any_peer", "call_remote", "reliable")
+func req_herz(id: int) -> void:
+	if not is_host or not evo.arme():
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	var m: Dictionary = machines.list.get(id, {})
+	if inv == null or p == null or m.is_empty() or m.beh != "erdherz" or p.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) > 60.0 * CELL:
+		return
+	if fabrik.herz:
+		_toast_to(pid, "Das Erdherz schlägt. Alle Adern daheim geben das Doppelte.")
+		return
+	var gab := 0
+	var fehlt: Dictionary = fabrik.herz_fehlt(m)
+	for k in fehlt:
+		var n := mini(int(fehlt[k]), int(inv.get(k, 0)))
+		if n > 0:
+			inv[k] = int(inv[k]) - n
+			m.buf[k] = int(m.buf.get(k, 0)) + n
+			gab += n
+	if gab > 0:
+		_mark_inv(pid)
+		_machine_dirty[m.id] = true
+	fehlt = fabrik.herz_fehlt(m)
+	if fehlt.is_empty():
+		fabrik.herz = true
+		for peer in ready_peers:
+			rpc_id(peer, "rx_herz")
+		mobs._play(["mana_klein", m.x + m.w * 0.5, m.y + m.h * 0.5])
+		_broadcast_toast("Das Erdherz schlägt wieder! Alle Adern geben von jetzt an das Doppelte.")
+		return
+	var l: Array = []
+	for k in fehlt:
+		l.append("%d %s" % [fehlt[k], Defs.mat_name(k)])
+	_toast_to(pid, "Das Erdherz schläft noch. Es fehlen: " + ", ".join(l))
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_herz() -> void:
+	fabrik.herz = true
+
+
 ## Spitzhacken, die es in dieser Welt gibt
 func tool_list() -> Array:
 	return Defs.tool_order.filter(func(k): return int(Defs.tools[k].get("regeln", 0)) <= evo.regeln)
@@ -1199,10 +1402,27 @@ func tool_list() -> Array:
 
 ## Ist die Tiefe durch hartes Gestein in Schichten geteilt? (Welten ab 1.0, nur daheim)
 func schichten() -> bool:
-	return evo.regeln >= 5 and map_version == WorldGen.MAP_VERSION
+	return evo.regeln >= 5 and map_version in [3, 4]
 
 
-## Schicht an einer Stelle (Zellen): 0 = oben, 1 = mittlere Tiefe, 2 = tiefste Schicht
+## Härtestes Gestein, das diese Spitzhacke bricht. Ab der Sternenzeit kommt die Runenspitzhacke auch durch die Herzschale.
+func hacke_level(key: String) -> int:
+	var l := int(Defs.tools.get(key, {}).get("level", 0))
+	return l + 1 if l >= 4 and tier >= 7 else l
+
+
+## Was braucht man für dieses Gestein? ("" = geht gar nicht)
+func hacke_fuer(mat: int) -> String:
+	for k in tool_list():
+		if hacke_level(k) >= Defs.level[mat]:
+			return str(Defs.tools[k].name)
+	for k in tool_list():
+		if int(Defs.tools[k].level) == 4 and Defs.level[mat] == 5:
+			return "%s in der Sternenzeit" % Defs.tools[k].name
+	return ""
+
+
+## Schicht an einer Stelle (Zellen): 0 = oben, dann eine Nummer je harter Grenze
 func schicht(c: Vector2) -> int:
 	return WorldGen.schicht(c.x, c.y) if schichten() else 0
 
@@ -1213,7 +1433,7 @@ var _schicht_zuletzt := 0
 func _melde_schicht() -> void:
 	var L := schicht(local.position / CELL)
 	if L > _schicht_zuletzt:
-		hud.toast(["", "Mittlere Tiefe: Faulige streifen hier umher und sind stärker.", "Tiefste Schicht: Hier hausen die stärksten Faulige."][L], 5.0)
+		hud.toast(WorldGen.schicht_text(L, map_version), 5.0)
 	_schicht_zuletzt = L
 
 
@@ -1229,6 +1449,32 @@ func cycle_spray(d: int) -> void:
 	spray_mat = ids[posmod(i + d, ids.size())] if i >= 0 else ids[0]
 
 
+## Was liegt unter der Maus? [Material-ID, Art] mit Art "lose" | "fluessig" | "band"; [] = nichts Bewegliches
+func maus_material() -> Array:
+	var c := _mouse_cell()
+	for q in [Vector2i.ZERO, Vector2i(0, 1)]:
+		# Bandteilchen liegen eine Zeile über dem Band
+		var m: Dictionary = machines.at_cell(c.x, c.y + 1) if q.y == 1 else {}
+		if not m.is_empty() and machines.carries(m) and m.beh == "band":
+			var best := -1
+			var weit := 1.2
+			for i in m.ip.size():
+				var d := absf(machines.band_item_x(m, m.ip[i]) - (c.x + 0.5))
+				if d < weit:
+					weit = d
+					best = int(m.im[i])
+			if best > 0:
+				return [best, "band"]
+	if world.is_loose(c.x, c.y):
+		return [world.get_mat(c.x, c.y), "lose"]
+	if world.is_liquid(c.x, c.y):
+		return [world.get_mat(c.x, c.y), "fluessig"]
+	# fester Boden nur mit gehaltenem Alt, sonst stört das Schild beim Graben
+	if Input.is_action_pressed("fabrik") and world.get_mat(c.x, c.y) > 0 and machines.at_cell(c.x, c.y).is_empty():
+		return [world.get_mat(c.x, c.y), "fest"]
+	return []
+
+
 func _mouse_cell() -> Vector2i:
 	var p := aim_pos()
 	return Vector2i(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
@@ -1241,6 +1487,7 @@ func _handle_tools() -> void:
 	var mc := _mouse_cell()
 	local.aim = mp
 	local.flags &= ~(3 | 32)
+	sammelt = false
 	if not evo.arme() or local.flags & 64:
 		machines.ghost = {}
 		machines.dig_mark = {}
@@ -1254,8 +1501,10 @@ func _handle_tools() -> void:
 	if hud.blocks_mouse():
 		machines.ghost = {}
 		return
-	# Wurzelarme gehen mit jedem Werkzeug
-	if _rmb_edge:
+	# Rechtsklick auf eine Werkbank öffnet sie, sonst Wurzelarme: beides geht mit jedem Werkzeug
+	if _rmb_edge and hover.get("beh", "") == "werkbank" and _bank_nah(hover, local.position):
+		use_machine(hover)
+	elif _rmb_edge:
 		var msg: String = local.shoot_root(mp)
 		if msg != "":
 			hud.toast(msg, 2.0)
@@ -1267,6 +1516,16 @@ func _handle_tools() -> void:
 			local.spray_color = Defs.colors[spray_mat]
 			if _frame % 2 == 0:
 				_send("req_spray", [local.hand_pos(), mp, spray_mat])
+	# E halten: loses Material aufsammeln, geht mit jedem Werkzeug und auch während des Grabens
+	var auf := Vector2i(-1, -1)
+	if not is_edit_tool(tool) and not get_viewport().gui_get_focus_owner() is LineEdit \
+			and (Input.is_action_pressed("benutzen") or Defs.pad.active and Defs.pad.held(JOY_BUTTON_X)):
+		auf = sammel_ziel(mp)
+	if auf.x >= 0:
+		sammelt = true
+		if _auf_cd <= 0.0:
+			_auf_cd = 0.1
+			_send("req_aufsammeln", [auf.x, auf.y])
 	if is_edit_tool(tool):
 		if tool != "*einfuegen":
 			machines.ghost = {}
@@ -1281,6 +1540,8 @@ func _handle_tools() -> void:
 		var t: Dictionary = Defs.tools.get(my_pick, {})
 		var dt := dig_target(mp)
 		machines.dig_mark = {"x": dt.x, "y": dt.y, "r": mini(dig_radius(t), DIG_R), "ok": dt.hard == 0}
+		if sammelt and not _lmb:
+			machines.dig_mark = {"x": auf.x, "y": auf.y, "r": AUF_R, "ok": true}
 		if _lmb and not (local.flags & 2):
 			local.flags |= 1
 			if _dig_cd <= 0.0:
@@ -1442,7 +1703,7 @@ func _schau() -> void:
 	var x0 := spawn.x - 60
 	var y0 := spawn.y - 70
 	var x := x0
-	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "ofen", "stampfer", "bohrer", "lager", "giesserei", "faeller", "wasserrad", "windrad", "pumpe", "kessel", "hammer", "grube", "generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze", "basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport", "rampe", "rakete", "fracht", "heizung"]:
+	for t in ["sieb", "trichter", "verteiler", "werfer", "tuer", "bett", "werkbank", "ofen", "stampfer", "bohrer", "lager", "giesserei", "faeller", "wasserrad", "windrad", "pumpe", "kessel", "hammer", "grube", "generator", "mast", "speicher", "wickler", "eofen", "sensor", "schalter", "bahnhof", "stuetze", "basaltbohrer", "gewaechshaus", "raffinerie", "schleifer", "managlut", "teleport", "rampe", "rakete", "fracht", "heizung"]:
 		var d: Dictionary = Defs.machines[t]
 		var m: Dictionary = machines.create(t, x, y0 - int(d.h), 1, 60)
 		m.prog = 1
@@ -1463,6 +1724,8 @@ func _schau() -> void:
 	o.cfg = {"tier": 0, "guards": [], "open": true}
 	var mx := spawn.x + 18.0
 	for t in Defs.mobs:
+		if Defs.mobs[t].get("boss", false):
+			continue
 		var mm := {"id": mobs.next_id, "type": t, "x": mx, "y": float(spawn.y) - 2.0, "vx": 0.0, "vy": 0.0, "hp": 9999.0, "cd": 999, "jt": 9999, "ground": true, "face": -1}
 		mobs.next_id += 1
 		mobs.list.append(mm)
@@ -1536,7 +1799,7 @@ func init_daten(pid: int, reise: bool = false) -> Dictionary:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(), "sterne": sterne.bild(), "quests": quests.bild(),
+		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(), "sterne": sterne.bild(), "quests": quests.bild(), "bosse": bosse.stand(),
 	}
 	if reise:
 		data.pos = players[pid].position
@@ -1548,6 +1811,8 @@ func req_hello(pname: String, sig: String) -> void:
 	if not is_host:
 		return
 	var pid := _sid()
+	if not initialized or ready_peers.has(pid):
+		return          # noch im Ladebild (der Client fragt wieder) oder schon bedient
 	if sig != Defs.mod_signature:
 		rpc_id(pid, "rx_kick", "Andere Spielversion oder Mods.\nHost: %s\nDu: %s\nIm Hauptmenü unter Optionen → „Jetzt nach Updates suchen“ aktualisieren." % [Defs.mod_signature, sig])
 		return
@@ -1566,6 +1831,8 @@ func req_hello(pname: String, sig: String) -> void:
 	_broadcast_toast("%s ist beigetreten." % pname)
 
 
+## Spitzhacke: Gewachsenes bricht los und bleibt als loses Material liegen. Ins Inventar kommt es erst mit
+## req_aufsammeln. Ausnahmen: Bäume, Flüssigkeiten und Mauern, die nicht als loser Haufen liegen können.
 @rpc("any_peer", "call_remote", "reliable")
 func req_dig(cx: int, cy: int) -> void:
 	if not is_host or not evo.arme():
@@ -1585,7 +1852,7 @@ func req_dig(cx: int, cy: int) -> void:
 		return
 	_dig_at[pid] = now
 	var r := mini(dig_radius(t), DIG_R)
-	var lvl := int(t.get("level", 0))
+	var lvl := hacke_level(str(picks.get(peer_names.get(pid, ""), "holz")))
 	var power := float(t.get("power", 1))
 	var scoop: bool = world.is_liquid(cx, cy)
 	# Bäume fallen als Ganzes – kein loser Schutt. Entscheidend ist, was dem Klick am nächsten liegt:
@@ -1605,11 +1872,10 @@ func req_dig(cx: int, cy: int) -> void:
 	var got := 0
 	var last := 0
 	var hard := 0
+	var lose := false
+	var voll := false
 	for o in _dig_offsets:
 		if o.length_squared() > r * r:
-			break
-		if total >= inv_cap():
-			_hint(pid, "Dein Inventar ist voll.")
 			break
 		var x: int = cx + o.x
 		var y: int = cy + o.y
@@ -1617,28 +1883,76 @@ func req_dig(cx: int, cy: int) -> void:
 			continue
 		if world.is_tree(x, y):
 			continue
+		if world.is_loose(x, y):
+			lose = true
+			continue
+		var pulver: bool = Defs.kind[world.get_mat(x, y)] == Defs.POWDER
+		if not pulver and total >= inv_cap():
+			voll = true
+			continue
 		var m: int = world.take(x, y, lvl, power)
 		if m > 0:
-			inv[m] = int(inv.get(m, 0)) + 1
-			got += 1
-			total += 1
 			last = m
+			if pulver:
+				world.set_cell(x, y, m)
+			else:
+				inv[m] = int(inv.get(m, 0)) + 1
+				got += 1
+				total += 1
 		elif m == -2:
 			hard = world.get_mat(x, y)
 	if got > 0:
 		_mark_inv(pid)
+	if last > 0:
 		mobs._event(["brocken", cx, cy, last])
 	elif hard > 0:
 		mobs._event(["klirr", cx, cy])
-		var need := ""
-		for k in tool_list():
-			if int(Defs.tools[k].get("level", 0)) >= Defs.level[hard]:
-				need = str(Defs.tools[k].name)
-				break
+		var need := hacke_fuer(hard)
 		if Defs.hardness[hard] == 0 or need == "":
 			_hint(pid, "%s lässt sich nicht abbauen." % Defs.mat_name(hard))
 		else:
-			_hint(pid, "%s ist zu hart. Du brauchst: %s (Werkbank, C)" % [Defs.mat_name(hard), need])
+			_hint(pid, "%s ist zu hart. Du brauchst: %s (Werkbank)" % [Defs.mat_name(hard), need])
+	elif voll:
+		_hint(pid, "Dein Inventar ist voll.")
+	elif lose:
+		_hint(pid, "Das liegt schon lose. E (Gamepad: X) halten sammelt es auf.")
+
+
+## Loses Material rund um (cx, cy) ins Inventar nehmen. Gewachsenes bleibt, wo es ist.
+@rpc("any_peer", "call_remote", "reliable")
+func req_aufsammeln(cx: int, cy: int) -> void:
+	if not is_host or not evo.arme():
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	if inv == null or p == null or p.sleeping_bed != 0:
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_auf_at.get(pid, -10000)) < 70:
+		return
+	var t: Dictionary = Defs.tools.get(picks.get(peer_names[pid], ""), {})
+	if p.position.distance_to(Vector2(cx, cy) * CELL) > (float(t.get("reach", 30)) + 14.0) * CELL:
+		return
+	_auf_at[pid] = now
+	var frei := inv_cap() - _inv_total(inv)
+	var last := 0
+	for o in _dig_offsets:
+		if o.length_squared() > AUF_R * AUF_R:
+			break
+		if not world.is_loose(cx + o.x, cy + o.y):
+			continue
+		if frei <= 0:
+			_hint(pid, "Dein Inventar ist voll.")
+			break
+		var m: int = world.take(cx + o.x, cy + o.y)
+		if m > 0:
+			inv[m] = int(inv.get(m, 0)) + 1
+			frei -= 1
+			last = m
+	if last > 0:
+		_mark_inv(pid)
+		mobs._event(["brocken", cx, cy, last])
 
 
 ## Rollende Knolle drückt lockere Erde weg (evolution.gd)
@@ -1754,12 +2068,12 @@ func req_craft_tool(key: String) -> void:
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
-	if inv == null or not key in tool_list():
+	if inv == null or not key in tool_list() or not _darf_werken(pid):
 		return
 	var pname: String = peer_names[pid]
 	if int(Defs.tools[key].level) <= int(Defs.tools[picks[pname]].level):
 		return
-	var cost := Defs.tool_cost_ids(key)
+	var cost := Defs.tool_cost_ids(key, evo.regeln)
 	if not _has(inv, cost):
 		_toast_to(pid, "Zu wenig Material für %s." % Defs.tools[key].name)
 		return
@@ -2056,7 +2370,7 @@ func req_craft(key: String) -> void:
 		return
 	var pid := _sid()
 	var inv = _inv_for(pid)
-	if inv == null or not Defs.weapons.has(key):
+	if inv == null or not Defs.weapons.has(key) or not _darf_werken(pid):
 		return
 	var pname: String = peer_names[pid]
 	var w: Dictionary = Defs.weapons[key]
@@ -2420,7 +2734,7 @@ const CFG_KEYS := {
 	"trichter": ["filter", "interval"],
 	"verteiler": ["mode", "outs"],
 	"werfer": ["angle", "power", "interval", "spread", "ziel"],
-	"lager": ["out"],
+	"lager": ["in", "out"],
 	"prozessor": ["rezept"],
 	"faeller": ["filter"],
 	"sensor": ["was", "ab", "mehr", "kanal"],
@@ -2446,6 +2760,11 @@ func req_config(id: int, cfg: Dictionary, dir: int) -> void:
 			sterne.starte(m, str(cfg.flug), _sid())
 		_machine_dirty[id] = true
 		return
+	if m.beh == "bossraum":
+		if cfg.has("boss"):
+			bosse.waehle(m, str(cfg.boss), str(m.cfg.get("boss", "")))
+		if cfg.has("kampf"):
+			bosse.fordere(m, _sid())
 	siegel.oeffne(int(m.get("sg", 0)))
 	if dir != 0:
 		var nd := 1 if dir > 0 else -1
@@ -2510,7 +2829,8 @@ func apply_cfg(m: Dictionary, cfg: Dictionary) -> void:
 		if m.cfg.has("ziel"):
 			m.cfg.ziel = bool(m.cfg.ziel)
 	if m.beh == "lager":
-		m.cfg.out = str(m.cfg.out)
+		m.cfg["in"] = str(m.cfg.get("in", ""))
+		m.cfg.out = str(m.cfg.get("out", "-"))
 	if m.beh == "trichter":
 		m.cfg.interval = clampi(int(m.cfg.interval), 1, 30)
 	if m.beh == "verteiler":
@@ -2575,6 +2895,8 @@ func _recompute_unlocks() -> void:
 	for i in mini(tier, stufen()):
 		for k in stufe_daten(i).get("unlock", []):
 			unlocked[k] = true
+	if bosse.neu() and not bosse.freunde().is_empty():
+		unlocked["bossraum"] = true
 	_fx = {}
 	for key in tech_done:
 		var d: Dictionary = Defs.tech.get(key, {})
@@ -2776,6 +3098,7 @@ func rx_init(data: Dictionary) -> void:
 	siegel.empfange(data.get("siegel", [{}, []]))
 	sterne.empfange(data.get("sterne", {}))
 	quests.lade(data.get("quests", {}))
+	bosse.lade(data.get("bosse", {}))
 	sterne.abflug = 0
 	mobs.list.clear()
 	hud.close_config()
@@ -2821,6 +3144,12 @@ func rx_abflug(id: int, ziel: String, ticks: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func rx_quests(d: Dictionary) -> void:
 	quests.lade(d)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_bosse(d: Dictionary) -> void:
+	bosse.lade(d)
+	_recompute_unlocks()
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -3110,7 +3439,7 @@ func save_game(quiet: bool = false) -> void:
 		"next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp,
-		"play_t": play_t, "evo": evo.stand(), "mana": mana.stand(), "sterne": sterne.stand(), "quests": quests.bild(),
+		"play_t": play_t, "evo": evo.stand(), "mana": mana.stand(), "sterne": sterne.stand(), "quests": quests.bild(), "bosse": bosse.stand(),
 		"saved": Time.get_datetime_string_from_system(),
 	})
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -3119,6 +3448,7 @@ func save_game(quiet: bool = false) -> void:
 		return
 	f.store_var(data)
 	f.close()
+	load("res://scripts/welten.gd").schreibe(save_name, data)
 	if not quiet:
 		hud.toast("Gespeichert: %s" % save_name)
 
@@ -3151,9 +3481,11 @@ func lade_welt(d: Dictionary) -> bool:
 			cells[i] = lut[c & 127] | (c & 128)
 	world.cells = cells
 	world.owner_map.fill(0)
-	for i in cells.size():
-		if (cells[i] & 127) == Defs.MACH:
+	for c in [Defs.MACH, Defs.MACH | 128]:
+		var i := cells.find(c)
+		while i >= 0:
 			world.cells[i] = 0
+			i = cells.find(c, i + 1)
 	machines.list.clear()
 	for m in d.machines:
 		if not Defs.machines.has(m.type):
@@ -3221,6 +3553,7 @@ func load_game(n: String) -> bool:
 	play_t = float(data.get("play_t", 0.0))
 	mana.lade(data.get("mana", {}))
 	quests.lade(data.get("quests", {}))
+	bosse.lade(data.get("bosse", {}))
 	_recompute_unlocks()
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2
@@ -3238,6 +3571,8 @@ var _legacy := false
 
 func quit_to_menu() -> void:
 	if is_host:
+		if not hud._pause.visible:
+			await vorschau()      # sonst hat es toggle_pause() schon gemacht
 		save_game(true)
 	Net.back_to_menu("")
 

@@ -12,7 +12,10 @@ const FENSTER := 20          # Appetit wird über so viele Sekunden gemessen
 const MESSEN := 300          # Ticks je Messung des Durchsatzes
 
 var game: Node2D
-var adern: Array = []        # [x, y, Material-Key]
+const GROESSE := [4, 13, 17]          # halbe Breite armer, normaler und reicher Adern (Regelwerk 6)
+const MAL_GROESSE := [0.5, 1.0, 2.0]   # so viel gibt jeder Bohrer darauf
+const ART := ["arme Ader", "Ader", "reiche Ader"]
+var adern: Array = []        # [x, y, Material-Key, Größe 0–2 (fehlt in alten Welten = 1)]
 var satt := 0.0              # Sekunden, die der Appetit schon gestillt ist
 var bonus := false           # letzte Stufe wird weiter versorgt: Maschinen laufen ein Viertel schneller
 var zufluss := {}            # mat_id -> Teile pro Minute an die Mutterpotato
@@ -26,7 +29,7 @@ var _busy := {}
 var _plus := {}
 var _minus := {}
 var _t := 0
-var _abgelehnt := {}         # mat_id -> wann zuletzt gemeldet
+var _voll_seit := -99999     # wann zuletzt gemeldet wurde, dass der Vorrat voll ist
 
 
 func _ready() -> void:
@@ -48,6 +51,10 @@ func lege_adern(s: int) -> void:
 	if game.map_version >= 10:
 		_lege_planet(sx, rng)
 		return
+	if game.map_version == 4:
+		_lege_reviere(rng)
+		w.mark_all_dirty()
+		return
 	# rund um den Start liegt von allem Einfachen etwas
 	for a in [["erde", -28, 22], ["knolle", 40, 24], ["stein", -150, 30], ["kohle", 168, 32], ["sand", 232, 36], ["eisenerz", -225, 44], ["kupfererz", 300, 44], ["erde", -290, 26]]:
 		_setze_ader(sx + int(a[1]) + rng.randi_range(-6, 6), int(a[2]) + rng.randi_range(0, 8), a[0], rng)
@@ -65,6 +72,57 @@ func lege_adern(s: int) -> void:
 		i += 1
 		x += rng.randi_range(78, 118)
 	w.mark_all_dirty()
+
+
+## Produktreviere (Kartenversion 4): Was zusammen verarbeitet wird, liegt zusammen. Das Biom sagt, was man dort herstellt,
+## die Schicht, wie weit man im Spiel ist. Am Start ist alles außer Erde und Knollen arm: Für mehr muss man losziehen.
+## [Material, Größe, Anzahl, x von, x bis, y von, y bis]; y unter 300 zählt ab der Oberfläche, sonst ist es die Zeile der Karte.
+const REVIERE := [
+	# Wiese: zum Anfangen
+	["erde", 1, 1, 1500, 1514, 22, 30], ["knolle", 1, 1, 1570, 1582, 24, 32], ["stein", 0, 1, 1400, 1412, 30, 38],
+	["kohle", 0, 1, 1650, 1662, 32, 40], ["sand", 0, 1, 1715, 1727, 36, 44], ["eisenerz", 0, 1, 1345, 1357, 44, 52],
+	# Dschungel: Knollen neben Teichen, also Stärke
+	["knolle", 2, 2, 1000, 1330, 28, 150], ["erde", 1, 1, 980, 1330, 150, 270],
+	# Bambuswald: Eisen, Kohle und der Bergsee, also Stahl. Reicher im Steinreich darunter
+	["eisenerz", 1, 2, 640, 950, 28, 150], ["kohle", 1, 2, 520, 900, 28, 150], ["eisenerz", 2, 1, 640, 950, 640, 1180], ["kohle", 2, 1, 520, 640, 640, 1180],
+	# Savanne: Kupfer und Eisen, also Spulen
+	["kupfererz", 1, 2, 1780, 2260, 28, 150], ["eisenerz", 1, 1, 1830, 2100, 150, 290], ["kupfererz", 2, 1, 2180, 2290, 640, 1180], ["stein", 1, 1, 2100, 2290, 60, 200],
+	# Wüste: Sand, darunter Gold
+	["sand", 2, 2, 2330, 2950, 28, 150], ["golderz", 1, 2, 2320, 3000, 640, 1180], ["kohle", 1, 1, 2500, 2850, 60, 200],
+	# Eisberg: etwas Eisen, darunter das erste Mana
+	["eisenerz", 1, 1, 230, 480, 28, 150], ["manakristall", 1, 1, 60, 480, 640, 1180],
+	# Kristallreich: Mana und Sand beisammen, also Linsen
+	["manakristall", 2, 2, 1180, 1950, 1290, 1840], ["sand", 1, 1, 1250, 1800, 1290, 1840], ["golderz", 2, 1, 2100, 2800, 1290, 1840], ["manakristall", 2, 1, 150, 700, 1290, 1840],
+	# Glutreich: die reichsten Erze
+	["eisenerz", 2, 2, 250, 1350, 1940, 2500], ["kupfererz", 2, 2, 1700, 2900, 1940, 2500],
+	# Herzgrund
+	["golderz", 2, 2, 400, 2700, 2590, 3100], ["manakristall", 2, 2, 700, 2400, 2590, 3100],
+]
+
+
+func _lege_reviere(rng: RandomNumberGenerator) -> void:
+	for r in REVIERE:
+		var n := int(r[2])
+		var breit := float(int(r[4]) - int(r[3])) / n
+		for k in n:
+			for versuch in 60:
+				var x := int(r[3] + breit * k + rng.randf_range(0.04, 0.96) * breit)
+				var y := rng.randi_range(int(r[5]), int(r[6]))
+				if y >= 300:
+					y -= WorldGen.surface_at(x, 4)          # _setze_ader zählt ab der Oberfläche
+				if _setze_ader(x, y, r[0], rng, int(r[1])):
+					break
+
+
+## Lose Brocken rund um eine Ader: je näher, desto dichter. Sie verraten, dass hier etwas liegt.
+func _spuren(c: PackedByteArray, x: int, y: int, mat: int, g: int, ersetzt: Dictionary, rng: RandomNumberGenerator) -> void:
+	for k in [4, 9, 15][g]:
+		var weit := rng.randf_range(22.0, [45.0, 85.0, 125.0][g])
+		var w0 := rng.randf() * TAU
+		var px := x + int(cos(w0) * weit * 1.25)
+		var py := y + int(sin(w0) * weit * 0.8)
+		if py > WorldGen.surface_at(clampi(px, 0, game.world.W - 1), 4) + 8 and not WorldGen.belegt(px, py, 8):
+			WorldGen._blob(c, px, py, rng.randi_range(2, 4) if weit > 60.0 else rng.randi_range(3, 6), mat, ersetzt, rng)
 
 
 ## Fremde Planeten: ihr eigener Rohstoff liegt gleich neben dem Landeplatz
@@ -87,35 +145,46 @@ func _lege_planet(sx: int, rng: RandomNumberGenerator) -> void:
 	game.world.mark_all_dirty()
 
 
-func _setze_ader(x: int, tiefe: int, key: String, rng: RandomNumberGenerator) -> void:
+## g = Größe (0 arm, 1 normal, 2 reich). Gibt zurück, ob sie Platz hatte.
+func _setze_ader(x: int, tiefe: int, key: String, rng: RandomNumberGenerator, g: int = 1) -> bool:
 	var w: Node2D = game.world
 	var mat := Defs.mid(key)
 	if mat <= 0 or x < 30 or x > w.W - 30:
-		return
+		return false
 	var y := WorldGen.surface_at(x, game.map_version) + tiefe
 	# sitzt die Ader in einer Höhle, rutscht sie in den Boden darunter
 	for k in 60:
 		if y >= w.H - 20:
-			return
+			return false
 		if w.cells[y * w.W + x] >= 128 and w.cells[(y - 8) * w.W + x] >= 128:
 			break
 		y += 4
 	if w.cells[y * w.W + x] < 128:
-		return
+		return false
+	var neue_karte: bool = game.map_version == 4
+	if neue_karte and WorldGen.belegt(x, y, 22):
+		return false
 	if Defs.level[w.cells[y * w.W + x] & 127] >= 2 and game.schichten():
 		for i in WorldGen.GRENZEN.size():      # nicht in eine harte Grenze legen, sondern darunter
 			if absi(y - WorldGen.grenze(i, x)) < WorldGen.GRENZ_HALB + 8:
 				y = WorldGen.grenze(i, x) + WorldGen.GRENZ_HALB + 10
 	for a in adern:
 		if absi(a[0] - x) < ADER_HALB * 2 + 6 and absi(a[1] - y) < 60:
-			return
-	adern.append([x, y, key])
+			return false
+	adern.append([x, y, key, g] if neue_karte else [x, y, key])
 	var ersetzt := {}
 	for m in ["erde", "stein", "sand", "sandstein", "schnee", "eis", "basalt", "mondstaub", "mondgestein"]:
 		ersetzt[Defs.mid(m)] = true
 	var c: PackedByteArray = w.cells
-	WorldGen._blob(c, x, y, 7, mat, ersetzt, rng)
+	WorldGen._blob(c, x, y, [5, 7, 11][g], mat, ersetzt, rng)
+	if neue_karte:
+		_spuren(c, x, y, mat, g, ersetzt, rng)
 	w.cells = c
+	return true
+
+
+func groesse(i: int) -> int:
+	return int(adern[i][3]) if i >= 0 and i < adern.size() and adern[i].size() > 3 else 1
 
 
 func bohrtiefe(type: String = "bohrer") -> int:
@@ -132,15 +201,37 @@ func ader_unter(x: int, y: int, w: int, type: String = "bohrer") -> int:
 	var nur_mana: bool = str(Defs.machines[type].behavior) == "managlut"
 	for i in adern.size():
 		var a: Array = adern[i]
-		if absf(x + w * 0.5 - a[0]) > ADER_HALB or a[1] < y or a[1] - y > bohrtiefe(type) or nur_mana and a[2] != "manakristall":
+		if absf(x + w * 0.5 - a[0]) > GROESSE[groesse(i)] or a[1] < y or a[1] - y > bohrtiefe(type) or nur_mana and a[2] != "manakristall":
 			continue
 		if best < 0 or (a[1] > adern[best][1] if tiefste else a[1] < adern[best][1]):
 			best = i
 	return best
 
 
-func ader_rate(type: String = "bohrer") -> float:
-	return ADER_RATE * float(Defs.machines[type].get("mal_ader", 1.0)) * maxf(1.0, game.fx("mal_tempo_bohrer", 1.0))
+## ader = Nummer der Ader (-1 = eine normale)
+func ader_rate(type: String = "bohrer", ader: int = -1) -> float:
+	return ADER_RATE * float(MAL_GROESSE[groesse(ader)]) * (2.0 if herz_wach() else 1.0) * float(Defs.machines[type].get("mal_ader", 1.0)) * maxf(1.0, game.fx("mal_tempo_bohrer", 1.0))
+
+
+## Schlägt das Erdherz ganz unten in der Welt? Dann geben alle Adern das Doppelte.
+func herz_wach() -> bool:
+	return herz
+
+
+var herz := false
+
+
+## Was das Erdherz verlangt, bevor es schlägt
+const HERZ_WILL := {"hartwurz": 30, "glutkern": 30, "runenschale": 30, "manalinse": 200, "treibstoff": 200}
+
+
+func herz_fehlt(m: Dictionary) -> Dictionary:
+	var f := {}
+	for k in HERZ_WILL:
+		var id := Defs.mid(k)
+		if id > 0 and int(m.buf.get(id, 0)) < int(HERZ_WILL[k]):
+			f[id] = int(HERZ_WILL[k]) - int(m.buf.get(id, 0))
+	return f
 
 
 ## Bohrer auf einer Ader: liefert gleichmäßig und für immer. false = keine Ader, normal weitergraben.
@@ -156,7 +247,7 @@ func bohre(m: Dictionary, platz: int) -> bool:
 	if m.n >= platz:
 		return true
 	arbeitet(m)
-	m.ak = float(m.get("ak", 0.0)) + ader_rate(m.type) / 3600.0
+	m.ak = float(m.get("ak", 0.0)) + ader_rate(m.type, int(m.ader)) / 3600.0
 	while m.ak >= 1.0:
 		m.ak -= 1.0
 		var mat := Defs.mid(str(adern[m.ader][2]))
@@ -200,7 +291,7 @@ func _auswerten() -> void:
 	var f := 3600.0 / MESSEN
 	var neue := {}
 	for m in game.machines.list.values():
-		if m.beh in ["wand", "tuer", "bett", "truhe", "ziel", "windrad", "wasserrad", "kessel", "rohr", "grube", "generator", "mast", "speicher", "sensor", "schalter", "stuetze", "managlut", "rakete", "heizung"]:
+		if m.beh in ["wand", "tuer", "bett", "werkbank", "truhe", "ziel", "windrad", "wasserrad", "kessel", "rohr", "grube", "generator", "mast", "speicher", "sensor", "schalter", "stuetze", "managlut", "erdwaerme", "erdherz", "rakete", "heizung"]:
 			continue
 		if int(m.get("sg", 0)) > 0:
 			neue[m.id] = raten.get(m.id, [0.0, -1.0])      # versiegelt: die gemessenen Werte gelten weiter
@@ -266,12 +357,12 @@ func leistung(type: String) -> String:
 			return "Wärmt %d Zellen weit." % int(game.sterne.WARM.heizung)
 		"teleport":
 			return "Schafft mit vollem Antrieb 3600 Teile pro Minute."
-		"windrad", "wasserrad", "kessel", "managlut":
+		"windrad", "wasserrad", "kessel", "managlut", "erdwaerme":
 			var ghost: Dictionary = game.machines.ghost
 			var s := "Antrieb bis %d, reicht %d Zellen weit." % [int(d.liefert), int(d.reichweite)]
 			if ghost.get("type", "") == type and ghost.has("x"):
 				var k: float = game.antrieb.leistung(type, ghost.x, ghost.y)
-				s += (" Hier: %.1f" % k) if k > 0.0 else (" Hier ist kein Wasser." if type == "wasserrad" else " Keine Manakristall-Ader darunter." if type == "managlut" else " Hier ist kein freier Himmel.")
+				s += (" Hier: %.1f" % k) if k > 0.0 else (" Hier ist kein Wasser." if type == "wasserrad" else " Keine Manakristall-Ader darunter." if type == "managlut" else " Hier ist zu wenig Lava darunter." if type == "erdwaerme" else " Hier ist kein freier Himmel.")
 			return s
 		"generator":
 			return "Liefert bis %d Strom bei %d Antrieb." % [int(d.strom), int(d.kraft)]
@@ -322,8 +413,8 @@ func geliefert(mat: int) -> void:
 	_minus[mat] = int(_minus.get(mat, 0)) + 1
 
 
-## Was die Mutterpotato gerade annimmt (Regelwerk 5): Lieferungen offener Quests, die laufende Forschung und ihren Appetit,
-## sobald die Stufe in einer Quest dran ist. Nie mehr als nötig, damit nichts Wertvolles verschwindet.
+## Was bei der Mutterpotato gerade zählt (Regelwerk 5); alles andere kommt nur in ihren Vorrat: Lieferungen offener Quests, die laufende Forschung und ihren Appetit,
+## sobald die Stufe in einer Quest dran ist. Nie mehr als nötig.
 func _hunger(dank: bool) -> Array:
 	var l: Array = []
 	if game.quests.stufe_dran:
@@ -366,10 +457,14 @@ func will(m: Dictionary, mat: int) -> bool:
 		for i in range(1 if _ring.size() >= FENSTER else 0, _ring.size()):
 			da += int(_ring[i].get(mat, 0))
 		return da < ceili(soll * FENSTER / 60.0)
-	if _t - int(_abgelehnt.get(mat, -9999)) > 3600:
-		game._broadcast_toast("Die Mutterpotato braucht gerade kein %s. Behalte es, sie nimmt nur an, was Quest oder Forschung verlangen." % Defs.mat_name(mat))
-		_abgelehnt[mat] = _t
 	return false
+
+
+## Ihr Vorrat ist voll und etwas ging verloren: höchstens alle zehn Minuten melden, der Balken zeigt es ohnehin
+func vernichtet() -> void:
+	if _t - _voll_seit > 36000:
+		_voll_seit = _t
+		game._broadcast_toast("Der Vorrat der Mutterpotato ist voll. Was jetzt noch ankommt, wird vernichtet.")
 
 
 func _gestillt(a: Dictionary) -> bool:
@@ -411,17 +506,18 @@ func _sekunde() -> void:
 # ---------------------------------------------------------------- Speichern und Zeichnen
 
 func stand() -> Dictionary:
-	return {"adern": adern, "satt": satt}
+	return {"herz": herz, "adern": adern, "satt": satt}
 
 
 func lade(d: Dictionary) -> void:
 	adern = Array(d.get("adern", []))
+	herz = bool(d.get("herz", false))
 	satt = float(d.get("satt", 0.0))
 	raten = {}
 	bilanz = {}
 	_ring = []
 	_jetzt = {}
-	_abgelehnt = {}
+	_voll_seit = -99999
 	zufluss = {}
 	bonus = false
 
@@ -450,9 +546,10 @@ func _draw() -> void:
 		var col: Color = Defs.colors[mat].lightened(0.25)
 		var puls := 0.5 + 0.5 * sin(t * 2.0 + i)
 		var alpha := 0.95 if i == ziel else (0.7 if bohrt else 0.3 + 0.12 * puls)
+		var halb: float = GROESSE[groesse(i)]
 		for k in 16:
 			var w0 := TAU * k / 16.0 + t * 0.15
-			draw_line(c + Vector2(cos(w0) * ADER_HALB * CELL, sin(w0) * 15.0), c + Vector2(cos(w0 + 0.24) * ADER_HALB * CELL, sin(w0 + 0.24) * 15.0), Color(col, alpha), 1.6 if i == ziel else 1.0)
+			draw_line(c + Vector2(cos(w0) * halb * CELL, sin(w0) * 15.0), c + Vector2(cos(w0 + 0.24) * halb * CELL, sin(w0 + 0.24) * 15.0), Color(col, alpha), 1.6 if i == ziel else 1.0)
 		draw_texture_rect(Icons.mat(mat), Rect2(c - Vector2(7, 7), Vector2(14, 14)), false, Color(1, 1, 1, minf(1.0, alpha + 0.2)))
 		if i == ziel:
 			var x: float = (ghost.x + int(Defs.machines[gt].w) * 0.5) * CELL

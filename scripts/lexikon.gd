@@ -32,13 +32,13 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	m.add_child(v)
 	var head := HBoxContainer.new()
-	var title := _label("Lexikon", 20)
+	var title := Style.titel(_label("Lexikon", 20), 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_zurueck = _knopf("Zurück", zurueck)
@@ -175,7 +175,7 @@ func _fundorte(key: String) -> Array:
 	var out: Array = []
 	for f in Defs.fundorte.get(key, []):
 		if f is Dictionary:
-			if int(f.get("ab", 0)) <= game.evo.regeln:
+			if int(f.get("ab", 0)) <= game.evo.regeln and int(f.get("bis", 99)) >= game.evo.regeln:
 				out.append(str(f.text))
 		else:
 			out.append(str(f))
@@ -192,6 +192,8 @@ func _sammle() -> void:
 		for k in c.get("loot", {}):
 			_merke(k)
 	for q in Defs.mobs.values():
+		if int(q.get("regeln", 0)) > game.evo.regeln:
+			continue
 		for k in q.get("drop", {}):
 			_merke(k)
 	var bau: Array = game.build_list()
@@ -316,9 +318,9 @@ func _material(id: int) -> void:
 		_text(o)
 	if not orte.is_empty() and Defs.level[id] > 0 and Defs.hardness[id] > 0:
 		for k in game.tool_list():
-			if int(Defs.tools[k].get("level", 0)) >= Defs.level[id]:
-				var hat: bool = int(Defs.tools.get(game.my_pick, {}).get("level", 0)) >= Defs.level[id]
-				_zeile([Icons.tool(k), "Nötig: %s%s" % [Defs.tools[k].name, " (hast du)" if hat else " oder besser, Werkbank (C)"]])
+			if game.hacke_level(k) >= Defs.level[id]:
+				var hat: bool = game.hacke_level(game.my_pick) >= Defs.level[id]
+				_zeile([Icons.tool(k), "Nötig: %s%s" % [Defs.tools[k].name, " (hast du)" if hat else " oder besser, Werkbank"]])
 				break
 	_adern(key)
 	for r in _rezepte():
@@ -340,7 +342,7 @@ func _material(id: int) -> void:
 			_zeile([Icons.sprite("truhe_%d" % mini(i, 2)), "Truhen %s: %d bis %d Stück" % [wo[mini(i, 2)], n[0], n[1]]])
 	var gegner: Array = []
 	for q in Defs.mobs.values():
-		if q.get("drop", {}).has(key):
+		if q.get("drop", {}).has(key) and int(q.get("regeln", 0)) <= game.evo.regeln:
 			gegner.append("%s (%d)" % [q.name, int(q.drop[key])])
 	if not gegner.is_empty():
 		_text("Lassen Gegner fallen: " + ", ".join(gegner))
@@ -367,13 +369,13 @@ func _material(id: int) -> void:
 		_zeile(["Baustoff für:"] + bau.map(func(t): return "k:" + str(t)))
 	var dinge: Array = []
 	for k in game.tool_list():
-		if Defs.tools[k].get("cost", {}).has(key):
+		if Defs.tool_cost(k, game.evo.regeln).has(key):
 			dinge.append(Defs.tools[k].name)
 	for k in Defs.weapon_order:
 		if Defs.weapons[k].get("cost", {}).has(key):
 			dinge.append(Defs.weapons[k].name)
 	if not dinge.is_empty():
-		_text("Werkbank (C): " + ", ".join(dinge))
+		_text("An der Werkbank: " + ", ".join(dinge))
 	var muni: Array = Defs.weapon_order.filter(func(k): return str(Defs.weapons[k].get("ammo", "")) == key)
 	if not muni.is_empty():
 		_text("Munition für: " + ", ".join(muni.map(func(k): return Defs.weapons[k].name)))

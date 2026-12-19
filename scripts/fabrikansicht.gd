@@ -79,7 +79,7 @@ func _tafel(f: Node2D, eng: Array) -> void:
 	var w := 380.0
 	var h := 62.0 + maxi(1, keys.size()) * 22.0 + (44.0 if not eng.is_empty() else 0.0)
 	var r := Rect2(12.0, size.y - h - 12.0, w, h)
-	draw_style_box(Style.panel(0.92), r)
+	draw_style_box(Style.kasten("leiste"), r)
 	var y := r.position.y + 24.0
 	draw_string(_font, Vector2(r.position.x + 14, y), "Deine Fabrik pro Minute", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.GOLD)
 	y += 22.0

@@ -27,8 +27,8 @@ func _ready() -> void:
 		b.custom_minimum_size = Vector2(150, 0)
 		b.button_pressed = key == aktuell
 		b.tooltip_text = str(d.get("text", ""))
-		b.add_theme_stylebox_override("pressed", Style.box(Color("#1d4450"), Style.GOLD, 2, 6, 6))
-		b.add_theme_stylebox_override("hover_pressed", Style.box(Color("#235260"), Style.GOLD, 2, 6, 6))
+		b.add_theme_stylebox_override("pressed", Style.box(Style.MANA.darkened(0.55), Style.GOLD, 2, 8, 6))
+		b.add_theme_stylebox_override("hover_pressed", Style.box(Style.MANA.darkened(0.45), Style.GOLD, 2, 8, 6))
 		var v := VBoxContainer.new()
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)

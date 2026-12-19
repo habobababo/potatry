@@ -34,7 +34,7 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -42,7 +42,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	var title := Label.new()
 	title.text = "Karte"
-	title.add_theme_font_size_override("font_size", 20)
+	Style.titel(title, 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := Button.new()
@@ -52,7 +52,7 @@ func _ready() -> void:
 	head.add_child(close)
 	v.add_child(head)
 	_feld = Control.new()
-	_feld.custom_minimum_size = Vector2(1140, 300)
+	_feld.custom_minimum_size = Vector2(1140, 300)          # neue, hohe Karten bekommen in toggle() mehr Platz
 	_feld.clip_contents = true
 	_feld.draw.connect(_zeichne)
 	_feld.gui_input.connect(_bedienen)
@@ -70,8 +70,11 @@ func toggle() -> void:
 	visible = on
 	_suche = ""
 	if on:
-		_zoom = 1.0
-		_mitte = Vector2(0.5, 0.5)
+		var hoch: bool = game.world.H > 1000
+		_feld.custom_minimum_size.y = 540 if hoch else 300
+		# hohe Karten öffnen dort, wo man steht
+		_zoom = 1.02 if hoch else 1.0
+		_mitte = game.local.position / CELL / Vector2(game.world.W, game.world.H) if hoch and game.local else Vector2(0.5, 0.5)
 		_zeile = 0
 		_anfang()
 
@@ -83,7 +86,7 @@ func zeige_adern(key: String, bei: Vector2) -> void:
 	if not visible:
 		return
 	_suche = key
-	_zoom = 2.0
+	_zoom = 2.0 if game.world.H < 1000 else 1.3
 	_mitte = bei / Vector2(game.world.W, game.world.H)
 
 
@@ -92,7 +95,7 @@ func sichtbar(x: float, y: float) -> bool:
 	if not game.schichten():
 		return true
 	for i in WorldGen.GRENZEN.size():
-		if y > WorldGen.grenze(i, x) and int(Defs.tools.get(game.my_pick, {}).get("level", 0)) < Defs.level[Defs.mid(WorldGen.GRENZ_STOFF[i])]:
+		if y > WorldGen.grenze(i, x) and game.hacke_level(game.my_pick) < Defs.level[Defs.mid(WorldGen.GRENZ_STOFF[i])]:
 			return false
 	return true
 
@@ -222,6 +225,13 @@ func _zeichne() -> void:
 					_feld.draw_circle(p, 13.0 + 2.0 * sin(Time.get_ticks_msec() * 0.005), Style.GOLD)
 				_feld.draw_circle(p, 8.0, Color(Style.BASALT, 0.8))
 				_feld.draw_texture_rect(Icons.mat(mat), Rect2(p - Vector2(7, 7), Vector2(14, 14)), false)
+	if game.sterne.daheim() and game.bosse.neu():
+		for h in game.bosse.hoehlen:
+			var bp := Vector2(h.x + h.w * 0.5, h.y + h.h * 0.5)
+			var bild: Texture2D = Icons.art("boss_%s_boese" % h.key)
+			if bild and not game.bosse.freund(h.key) and sichtbar(bp.x, bp.y):
+				_feld.draw_circle(an.call(bp.x, bp.y), 17.0, Color("#b3262a", 0.85))
+				_feld.draw_texture_rect(bild, Rect2(an.call(bp.x, bp.y) - Vector2(17.6, 17), Vector2(35.2, 32)), false)
 	var truhen := 0
 	for m in game.machines.list.values():
 		var p: Vector2 = an.call(m.x + m.w * 0.5, m.y + m.h * 0.5)
@@ -243,7 +253,7 @@ func _zeichne() -> void:
 		_text(font, p + Vector2(-60, -10), "Du" if q == game.local else q.pname, 120, 13)
 	if not game.sterne.daheim():
 		_text(font, Vector2(_feld.size.x * 0.5 - 150, 24), game.sterne.name_von(game.sterne.ort), 300, 20)
-	elif game.map_version == 3:
+	elif game.map_version in [3, 4]:
 		for i in WorldGen.BIOMES.size():
 			var x0 := float(WorldGen.BIOMES[i][1])
 			var x1 := float(WorldGen.BIOMES[i + 1][1]) if i + 1 < WorldGen.BIOMES.size() else float(w.W)
@@ -257,7 +267,7 @@ func _verborgen(an: Callable, font: Font) -> void:
 		return
 	for i in WorldGen.GRENZEN.size():
 		var hart := Defs.mid(WorldGen.GRENZ_STOFF[i])
-		if int(Defs.tools.get(game.my_pick, {}).get("level", 0)) >= Defs.level[hart]:
+		if game.hacke_level(game.my_pick) >= Defs.level[hart]:
 			continue
 		var pts := PackedVector2Array()
 		for x in range(0, game.world.W + 32, 32):
@@ -265,11 +275,7 @@ func _verborgen(an: Callable, font: Font) -> void:
 		pts.append(an.call(game.world.W + 32, game.world.H))
 		pts.append(an.call(0, game.world.H))
 		_feld.draw_colored_polygon(pts, Color("#14141c"))
-		var hacke := ""
-		for k in game.tool_list():
-			if int(Defs.tools[k].level) >= Defs.level[hart]:
-				hacke = Defs.tools[k].name
-				break
+		var hacke: String = game.hacke_fuer(hart)
 		_text(font, Vector2(_feld.size.x * 0.5 - 250, an.call(0, (WorldGen.GRENZEN[i] + game.world.H) * 0.5).y), "Unerforscht – unter dem %s, nötig: %s" % [Defs.mat_name(hart), hacke], 500, 16)
 		return
 

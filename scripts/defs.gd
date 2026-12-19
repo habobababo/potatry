@@ -363,8 +363,14 @@ func line_units(type: String, length: int) -> int:
 	return int(ceil(float(length) / maxf(1.0, float(d.get("cost_cells", 1)))))
 
 
-func tool_cost_ids(key: String) -> Dictionary:
-	return {} if frei_bauen else _ids(tools.get(key, {}).get("cost", {}), 1)
+## Kosten einer Spitzhacke. cost6 gilt in Welten ab Regelwerk 6 (dort kommt ein Stoff vom Boss dazu)
+func tool_cost_ids(key: String, regeln: int = 0) -> Dictionary:
+	return {} if frei_bauen else _ids(tool_cost(key, regeln), 1)
+
+
+func tool_cost(key: String, regeln: int) -> Dictionary:
+	var d: Dictionary = tools.get(key, {})
+	return d.cost6 if regeln >= 6 and d.has("cost6") else d.get("cost", {})
 
 
 ## Reichweite der Wurzelarme (Zellen) auf Mutterpotato-Stufe t
@@ -431,7 +437,6 @@ func _setup_input() -> void:
 	_key("inventar", [KEY_TAB])
 	_key("spielerliste", [KEY_P])
 	_key("waffe", [KEY_F])
-	_key("werkbank", [KEY_C])
 	_key("essen", [KEY_H])
 	_key("forschung", [KEY_T])
 	_key("cfg_nehmen", [KEY_V])

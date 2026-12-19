@@ -187,11 +187,32 @@ func _physics_process(dt: float) -> void:
 		jump_now = false
 	if Defs.pad.stick(false).y > 0.5 and not ui_block:
 		down = true
+	if _im_korb(dt, dir, up or jump_held, down):
+		queue_redraw()
+		return
 	if game.zug.faehrt(self, jump_now):
 		queue_redraw()
 		return
 	_step(dt, dir, up, down, jump_now, jump_held)
 	queue_redraw()
+
+
+const KORB_TEMPO := 240.0      # Pixel/s: 120 Zellen je Sekunde
+
+## Im Förderkorb: hoch oder springen fährt hinauf, runter fährt hinab, sonst hält er. Zur Seite steigt man aus.
+func _im_korb(dt: float, dir: float, up: bool, down: bool) -> bool:
+	var m: Dictionary = world.machines.at_cell(int(floor(position.x / CELL)), int(floor((position.y - 1.0) / CELL)))
+	if m.is_empty() or m.type != "foerderkorb" or not game.evo.arme() or sleeping_bed != 0:
+		return false
+	release_roots()
+	flags &= ~(4 | 64 | 128)
+	if dir != 0.0:
+		flags = flags & ~8 if dir > 0.0 else flags | 8
+	vel = Vector2(dir * SPEED * 0.7, (-KORB_TEMPO if up else 0.0) + (KORB_TEMPO if down else 0.0))
+	hover = Defs.hover_time(game.tier)
+	_runter = down
+	_move(dt)
+	return true
 
 
 ## Ein Physikschritt des eigenen Spielers

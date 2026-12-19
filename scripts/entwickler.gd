@@ -22,7 +22,7 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -30,7 +30,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	var title := Label.new()
 	title.text = "Entwickler: Ära wählen"
-	title.add_theme_font_size_override("font_size", 20)
+	Style.titel(title, 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := Button.new()

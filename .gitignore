@@ -2,3 +2,4 @@
 export/
 *.tmp
 steam_appid.txt
+__pycache__/

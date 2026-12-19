@@ -13,7 +13,8 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | Umschalt + A / D | einrollen und losrollen (neue Welten) |
 | A / D | laufen, am Seil schwingen |
 | Leertaste | springen · an Wurzeln hängend: loslassen mit Schwung · ab Stufe 3 in der Luft halten = schweben |
-| Linksklick | mit der Spitzhacke abbauen |
+| Linksklick | mit der Spitzhacke abbauen; das Material bleibt lose liegen (gefällte Bäume kommen ins Inventar) |
+| E halten | loses Material an der Maus aufsammeln |
 | Rechtsklick | Wurzel an Wand oder Decke schießen (bis zu 3) · auf einen Griff klicken löst ihn |
 | W / S | an den Wurzeln hochziehen / nachlassen · S auf einem Förderband = durchfallen |
 | G halten | ausgewähltes Material ausschütten |
@@ -35,7 +36,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | M | Karte · Mausrad vergrößert, Ziehen verschiebt |
 | E | Maschine unter der Maus einstellen · Truhe öffnen · am Bett: schlafen |
 | F | Waffe ziehen, nochmal F = nächste Waffe · Linksklick = angreifen |
-| C | Werkbank (Spitzhacken und Waffen) |
+| Rechtsklick auf eine Werkbank | öffnet sie: Spitzhacken und Waffen bauen (E geht auch) |
 | H | essen (Ofenkartoffel +25, Tomate +10 Leben) |
 | Mausrad | zoomen |
 | F5 | speichern (Host) · Autosave alle 2 Minuten und beim Beenden |
@@ -51,7 +52,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | RT / LT | abbauen, bauen, angreifen, ausschütten / Wurzel schießen |
 | LB / RB | Leiste durchblättern |
 | Y | Baumenü: LB/RB Platz wählen, A belegen (ersetzt), X leeren, B schließen |
-| X | benutzen: Truhe, Bett, Maschine einstellen · beim Bearbeiten: nächster Modus |
+| X | halten: loses Material aufsammeln · benutzen: Truhe, Werkbank, Bett, Maschine einstellen · beim Bearbeiten: nächster Modus |
 | B | Spitzhacke / Fenster schließen · halten = einrollen und losrollen |
 | Steuerkreuz | links drehen, ohne Werkzeug Fabrikansicht · rechts essen · hoch/runter zoomen |
 | L3 / R3 | rückgängig / Maschine nachbauen |
@@ -83,7 +84,8 @@ In Steam als Controller-Layout die Vorlage „Gamepad“ wählen.
 * **Werfer** – schießt Material frei im Winkel 0–359° mit Kraft 1–24, Takt und Streuung einstellbar.
   Die Flugbahn wird beim Zielen und beim Darüberfahren angezeigt.
 * **Lagertruhe** – fasst 3000 Teile, nimmt Material von oben und von Bändern an. E: Truhe und Tasche nebeneinander, Ziehen
-  oder Umschalt + Klick = alles von einem Material, Klick = 100. „Ausgabe einstellen“: zur Seite (alles oder ein Material).
+  oder Umschalt + Klick = alles von einem Material, Klick = 100. „Ein- und Ausgabe“: was
+  hineindarf (alles, ein Material oder nichts) und was seitlich herauskommt. Pfeile an der Truhe zeigen die Eingänge.
 * **Schmelzofen** (Stufe 2) – braucht Kohle: Erze → Metall, Sand → Glas, Wildknolle → Ofenkartoffel, Holz → Kohle.
 * **Bohrer** (Stufe 2) – bohrt selbstständig nach unten, gibt seitlich aus. Über einer tiefen Ader liefert er ohne Ende
   150 Teile pro Minute (Welten ab 0.10).
@@ -149,9 +151,12 @@ In Welten ab 0.10 (Regelwerk 3) zählt der **Appetit**: Teile pro Minute, die ei
 Maschinen 25 % schneller. Ältere Welten sammeln wie bisher die Summen aus `goal`.
 Welten ab 0.11 (Regelwerk 4) nehmen die Werte aus `ab11` der jeweiligen Stufe.
 
-In Welten ab 1.0 (Regelwerk 5) nimmt sie nur an, was eine offene Quest, die laufende Forschung oder der Appetit der gerade
-verlangten Stufe braucht, und höchstens diese Menge (`will` in `scripts/fabrik.gd`). Alles andere bleibt auf dem Band liegen:
-gemischte Bänder vorher mit dem Filterband trennen. Den Dank der vorigen Stufe schaltet man bei ihr mit E ein.
+**Vorrat:** Alles, was hineinfließt, landet in ihrem Vorrat (10000 Teile, `buffer` in `data/machines.json`). E öffnet ihn wie
+eine Lagertruhe, der Balken über ihr zeigt den Füllstand. Ist er voll, wird Weiteres vernichtet, damit die Bänder nicht stocken.
+
+In Welten ab 1.0 (Regelwerk 5) zählt als Lieferung nur, was eine offene Quest, die laufende Forschung oder der Appetit der
+gerade verlangten Stufe braucht, und höchstens diese Menge (`will` in `scripts/fabrik.gd`), auch bei vollem Vorrat. Von Hand
+Eingelagertes zählt nicht. Den Dank der vorigen Stufe schaltet man bei ihr mit E unter „Einstellungen“ ein.
 
 ## Quests
 
@@ -185,7 +190,7 @@ Ketchup fallen.
   zeigt ein rotes Kreuz, wo das Loch ist. Tomaten springen gut 13 Zellen hoch – höhere Wände halten sie draußen.
 * **Schlafen:** E am Bett setzt den Startpunkt. Ab der Dämmerung kann man schlafen; schlafen **alle** Spieler,
   ist die Nacht vorbei, die Tomaten sind weg und alle haben volles Leben. A/D/W = aufstehen.
-* **Waffen** (Werkbank, C): Spaten (Nahkampf, hat jeder), Erdschleuder (Munition Erde), Kohleflinte (Stufe 2,
+* **Waffen** (an der Werkbank): Spaten (Nahkampf, hat jeder), Erdschleuder (Munition Erde), Kohleflinte (Stufe 2,
   6 Kohlebrocken), Glassplitterwerfer (Stufe 2, Schnellfeuer), Ofenkartoffel-Mörser (Stufe 3, platzt und lockert
   Gelände). Verschossene Munition bleibt teils liegen und lässt sich wieder aufheben.
 

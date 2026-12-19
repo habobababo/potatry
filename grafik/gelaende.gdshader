@@ -5,7 +5,7 @@ shader_type canvas_item;
 // und Kristallen. Unter freiem Himmel wächst eine dicke Grasnarbe, in Höhlen Moos in der Farbe der Schicht.
 // Zellen-Byte wie in world.gd: Bits 0-6 Material, Bit 7 = gewachsen (fest im Gelände).
 
-uniform sampler2D zellen : filter_nearest;   // R8, W x H
+uniform sampler2DArray zellen : filter_nearest;   // R8, W x H in Lagen zu 128 Zeilen
 uniform sampler2D relief : filter_nearest;   // R = Körnung 0-3, B >= 128 nahe der Oberfläche (Wert = Grasart des Bioms)
 uniform sampler2D farben : filter_nearest;   // 128 x 16: Zeilen 0-13 Töne, 14 Akzent, 15 Info (Muster*16, Leuchten, Art, 255 - 64*Merkmale)
 uniform sampler2D muster : filter_nearest;   // 512 x 512, 16 Kacheln zu 128 (= 32 Zellen)
@@ -21,6 +21,11 @@ uniform vec3 umgebung = vec3(1.0);           // Farbe des CanvasModulate: Leucht
 uniform int planet = 0;
 uniform int W = 1024;
 uniform int H = 512;
+uniform int tief = 0;                         // 1 = fünf Schichten (Welten ab Kartenversion 4)
+uniform vec4 grenzen = vec4(600.0, 1250.0, 1900.0, 2550.0);
+
+// Anteil der Schichten 1 bis 4 an dieser Höhe, weich über die harte Grenze
+vec4 lagen(float y) { return smoothstep(grenzen - 10.0, grenzen + 10.0, vec4(y)); }
 
 // Grasfarben je Biom (Blau-Kanal des Reliefs): 255 Wiese, 230 Dschungel, 205 Bambus, 180 Savanne, 155 Wüste, 130 Eis
 void grasfarbe(float b, out vec3 g0, out vec3 g1) {
@@ -33,10 +38,17 @@ void grasfarbe(float b, out vec3 g0, out vec3 g1) {
 	else { g0 = vec3(0.62, 0.76, 0.9); g1 = vec3(0.97, 0.99, 1.0); }
 }
 
+// Relief: reicht nur bis unter die Oberfläche, tiefer wiederholt sich die Körnung, und Gras gibt es dort keins
+vec4 rel(ivec2 c) {
+	int rh = textureSize(relief, 0).y;
+	c = clamp(c, ivec2(0), ivec2(W, H) - 1);
+	return c.y < rh ? texelFetch(relief, c, 0) : vec4(texelFetch(relief, ivec2(c.x, c.y % rh), 0).r, 0.0, 0.0, 1.0);
+}
+
 int zelle(ivec2 c) {
 	if (c.x < 0 || c.x >= W || c.y >= H) return 255;
 	if (c.y < 0) return 0;
-	return int(texelFetch(zellen, c, 0).r * 255.0 + 0.5);
+	return int(texelFetch(zellen, ivec3(c.x, c.y & 127, c.y >> 7), 0).r * 255.0 + 0.5);
 }
 vec4 info(int m) { return texelFetch(farben, ivec2(m, 15), 0); }
 int art(int v) { return int(info(v & 127).b * 255.0 + 0.5) & 7; }       // 1 Pulver, 2 flüssig, 3 fest
@@ -76,6 +88,13 @@ vec4 bild(float t) { float d = 6.0 * t * (1.0 - t); return vec4(0.0, -d, d, 0.0)
 // Farbton des Gesteins je Schicht: oben warm, in der Mitte kühl, ganz unten violett
 vec3 schicht(float y) {
 	if (planet > 0) return vec3(1.0);
+	if (tief == 1) {
+		vec4 l = lagen(y);
+		vec3 q = mix(vec3(1.1, 1.02, 0.95), vec3(0.82, 0.97, 1.06), l.x);
+		q = mix(q, vec3(0.62, 1.02, 1.1), l.y);
+		q = mix(q, vec3(1.22, 0.74, 0.62), l.z);
+		return mix(q, vec3(0.86, 0.7, 1.12), l.w);
+	}
 	float h = float(H), wob = y;
 	vec3 t = mix(vec3(1.1, 1.02, 0.95), vec3(0.82, 0.97, 1.06), smoothstep(0.47, 0.53, wob / h));
 	return mix(t, vec3(0.96, 0.82, 1.03), smoothstep(0.68, 0.73, wob / h));
@@ -85,6 +104,7 @@ vec3 schicht(float y) {
 vec4 felsbild(vec2 gp, float y) {
 	if (planet > 0) return texture(w_fels, gp);
 	float h = y / float(H), a = smoothstep(0.47, 0.53, h), b = smoothstep(0.68, 0.73, h);
+	if (tief == 1) { vec4 l = lagen(y); a = l.x; b = l.z; }
 	if (a <= 0.0) return texture(w_fels, gp);
 	if (b >= 1.0) return texture(w_fels3, gp);
 	vec4 d = texture(w_fels2, gp);
@@ -160,7 +180,7 @@ void fragment() {
 		float dist = (S - 0.5) / gl;
 		vec2 aus = -gr / gl;                            // y zeigt nach unten
 		float oben = clamp(-aus.y, 0.0, 1.0), unten = clamp(aus.y, 0.0, 1.0);
-		float tief = smoothstep(0.52, 0.97, l1.r);
+		float einsenk = smoothstep(0.52, 0.97, l1.r);
 		bool stein = k == 2 || k == 3 || k == 9 || k == 10, erde = k == 0 || k == 11;
 		vec2 gp = (p0 + wob * 0.4) / (stein && k != 9 ? 205.0 : 256.0) + 0.018 * vec2(sin(p0.y * 0.023 + p0.x * 0.007), sin(p0.x * 0.019));
 
@@ -244,7 +264,7 @@ void fragment() {
 					br = mix(br, vec3(1.0, 0.98, 0.92), smoothstep(0.86, 1.0, e.b) * 0.65);
 					col = mix(col, br, e.g);
 					leucht = max(leucht, inf.g * e.g);
-					tief *= 1.0 - 0.55 * e.g;
+					einsenk *= 1.0 - 0.55 * e.g;
 				}
 			} else {
 				float str = fest ? 1.0 : 0.75;
@@ -259,15 +279,15 @@ void fragment() {
 				col = mix(col, acc * (0.8 + d.b * 0.45), am);
 				leucht = inf.g * am;
 				if (k == 6) leucht = inf.g * (0.45 + 0.55 * d.g);
-				if (!fest) { int korn = int(texelFetch(relief, clamp(c, ivec2(0), ivec2(W, H) - 1), 0).r * 255.0 + 0.5); col *= 0.93 + 0.05 * float(korn); }
+				if (!fest) { int korn = int(rel(c).r * 255.0 + 0.5); col *= 0.93 + 0.05 * float(korn); }
 				if (fest && k != 6 && k != 8) col *= 1.0 + (vn(p0 / 22.0) - 0.5) * 0.18;
-				if (inf.g > 0.05) tief *= 0.3;
+				if (inf.g > 0.05) einsenk *= 0.3;
 			}
 			// Volumen: breite Licht- und Schattenseite, Dunkel im Inneren
 			if (fest) {
 				float lo = texture(licht, luv - vec2(3.0, 7.0) / welt).r, lu = texture(licht, luv + vec2(3.0, 7.0) / welt).r;
 				col *= 1.0 + clamp((lu - lo) * 0.75, -0.3, 0.26);
-				col = mix(col, col * vec3(0.5, 0.47, 0.62), tief * (k == 8 ? 0.2 : 0.8));
+				col = mix(col, col * vec3(0.5, 0.47, 0.62), einsenk * (k == 8 ? 0.2 : 0.8));
 			}
 			float rim = 1.0 - smoothstep(0.12, 1.05, dist);
 			col = mix(col, texelFetch(farben, ivec2(m, 12), 0).rgb * (stein ? schicht(p0.y) : vec3(1.0)), rim * oben * 0.6);
@@ -276,7 +296,7 @@ void fragment() {
 			else col *= 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.2, dist));
 			// Bewuchs
 			if (fest && (erde || (stein && k != 9))) {
-				float rb = texelFetch(relief, clamp(c, ivec2(0), ivec2(W, H) - 1), 0).b;
+				float rb = rel(c).b;
 				if (erde && rb > 0.5) {
 					// Oberkante der beiden nächsten Spalten, dazwischen weich: daran hängt die Grasnarbe
 					float xs = p.x - 0.5; int xa = int(floor(xs)); float fx = xs - float(xa);
@@ -301,7 +321,8 @@ void fragment() {
 					float dick = (0.45 + 0.5 * vn(vec2(p.x * 1.1, 8.0))) * fl;
 					if (dist < dick) {
 						float hh = p.y / float(H);
-						vec3 mo = hh < 0.5 ? vec3(0.42, 0.62, 0.3) : (hh < 0.705 ? vec3(0.16, 0.66, 0.62) : vec3(0.66, 0.36, 0.78));
+						if (tief == 1) { vec4 l = lagen(p.y); hh = l.x < 0.5 ? 0.3 : l.z < 0.5 ? 0.6 : 0.9; }
+						vec3 mo = hh < 0.5 ? vec3(0.42, 0.62, 0.3) : (hh < 0.705 ? vec3(0.16, 0.66, 0.62) : (tief == 1 && p.y < grenzen.w ? vec3(0.9, 0.42, 0.2) : vec3(0.66, 0.36, 0.78)));
 						col = mix(mo * 1.15, mo * 0.5, clamp(dist / max(dick, 0.01), 0.0, 1.0));
 						leucht = max(leucht, hh < 0.5 ? 0.0 : 0.22);
 					}
@@ -359,8 +380,8 @@ void fragment() {
 		int tiefe = voll(zelle(cc + ivec2(0, 1))) > 0.5 ? 1 : 2;
 		ivec2 below = cc + ivec2(0, tiefe);
 		int vb = zelle(below);
-		if (vb >= 128 && vb != 255 && (musk(vb) == 0 || musk(vb) == 11) && texelFetch(relief, min(below, ivec2(W, H) - 1), 0).b > 0.5) {
-			float gb = texelFetch(relief, below, 0).b;
+		if (vb >= 128 && vb != 255 && (musk(vb) == 0 || musk(vb) == 11) && rel(below).b > 0.5) {
+			float gb = rel(below).b;
 			vec3 h0, h1; grasfarbe(gb, h0, h1);
 			bool savanne = gb < 0.73 && gb > 0.66;
 			float y = float(below.y) - p0.y + 0.25;             // Höhe über der Zellkante

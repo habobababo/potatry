@@ -4,6 +4,7 @@ extends Node
 
 const CELL := 2
 
+const WorldGen := preload("res://scripts/worldgen.gd")
 var game: Node2D
 var fertig := {}             # Quest -> true
 var stand := {}              # Quest -> [bester Wert je Ziel]
@@ -46,7 +47,12 @@ func bild() -> Dictionary:
 
 ## Läuft gerade: Vorgänger fertig, selbst noch nicht
 func offen(k: String) -> bool:
-	return not fertig.has(k) and Defs.quests[k].get("nach", []).all(func(v): return fertig.has(v) or not Defs.quests.has(v))
+	return not fertig.has(k) and _da(k) and Defs.quests[k].get("nach", []).all(func(v): return fertig.has(v) or not _da(v))
+
+
+## Gibt es diese Quest in dieser Welt? (regeln = erst ab diesem Regelwerk)
+func _da(k: String) -> bool:
+	return Defs.quests.has(k) and int(Defs.quests[k].get("regeln", 0)) <= game.evo.regeln
 
 
 func rechne() -> void:
@@ -95,16 +101,20 @@ func ziel_text(z: Dictionary) -> String:
 			for k in game.tool_list():
 				if int(Defs.tools[k].get("level", 0)) >= soll(z):
 					return "%s herstellen" % Defs.tools[k].name
+		"boss":
+			return "%s besiegen" % Defs.mobs.get(str(z.boss), {}).get("name", "?")
 		"waffen":
 			return "Waffe herstellen" if soll(z) <= 2 else "Waffen besitzen"
 		"truhen":
 			return "Truhe öffnen" if soll(z) == 1 else "Truhen öffnen"
 		"tiefe":
-			return "In die mittlere Tiefe vordringen" if soll(z) == 1 else "In die tiefste Schicht vordringen"
+			return "In die Schicht „%s“ vordringen" % WorldGen.SCHICHTEN[clampi(soll(z), 0, 4)] if game.map_version == 4 else "In die mittlere Tiefe vordringen" if soll(z) == 1 else "In die tiefste Schicht vordringen"
 		"forschung":
 			return "Forschung abschließen"
 		"bett":
 			return "Im geschlossenen Raum am Bett E drücken"
+		"herz":
+			return "Das Erdherz wecken"
 		"siegel":
 			return "Werk versiegeln"
 		"planet":
@@ -191,6 +201,8 @@ func _messen(z: Dictionary) -> int:
 			for k in game.picks.values():
 				best = maxi(best, int(Defs.tools.get(k, {}).get("level", 0)))
 			return best
+		"boss":
+			return int(game.bosse.siege.get(str(z.boss), 0))
 		"waffen":
 			var best := 0
 			for l in game.weapons_owned.values():
@@ -207,6 +219,8 @@ func _messen(z: Dictionary) -> int:
 			return game.tech_done.size()
 		"bett":
 			return game.beds.size()
+		"herz":
+			return int(game.fabrik.herz)
 		"siegel":
 			return game.siegel.gruppen.size()
 		"planet":

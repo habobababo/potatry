@@ -40,7 +40,15 @@ var last_invite := {}          # {name, lobby} – bleibt stehen, bis angenommen
 var steam_message := ""        # Klartext zum Steam-Zustand für das Menü
 
 
+var lade: CanvasLayer          # Ladebildschirm (lade.gd)
+var klang: Node                # Musik und Klänge der Oberfläche (klaenge.gd)
+
+
 func _ready() -> void:
+	klang = preload("res://scripts/klaenge.gd").new()
+	add_child(klang)
+	lade = preload("res://scripts/lade.gd").new()
+	add_child(lade)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_failed)
 	multiplayer.peer_connected.connect(_geduld)
@@ -99,7 +107,7 @@ func start_offline() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	session.mode = "offline"
 	info = "Einzelspieler"
-	get_tree().change_scene_to_file(GAME_SCENE)
+	_ins_spiel()
 
 
 func leave() -> void:
@@ -119,7 +127,45 @@ func leave() -> void:
 func back_to_menu(msg: String = "") -> void:
 	last_error = msg
 	leave()
+	_spielstart += 1
+	lade.weg()
 	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+var _spielstart := 0
+
+
+## In die Spielszene wechseln: erst das Ladebild, dann Grafik im Hintergrund laden. Die Welt baut danach game.gd.
+func _ins_spiel() -> void:
+	klang.musik(false)
+	if DisplayServer.get_name() == "headless":
+		get_tree().change_scene_to_file.call_deferred(GAME_SCENE)
+		return
+	_spielstart += 1
+	var mein := _spielstart
+	var Welten = load("res://scripts/welten.gd")     # nicht preload: game.gd braucht selbst Net
+	var Stil = load("res://scripts/style.gd")
+	var sv := str(session.get("save", ""))
+	var titel := "Eine neue Welt erwacht"
+	var look := 0
+	if session.mode == "client":
+		titel = "Reise zu deinen Freunden"
+		look = Stil.look
+	elif sv != "":
+		titel = sv
+		look = Welten.look(Welten.info(sv))
+	lade.zeige(titel, look)
+	lade.schritt("Die Wurzeln strecken sich …", 0.05)
+	await get_tree().create_timer(0.4).timeout
+	ResourceLoader.load_threaded_request(GAME_SCENE)
+	var p: Array = []
+	while ResourceLoader.load_threaded_get_status(GAME_SCENE, p) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		lade.schritt("Die Wurzeln strecken sich …", 0.05 + 0.15 * float(p[0]))
+		await get_tree().process_frame
+	if mein != _spielstart:
+		return          # inzwischen abgebrochen (Host weg)
+	lade.schritt("Werkzeug wird sortiert …", 0.2)
+	get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(GAME_SCENE))
 
 
 # ---------------------------------------------------------------- ENet (direkt / P2P)
@@ -139,7 +185,7 @@ func host_enet(p: int, use_upnp: bool) -> Error:
 	if use_upnp:
 		_upnp_thread = Thread.new()
 		_upnp_thread.start(_upnp_open.bind(p))
-	get_tree().change_scene_to_file(GAME_SCENE)
+	_ins_spiel()
 	return OK
 
 
@@ -170,7 +216,7 @@ func _on_connected() -> void:
 	_attempt += 1
 	last_error = ""
 	status.emit("Verbunden – lade Welt …")
-	get_tree().change_scene_to_file(GAME_SCENE)
+	_ins_spiel()
 
 
 func _on_failed() -> void:
@@ -339,7 +385,7 @@ func _on_lobby_created(result: int, lobby_id: int) -> void:
 	multiplayer.multiplayer_peer = peer
 	session.mode = "host"
 	info = "Steam-Lobby offen · Code: %d" % lobby_id
-	get_tree().change_scene_to_file(GAME_SCENE)
+	_ins_spiel()
 
 
 ## Lobby beitreten – aus der Freundesliste, per Einladung oder per Code.

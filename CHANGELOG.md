@@ -1,5 +1,57 @@
 # Changelog
 
+## Unveröffentlicht
+
+* **Oberfläche, die mitwächst:** Fenster, Leisten und Knöpfe sind komplett neu und ändern sich mit der Mutterpotato: erst
+  geflochtene Wurzeln mit Blüten und Pilzen, dann Holz und Eisen, Kupfer, Strom, leuchtende Manakristalle und am Ende
+  Sternengold. Bei jedem neuen Zeitalter verwandelt sich alles vor deinen Augen.
+* **Neues Hauptmenü:** Eine gemalte Landschaft mit Tiefe, die dein weitestes Zeitalter zeigt, ein neuer Schriftzug, „Weiterspielen“
+  als erster Eintrag und Spielstände als Karten mit Bild, Tag und Stufe.
+* **Ladebildschirme:** Sechs Szenen, je Zeitalter eine, mit Fortschritt und Tipps. Das Spiel friert beim Laden nicht mehr ein.
+* **Musik und Klänge:** Menümusik und Klänge für Knöpfe und Fenster, regelbar unter „Optionen“.
+* **Neue Schriften:** Grenze und Nunito (beide OFL).
+* **Bosse (neue Welten):** Drei Bosse hausen vor den harten Grenzen: Rübrecht rammt und stampft, Kürbrand spuckt Glut,
+  Zwiebold springt durch den Raum und wirft Manaringe. Vor jedem Angriff holen sie sichtbar aus. Sind sie benommen, tut ein
+  Treffer am meisten weh. Unter halbem Leben werden sie wütend. Die Karte (M) zeigt ihre Höhlen.
+* **Aus Gegnern werden Freunde:** Besiegt fällt die Fäulnis von ihnen ab. Bau einen Bossraum (Baumenü, „Haus“), dann zieht der
+  Boss ein und macht aus seinem Lieblingsfutter den Stoff für die nächste Spitzhacke: Hartwurz aus Wildknollen, Glutkerne
+  aus Kohle, Runenschalen aus Manakristall.
+* **Übungskampf:** Im Bossraum forderst du deinen Boss mit E jederzeit wieder heraus, für eine Handvoll Beute auf einmal.
+  Er schlägt dabei nur halb so fest zu und ruht sich danach 90 Sekunden aus.
+* **Runenspitzhacke:** Die neue stärkste Hacke aus Zwiebolds Runenschalen. Stahl- und Manaspitzhacke brauchen in neuen
+  Welten Hartwurz und Glutkerne. In alten Welten bleibt alles, wie es war.
+* **Fünfmal tiefere Welt (neue Welten):** Die Karte ist jetzt 3072 × 3200 Zellen groß und in fünf Schichten geteilt:
+  Krume, Steinreich, Kristallreich, Glutreich und ganz unten der Herzgrund. Jede Schicht hat ihren eigenen Fels, eigene
+  Höhlen und Seen, und harte Grenzen aus Panzerfels, Runenfels, Glutkruste und Herzschale. Durch jede kommst du erst mit
+  der passenden Spitzhacke, die du von den Bossen bekommst.
+* **Rohstoffe in Revieren:** Jedes Erz hat jetzt seine Gegend und seine Tiefe statt überall ein bisschen. Lose Erznester
+  liegen nur noch als Spur rund um eine echte Ader, wer ihnen folgt, findet sie. Adern gibt es klein, mittel und groß,
+  große fördern viel mehr. Am Start sind Eisen, Kohle, Sand und Stein nur noch arm, für mehr musst du losziehen.
+* **Förderkorb:** Ein Aufzug für Material und Spieler. Stell ihn in einen Schacht, steig ein und fahr mit W/S hoch und
+  runter. Material, das hineinfällt, fährt nach oben, übereinandergestellte Körbe reichen es weiter.
+* **Erdwärmewerk:** Steht es über Lava, treibt es Maschinen an, je mehr Lava darunter, desto stärker.
+* **Das Erdherz (Finale):** Ganz unten im Herzgrund schlägt das Erdherz. Füttere es mit Hartwurz, Glutkernen,
+  Runenschalen, Manalinsen und Treibstoff, dann erwacht es und alle Adern der Welt fördern doppelt. Dazu gibt es eine
+  neue Hauptquest.
+* **Schneller in großen Welten:** Sand und Wasser kosten nur noch dort Rechenzeit, wo sich etwas bewegt, und die Grafik
+  lädt nur die geänderten Streifen der Welt neu. Alte Welten bleiben so, wie sie sind.
+* **Werkbank als Station:** Spitzhacken und Waffen baust du jetzt an einer Werkbank, die du selbst aufstellst (20 Holz,
+  im Baumenü unter „Haus“, von Anfang an frei). Rechtsklick öffnet sie, E geht auch (Gamepad: X). Das Fenster auf C und sein
+  Reiter sind weg. Wer weggeht, schließt sie. In alten Welten stellst du einmal eine Werkbank auf.
+* **Abgebautes bleibt liegen:** Was die Spitzhacke löst, landet nicht mehr im Inventar, sondern fällt als loses Material
+  herunter, auch auf Bänder und in Trichter. Mit gehaltenem E (Gamepad: X) sammelst du Loses an der Maus auf, auch während
+  du gräbst. Gefällte Bäume, Wasser und abgerissene Mauern kommen weiterhin direkt ins Inventar.
+* **Lagertruhe mit Eingang:** Unter „Ein- und Ausgabe“ legst du fest, was von oben, vom Band oder aus Rohren hineindarf:
+  alles, nur ein Material oder nichts. Pfeile an der Truhe zeigen, wo Material hineinkommt. Von Hand geht weiterhin alles.
+* **Vorrat der Mutterpotato:** Alles, was in sie hineinfließt, hebt sie jetzt auf (10000 Teile). E öffnet ihren Vorrat wie eine
+  Truhe, Material ziehst du einfach in deine Tasche. Ein Balken über ihr zeigt den Füllstand. Ist sie voll, wird Weiteres
+  vernichtet, damit die Bänder nicht stocken. Was sie braucht, zählt weiterhin als Lieferung, auch wenn sie voll ist.
+* **Material erkennen:** In der Truhe und im Vorrat der Mutterpotato steht oben sofort, was unter der Maus liegt und wie viel
+  davon da ist.
+* **Material in der Welt erkennen:** Fährst du mit der Maus über loses Material, Flüssigkeit oder Teile auf einem Band,
+  zeigt ein Schildchen daneben, was es ist. Mit gehaltenem Alt gilt das auch für festen Boden.
+* **Graben durch Haufen:** Die Spitzhacke trifft den festen Boden hinter losem Material.
+
 ## 1.2.0 – 19.12.2026
 
 Neue Figuren, neue Mutterpotato und eine natürlichere Welt. Regeln, Rezepte und Spielstände bleiben, wie sie sind.

@@ -60,6 +60,12 @@ func _wahl() -> Array:
 		if not m.is_empty() and p.position.distance_to(Vector2(c) * CELL_PX) < 180.0:
 			if m.beh == "truhe" and not m.cfg.get("open", false):
 				out.append(["truhe", "Erst die Wächter besiegen, dann [b]E[/b]", "Erst die Wächter besiegen, dann [b]X[/b]", Input.is_action_pressed("benutzen")])
+			elif m.beh == "ziel":
+				out.append(["vorrat", "[b]E[/b]: Vorrat der Mutterpotato öffnen", "[b]X[/b]: Vorrat der Mutterpotato öffnen", Input.is_action_pressed("benutzen")])
+			elif m.beh == "werkbank":
+				out.append(["werkbank", "[b]Rechtsklick[/b]: Werkbank öffnen", "[b]X[/b]: Werkbank öffnen", hud.craft_offen()])
+			elif m.beh == "bossraum":
+				out.append(["bossraum", "[b]E[/b]: Bossraum öffnen, füttern oder zum Übungskampf fordern", "[b]X[/b]: Bossraum öffnen, füttern oder zum Übungskampf fordern", Input.is_action_pressed("benutzen")])
 			elif m.beh == "bett":
 				out.append(["bett", "[b]E[/b]: schlafen", "[b]X[/b]: schlafen", Input.is_action_pressed("benutzen")])
 			elif m.beh in ["verteiler", "werfer", "trichter", "lager", "sieb", "prozessor", "faeller"]:
@@ -67,6 +73,7 @@ func _wahl() -> Array:
 		if p.hp < p.max_hp * 0.5:
 			out.append(["essen", "[b]H[/b]: essen und heilen", "[b]Steuerkreuz rechts[/b]: essen und heilen", Input.is_action_pressed("essen")])
 		out.append(["graben", "[b]Linksklick[/b] gräbt, was unter der Maus liegt", "[b]RT[/b] gräbt, der rechte Stick zielt", bool(p.flags & 1)])
+		out.append(["aufsammeln", "Abgebautes bleibt liegen: [b]E[/b] halten sammelt es auf", "Abgebautes bleibt liegen: [b]X[/b] halten sammelt es auf", game.sammelt])
 		out.append(["wurzel", "[b]Rechtsklick[/b] auf Wand oder Decke: Wurzel schießen und schwingen", "[b]LT[/b]: Wurzel an Wand oder Decke schießen", not p.roots.is_empty()])
 		if hud.inventory.leer():
 			out.append(["leiste", "[b]Tab[/b] öffnet das Inventar. Zieh Maschinen auf die Leiste", "[b]Y[/b] öffnet das Baumenü", false])

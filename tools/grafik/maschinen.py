@@ -90,6 +90,17 @@ def bett():
     box(1, 1.3, 19, 3.1, wood(W1), 0, 5.6, .3); box(1.6, 2.9, 18.4, 4.6, cloth("#efe7d6"), 0, 5.4, .7); ball((4.4, -.4, 5.2), 2.4, cloth("#fbf6ea"), (1.1, 1, .5))
     poly([(7.2, 5.5), (12, 5.9), (18.2, 5.0), (18.4, 2.2), (14, 1.9), (10, 2.3), (7.2, 2.1)], cloth("#4476c4"), -.5, 6, .6); box(7, 4.4, 8.6, 5.8, cloth("#e9dfc8"), -.7, 6.2, .4)
     for x, z in ((11, 4.1), (14.5, 3.6), (12.8, 2.9), (16.8, 3.8)): disc(x, z, .5, cloth("#f2cf6a"), -3.6, .3, .1)
+def werkbank():
+    for x in (1.2, 19.4): box(x, 0, x + 3.4, 8.4, wood(W2, (2, 1, .35)), 0, 5.6, .35)
+    box(3.5, 1.4, 20.5, 2.8, wood(W3), .4, 4.4, .25); box(5.4, 4.6, 18.6, 8.2, wood(shade(W1, -.05)), -.5, 5, .3)
+    box(11.8, 4.8, 12.2, 8.0, plain("#4a3020"), -3.0, .3, .05)
+    for x in (8.6, 15.4): ball((x, -3.4, 6.4), .6, metal(BRASS, .3))
+    hplanks(-.4, 8.2, 24.4, 10.6, 1, -.2, 7.4, shade(W1, .08))
+    for x in (-.5, 22.7): bolt_band(x, 8.1, x + 1.8, 10.7, -.4, 7.6)
+    box(17.2, 10.5, 21.4, 11.5, metal(DARK), -.6, 4, .2); box(17.2, 11.2, 18.7, 14.2, metal("#5a9080", .4), -.6, 3.6, .3); box(20, 11.2, 21.4, 14.2, metal("#5a9080", .4), -.6, 3.6, .3)
+    curve([(21, -.6, 12.6), (23.6, -.6, 12.6)], .35, metal(IRON)); ball((23.7, -.6, 12.6), .6, metal(BRASS, .3))
+    curve([(5.4, -1, 10.8), (9.6, -1, 13.4)], .5, wood(W2)); poly([(8.2, 14.0), (9.4, 12.0), (11.8, 13.4), (10.6, 15.4)], metal(IRON), -1, 1.8, .3)
+    box(1.6, 10.6, 4.2, 12.6, stone("#b87058", .6), -.4, 2.6, .4)
 def ofen():
     box(.4, 0, 19.6, 15.4, plain("#7d4a3c", .95, .1), .6, 5, .4); random.seed(4); rows = 6; h = 15.2 / rows
     for r_ in range(rows):
@@ -383,7 +394,7 @@ S = {"rakete": (52, 12, rakete), "fracht": (24, 20, fracht), "heizung": (20, 16,
      "rohr": (24, 4, rohr), "pumpe": (12, 10, pumpe), "kessel": (24, 24, kessel), "kessel_glut": (24, 24, kessel_glut), "hammer": (24, 24, hammer), "grube": (20, 10, grube),
      "setzling": (6, 6, setzling), "faeller": (20, 14, faeller), "windrad": (16, 44, windrad), "wasserrad": (28, 24, wasserrad), "giesserei": (24, 20, giesserei), "giesserei_glut": (24, 20, giesserei_glut),
      "sieb": (24, 10, sieb), "sieb_rutsche": (24, 10, sieb_rutsche), "trichter": (16, 12, trichter), "verteiler": (16, 16, verteiler), "werfer": (12, 12, werfer), "tuer": (4, 18, tuer), "tuer_offen": (4, 18, tuer_offen),
-     "bett": (20, 6, bett), "ofen": (20, 20, ofen), "ofen_glut": (20, 20, ofen_glut), "stampfer": (20, 16, stampfer), "bohrer": (16, 12, bohrer), "lager": (20, 16, lager),
+     "bett": (20, 6, bett), "werkbank": (24, 12, werkbank), "ofen": (20, 20, ofen), "ofen_glut": (20, 20, ofen_glut), "stampfer": (20, 16, stampfer), "bohrer": (16, 12, bohrer), "lager": (20, 16, lager),
      "truhe_0": (16, 12, lambda: truhe(0)), "truhe_1": (16, 12, lambda: truhe(1)), "truhe_2": (16, 12, lambda: truhe(2)), "truhe_offen": (16, 12, truhe_offen)}
 # Teile mit eigenem Drehpunkt: Ausschnitt (x0, z0, x1, z1)
 T = {"schiff": ((-22, -2, 22, 86), schiff), "kapsel": ((-6, -1, 6, 13), kapsel), "welt_heimat": ((-20, -20, 20, 20), lambda: welt("heimat")), "welt_mond": ((-20, -20, 20, 20), lambda: welt("mond")), "welt_frost": ((-20, -20, 20, 20), lambda: welt("frost")), "schleifer_linse": ((-5, -5, 5, 5), schleifer_linse), "basaltbohrer_spitze": ((-7, -10, 7, 3), basaltbohrer_spitze), "sonde": ((-13, -2, 13, 46), sonde), "wickler_rolle": ((-9, -6, 9, 6), wickler_rolle), "schalter_hebel": ((-3, -2, 3, 8), schalter_hebel), "wagen": ((-13, -15, 13, 4), wagen), "hammer_kopf": ((-7, -9, 7, 3), hammer_kopf), "faeller_blatt": ((-6, -6, 6, 6), faeller_blatt), "windrad_fluegel": ((-18, -18, 18, 18), windrad_fluegel), "wasserrad_rad": ((-15, -15, 15, 15), wasserrad_rad),

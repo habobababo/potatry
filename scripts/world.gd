@@ -5,16 +5,18 @@ extends Node2D
 ## Zelle = 1 Byte: Bits 0–6 Material-ID, Bit 7 (FIXED) = fest im Gelände.
 ## Gelände bleibt stehen, bis man es abbaut; loses Material fällt.
 
-## Größe je Welt: neue Welten 3072 x 640, Welten bis 0.7 behalten 1024 x 512 (set_size)
+## Größe je Welt: neue Welten 3072 x 3200, Welten bis 1.2 behalten 3072 x 640, bis 0.7 1024 x 512 (set_size)
 const WorldGen := preload("res://scripts/worldgen.gd")
 const NEW_W := 3072
-const NEW_H := 640
+const NEW_H := 3200
 const CS := 32            # Chunkgröße in Zellen
 var W := NEW_W
 var H := NEW_H
 var CW := W / CS
 var CH := H / CS
 const CELL := 2           # Pixel je Zelle
+const LAGE := 128         # die Geländetextur liegt in Lagen von so vielen Zeilen, nur geänderte gehen an die Grafikkarte
+const RELIEF_H := 512     # so tief reicht das Relief (Gras an der Oberfläche), darunter wiederholt sich nur die Körnung
 const FIXED := 128
 const MAX_FLY := 6000
 const GRAV := 0.12        # Zellen / Tick²
@@ -28,7 +30,6 @@ var cells := PackedByteArray()
 var stamp := PackedByteArray()
 var owner_map := PackedInt32Array()   # Maschinen-ID je Zelle (0 = keine)
 var shade := PackedByteArray()      # loses Material: Körnung 0–3
-var rock := PackedByteArray()       # gewachsenes Gelände: Plattenmuster 0–7
 var active := PackedByteArray()
 var next_active := PackedByteArray()
 var dirty := PackedByteArray()
@@ -53,8 +54,7 @@ var _STONE := -1
 var _ICE := -1
 var _SNOW := -1
 var _r := 1234567
-var _cell_img: Image
-var _cell_tex: ImageTexture
+var _cell_tex: Texture2DArray
 var _relief: Image
 var _relief_tex: ImageTexture
 var _ground: Sprite2D
@@ -93,7 +93,6 @@ func init_empty() -> void:
 	shade = PackedByteArray()
 	for y in H:
 		shade.append_array(pool[(y * 17) % 61])
-	rock = preload("res://scripts/worldgen.gd").rock_texture(W, H)
 	active.resize(CW * CH); active.fill(1)
 	next_active.resize(CW * CH); next_active.fill(1)
 	dirty.resize(CW * CH); dirty.fill(1)
@@ -112,20 +111,20 @@ func init_empty() -> void:
 func _build_sprites() -> void:
 	for c in get_children():
 		c.queue_free()
-	# Das ganze Gelände ist eine Textur (1 Byte je Zelle); der Shader macht daraus 4 x 4 Bildpunkte je Zelle
-	_cell_img = Image.create_from_data(W, H, false, Image.FORMAT_R8, cells)
-	_cell_tex = ImageTexture.create_from_image(_cell_img)
-	var rel := PackedByteArray()
-	rel.resize(W * H * 3)
-	for i in W * H:
-		rel[i * 3] = shade[i]
-		rel[i * 3 + 1] = rock[i]
-	_relief = Image.create_from_data(W, H, false, Image.FORMAT_RGB8, rel)
+	# Das ganze Gelände ist eine Textur aus Lagen (1 Byte je Zelle); der Shader macht daraus 4 x 4 Bildpunkte je Zelle
+	var lagen: Array[Image] = []
+	for l in ceili(float(H) / LAGE):
+		lagen.append(_lage(l))
+	_cell_tex = Texture2DArray.new()
+	_cell_tex.create_from_images(lagen)
+	var rh := mini(H, RELIEF_H)
+	_relief = Image.create_from_data(W, rh, false, Image.FORMAT_L8, shade.slice(0, W * rh))
+	_relief.convert(Image.FORMAT_RGB8)
 	_relief_tex = ImageTexture.create_from_image(_relief)
 	var sp := Sprite2D.new()
 	sp.centered = false
-	sp.texture = _cell_tex
-	sp.scale = Vector2(CELL, CELL)
+	sp.texture = ImageTexture.create_from_image(Image.create(1, 1, false, Image.FORMAT_L8))
+	sp.scale = Vector2(W * CELL, H * CELL)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://grafik/gelaende.gdshader")
 	mat.set_shader_parameter("zellen", _cell_tex)
@@ -170,6 +169,7 @@ func _build_licht(gelaende: ShaderMaterial) -> void:
 		m.set_shader_parameter("gang", gang)
 		if gang == 0:
 			m.set_shader_parameter("zellen", _cell_tex)
+			m.set_shader_parameter("gr", Vector2i(W, H))
 			m.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
 		else:
 			m.set_shader_parameter("vorher", vorher)
@@ -194,13 +194,19 @@ func _licht_tick() -> void:
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
+## Fünf Schichten (Kartenversion 4): eigener Fels und eigene Farbe je Schicht
+func setze_tief(an: bool) -> void:
+	if _ground:
+		_ground.material.set_shader_parameter("tief", int(an))
+
+
 ## Spalten der Oberfläche: dort wächst Gras statt Moos
 ## gras: je Spalte die Grasart (Blau-Kanal ab 128, siehe gelaende.gdshader), leer = Wiese
 func set_surface(surf: PackedInt32Array, gras: PackedByteArray = PackedByteArray()) -> void:
 	for x in mini(W, surf.size()):
 		var g := 255 if x >= gras.size() else gras[x]
-		for y in range(maxi(0, surf[x] - 70), mini(H, surf[x] + 10)):
-			_relief.set_pixel(x, y, Color8(shade[y * W + x], rock[y * W + x], g))
+		for y in range(maxi(0, surf[x] - 70), mini(_relief.get_height(), surf[x] + 10)):
+			_relief.set_pixel(x, y, Color8(shade[y * W + x], 0, g))
 	_relief_tex.update(_relief)
 
 
@@ -365,6 +371,14 @@ func take(x: int, y: int, tool_level: int = 9, power: float = 1.0) -> int:
 	return m
 
 
+## Liegt hier loses Material (Pulver, das nicht mehr festgewachsen ist)?
+func is_loose(x: int, y: int) -> bool:
+	if not inside(x, y):
+		return false
+	var c := cells[y * W + x]
+	return c != 0 and c < FIXED and c != _MACH and _kind[c] == Defs.POWDER
+
+
 ## Gewachsener Baum (Holz, Laub, Bambus, Kaktus …) an dieser Stelle?
 func is_tree(x: int, y: int) -> bool:
 	if not inside(x, y):
@@ -486,6 +500,12 @@ func regrow(bx: int, gy: int, map_version: int, rng: RandomNumberGenerator) -> b
 ## Wird jeden Tick für eine Zeile aufgerufen. Was auf oder direkt über einer Maschine liegt, bleibt.
 var _rot_row := 0
 func rot_step(chance: int) -> void:
+	# hohe Welten: weiter eine Zeile je Tick (kostet gleich viel), dafür höhere Chance je Besuch,
+	# damit Loses im Schnitt gleich schnell verrottet wie auf der flachen Karte
+	_rot_zeile(maxi(1, chance * 640 / H))
+
+
+func _rot_zeile(chance: int) -> void:
 	_rot_row = (_rot_row + 1) % H
 	var y := _rot_row
 	if y < 1 or y >= H - 1:
@@ -575,18 +595,28 @@ func step() -> void:
 	if leicht and tick & 3 != 0:
 		return            # geweckte Chunks bleiben bis zum nächsten Schritt vorgemerkt
 	# aktive Chunks dieses Ticks = im letzten Tick geweckte
-	for i in CW * CH:
-		active[i] = next_active[i]
+	active = next_active.duplicate()
 	next_active.fill(0)
 	var lr := (tick >> 2 if leicht else tick) & 1 == 0
 	var c_cells := cells
 	var c_stamp := stamp
 	var kind := _kind
-	for cy in range(CH - 1, -1, -1):
-		for cxi in CW:
-			var cx := cxi if lr else CW - 1 - cxi
-			if active[cy * CW + cx] == 0:
-				continue
+	# nur geweckte Chunks besuchen, von unten nach oben: Ruhende Tiefe kostet nichts
+	var wach := PackedInt32Array()
+	var a := active.find(1)
+	while a >= 0:
+		wach.append(a)
+		a = active.find(1, a + 1)
+	var ende := wach.size()
+	while ende > 0:
+		var cy := wach[ende - 1] / CW
+		var anfang := ende - 1
+		while anfang > 0 and wach[anfang - 1] / CW == cy:
+			anfang -= 1
+		var zahl := ende - anfang
+		ende = anfang
+		for j in zahl:
+			var cx := wach[anfang + (j if lr else zahl - 1 - j)] % CW
 			var x0 := cx * CS
 			var y0 := cy * CS
 			for y in range(y0 + CS - 1, y0 - 1, -1):
@@ -813,10 +843,20 @@ func render_dirty() -> void:
 		return
 	if deko:
 		deko.geaendert(dirty)
+	var je := CW * (LAGE / CS)           # Chunks je Lage
+	var d := dirty.find(1)
+	while d >= 0:
+		var l := d / je
+		_cell_tex.update_layer(_lage(l), l)
+		d = dirty.find(1, (l + 1) * je)
 	dirty.fill(0)
-	_cell_img.set_data(W, H, false, Image.FORMAT_R8, cells)
-	_cell_tex.update(_cell_img)
 	_licht_neu = 4
+
+
+func _lage(l: int) -> Image:
+	var b := cells.slice(l * LAGE * W, mini(H, (l + 1) * LAGE) * W)
+	b.resize(LAGE * W)
+	return Image.create_from_data(W, LAGE, false, Image.FORMAT_R8, b)
 
 
 # ---------------------------------------------------------------- Netzwerk
@@ -824,9 +864,8 @@ func render_dirty() -> void:
 ## Geänderte Chunks: je Chunk 2 Byte Index + CS*CS Byte Zellen
 func encode_dirty() -> PackedByteArray:
 	var out := PackedByteArray()
-	for ci in CW * CH:
-		if net_dirty[ci] == 0:
-			continue
+	var ci := net_dirty.find(1)
+	while ci >= 0:
 		net_dirty[ci] = 0
 		out.append(ci & 255)
 		out.append(ci >> 8)
@@ -835,6 +874,7 @@ func encode_dirty() -> PackedByteArray:
 		for ly in CS:
 			var row := (y0 + ly) * W + x0
 			out.append_array(cells.slice(row, row + CS))
+		ci = net_dirty.find(1, ci + 1)
 	return out
 
 

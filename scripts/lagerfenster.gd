@@ -1,5 +1,5 @@
 extends PanelContainer
-## Lagertruhe (E): links der Inhalt der Truhe, rechts die eigene Tasche. Material hinüberziehen verschiebt den ganzen Stapel,
+## Lagertruhe oder Mutterpotato (E): links der Inhalt, rechts die eigene Tasche. Material hinüberziehen verschiebt den ganzen Stapel,
 ## ein Klick 100 Teile, Umschalt+Klick alles von diesem Material. Gerechnet wird beim Host (game.req_store).
 
 const Style := preload("res://scripts/style.gd")
@@ -13,6 +13,11 @@ var _titel: Array = []        # [Truhe, Tasche]
 var _raster: Array = []       # [Truhe, Tasche]
 var _zahlen: Array = [{}, {}] # je Seite: Material -> Label
 var _sig := ["", ""]
+var _tip: Label
+var _einst: Button
+var _info_bild: TextureRect
+var _info: Label
+var _zeigt := 0               # Material unter der Maus, 0 = keins
 
 
 func _ready() -> void:
@@ -26,11 +31,23 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	m.add_child(v)
+	# Kopfzeile: was liegt unter der Maus?
+	var kopf := HBoxContainer.new()
+	kopf.custom_minimum_size.y = 34
+	v.add_child(kopf)
+	_info_bild = TextureRect.new()
+	_info_bild.custom_minimum_size = Vector2(32, 32)
+	_info_bild.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_info_bild.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	kopf.add_child(_info_bild)
+	_info = Label.new()
+	_info.add_theme_font_size_override("font_size", 18)
+	kopf.add_child(_info)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 14)
 	v.add_child(cols)
@@ -42,7 +59,7 @@ func _ready() -> void:
 		var b := VBoxContainer.new()
 		feld.add_child(b)
 		var l := Label.new()
-		l.add_theme_color_override("font_color", Style.GOLD)
+		Style.akzent(l)
 		b.add_child(l)
 		_titel.append(l)
 		var sc := ScrollContainer.new()
@@ -62,14 +79,15 @@ func _ready() -> void:
 	var fuss := HBoxContainer.new()
 	v.add_child(fuss)
 	var tip := Label.new()
-	tip.text = "Ziehen oder Umschalt+Klick: alles von einem Material · Klick: %d Teile" % STAPEL
+	_tip = tip
 	tip.add_theme_font_size_override("font_size", 13)
 	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fuss.add_child(tip)
-	fuss.add_child(_knopf("Ausgabe einstellen", func():
+	_einst = _knopf("Ein- und Ausgabe", func():
 		var m_id := id
 		hud.close_windows()
-		hud.open_config(m_id)))
+		hud.open_config(m_id))
+	fuss.add_child(_einst)
 	fuss.add_child(_knopf("Schließen (E)", zu))
 
 
@@ -85,6 +103,12 @@ func auf(m_id: int) -> void:
 	hud.close_windows()
 	id = m_id
 	_sig = ["", ""]
+	_zeigt = 0
+	var mutter: bool = game.machines.list.get(id, {}).get("beh", "") == "ziel"
+	_einst.text = "Einstellungen" if mutter else "Ein- und Ausgabe"
+	_tip.text = "Ziehen oder Umschalt+Klick: alles von einem Material · Klick: %d Teile" % STAPEL
+	if mutter:
+		_tip.text += "\nVon Hand Eingelagertes zählt nicht als Lieferung, nur was hineinfließt."
 	visible = true
 	refresh()
 
@@ -132,12 +156,37 @@ func refresh() -> void:
 				_raster[s].add_child(_platz(s, k))
 		for k in _zahlen[s]:
 			_zahlen[s][k].text = str(int(d.get(k, 0)))
+	_zeige_info(m)
+
+
+func _zeige_info(m: Dictionary) -> void:
+	var drin := int(m.buf.get(_zeigt, 0))
+	var tasche := int(game.my_inv.get(_zeigt, 0))
+	if _zeigt > 0 and drin + tasche > 0:
+		_info_bild.texture = Icons.mat(_zeigt)
+		_info.text = "%s   %s: %d · Deine Tasche: %d" % [Defs.mat_name(_zeigt), Defs.machines[m.type].name, drin, tasche]
+		_info.modulate = Color.WHITE
+	else:
+		_info_bild.texture = null
+		_info.text = "Fahr über ein Material, um zu sehen, was es ist."
+		_info.modulate = Color(1, 1, 1, 0.5)
+
+
+func _maus(mat: int) -> void:
+	_zeigt = mat
+	var m: Dictionary = game.machines.list.get(id, {})
+	if not m.is_empty():
+		_zeige_info(m)
 
 
 func _platz(s: int, mat: int) -> Button:
 	var b: Button = hud._hot_button("", Icons.mat(mat), Defs.mat_name(mat), false, func():
 		_schiebe(s, mat, 0 if Input.is_key_pressed(KEY_SHIFT) or Defs.pad.active else STAPEL))
 	b.toggle_mode = false
+	b.mouse_entered.connect(_maus.bind(mat))
+	b.mouse_exited.connect(func():
+		if _zeigt == mat:
+			_maus(0))
 	b.custom_minimum_size = Vector2(52, 52)
 	_zahlen[s][mat] = hud.inventory._count_label(b)
 	b.set_drag_forwarding(

@@ -3,8 +3,10 @@ shader_type canvas_item;
 // (welt_horizont.png). Unter der Oberfläche erst eine Erdwand, dann Höhlenwand aus Fels in der Farbe der Schicht, mit fernen
 // Hohlräumen dahinter. Die Lichtkarte (gelaende) gibt Schatten an den Wänden und den Schein von Lava und Kristallen.
 
-uniform sampler2D hinten : filter_nearest;   // W x H der Welt: G = Ader (0-255), B = Unterkante des Himmels (Zelle, /2)
-uniform sampler2D biom : filter_nearest;     // W x 2: Zeile 0 = Farbe der Hügel, Zeile 1 = Biom links, rechts (/8), Anteil rechts
+uniform sampler2D hinten : filter_nearest;   // halbe Weltgröße: R = Ader
+uniform int tief = 0;                        // 1 = fünf Schichten
+uniform vec4 grenzen = vec4(600.0, 1250.0, 1900.0, 2550.0);
+uniform sampler2D biom : filter_nearest;     // W x 3: Zeile 0 = Farbe der Hügel, 1 = Biom links, rechts (/8), Anteil rechts, 2 = Unterkante des Himmels (Zelle / 2)
 uniform sampler2D horizont : filter_linear, repeat_enable;
 uniform sampler2D w_fels : filter_linear_mipmap, repeat_enable;
 uniform sampler2D w_erde : filter_linear_mipmap, repeat_enable;
@@ -63,13 +65,13 @@ vec2 wolke(vec2 q, float id) {
 }
 
 void fragment() {
-	vec2 groesse = vec2(textureSize(hinten, 0));
+	vec2 groesse = vec2(textureSize(hinten, 0)) * 2.0;
 	vec2 px = UV * groesse * CELL;                   // Spielpixel
 	vec2 cp = px / CELL;
 	float berglod = max(0.0, log2(max(2.6 * length(dFdx(px)), 0.01)));
 	ivec2 ci = ivec2(clamp(cp, vec2(0.0), groesse - 1.0));
 	bool verdeckt = textureLod(licht0, cp / groesse, 0.0).r > 0.999;
-	float surf = texelFetch(hinten, ci, 0).b * 255.0 * 2.0;                  // Unterkante des Himmels in Zellen
+	float surf = texelFetch(biom, ivec2(ci.x, 2), 0).r * 255.0 * 2.0;                  // Unterkante des Himmels in Zellen
 	vec4 bt = texelFetch(biom, ivec2(ci.x, 0), 0);
 	vec4 bi = texelFetch(biom, ivec2(ci.x, 1), 0);
 	int b0 = int(bi.r * 255.0 + 0.5), b1 = int(bi.g * 255.0 + 0.5);
@@ -200,6 +202,14 @@ void fragment() {
 		float hh = cp.y / groesse.y + (vnoise(cp / 30.0) - 0.5) * 0.04;
 		vec3 ton = mix(vec3(0.27, 0.22, 0.27), vec3(0.13, 0.2, 0.27), smoothstep(0.46, 0.54, hh));
 		ton = mix(ton, vec3(0.2, 0.13, 0.27), smoothstep(0.67, 0.74, hh));
+		if (tief == 1) {
+			vec4 la = smoothstep(grenzen - 10.0, grenzen + 10.0, vec4(cp.y));
+			ton = mix(vec3(0.27, 0.22, 0.27), vec3(0.14, 0.18, 0.27), la.x);
+			ton = mix(ton, vec3(0.07, 0.22, 0.27), la.y);
+			ton = mix(ton, vec3(0.3, 0.12, 0.1), la.z);
+			ton = mix(ton, vec3(0.2, 0.11, 0.3), la.w);
+			hh = la.x < 0.5 ? 0.3 : la.z < 0.5 ? 0.6 : 0.9;
+		}
 		if (planet == 1) ton = mix(vec3(0.42, 0.37, 0.33), vec3(0.23, 0.2, 0.24), smoothstep(0.2, 0.8, hh));
 		if (planet == 2) ton = mix(vec3(0.34, 0.48, 0.66), vec3(0.18, 0.25, 0.44), smoothstep(0.2, 0.8, hh));
 		vec2 vers = kamera / CELL;
@@ -223,7 +233,7 @@ void fragment() {
 		}
 		// Manaadern
 		if (planet == 0 && cp.y > surf + 40.0) {
-			float v = texelFetch(hinten, ci, 0).g;
+			float v = texelFetch(hinten, ci / 2, 0).r;
 			float a = 1.0 - smoothstep(0.0, 0.055, abs(fbm(cp / 34.0 + 50.0) - 0.47));
 			a *= smoothstep(0.6, 0.72, vnoise(cp / 70.0 + 20.0)) * (1.0 - off);
 			float beat = 0.7 + 0.3 * sin(TIME * 1.3 + cp.x * 0.05 + cp.y * 0.03);

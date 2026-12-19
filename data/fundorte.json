@@ -1,17 +1,17 @@
 {
-	"_info": "Fundorte fürs Lexikon (K): Material -> Sätze, wo man es in der Welt findet. Alles Übrige (Rezepte, Siebfunde, Truhen, Gegner, Adern, nötige Spitzhacke) rechnet das Lexikon selbst aus den Spieldaten. Statt eines Satzes geht auch {\"text\": ..., \"ab\": Regelwerk}. Mods können eigene Einträge ergänzen.",
+	"_info": "Fundorte fürs Lexikon (K): Material -> Sätze, wo man es in der Welt findet. Alles Übrige (Rezepte, Siebfunde, Truhen, Gegner, Adern, nötige Spitzhacke) rechnet das Lexikon selbst aus den Spieldaten. Statt eines Satzes geht auch {\"text\": ..., \"ab\": Regelwerk, \"bis\": Regelwerk}. Mods können eigene Einträge ergänzen.",
 	"fundorte": {
 		"erde": ["Liegt in Wiese, Dschungel, Bambuswald und Savanne direkt unter dem Gras, dazu in Nestern im Fels."],
-		"sand": ["Bedeckt die Wüste ganz rechts und den Grund des Eismeers ganz links. Kleinere Nester stecken überall im Fels."],
+		"sand": [{"text": "Bedeckt die Wüste ganz rechts und den Grund des Eismeers ganz links. Kleinere Nester stecken überall im Fels.", "bis": 5}, {"text": "Bedeckt die Wüste ganz rechts. Reiche Adern liegen darunter, eine arme am Start und eine im Kristallreich.", "ab": 6}],
 		"stein": ["Der normale Fels unter der Oberfläche, überall."],
 		"wasser": ["Bergsee im Bambuswald, Teiche im Dschungel, Oase in der Wüste und das Eismeer ganz links. Auch in manchen Höhlen.", "Von Hand schöpfen geht auch: mit der Spitzhacke ins Wasser schlagen."],
 		"lava": ["Steht in tiefen Höhlen. Sie lässt sich nicht abbauen, also Abstand halten."],
-		"knolle": ["Steckt flach in der Erde rund um den Start. Am meisten gibt es im Dschungel."],
-		"kohle": ["Im Fels ab 40 Zellen unter der Oberfläche, am meisten im Bambuswald."],
-		"kupfererz": ["Im Fels ab 70 Zellen unter der Oberfläche, am meisten in der Savanne."],
-		"eisenerz": ["Im Fels ab 50 Zellen unter der Oberfläche, am meisten im Eisberg."],
-		"golderz": ["Tief im Fels, ab 190 Zellen unter der Oberfläche, am meisten unter der Wüste."],
-		"manakristall": ["Sehr tief im Fels, ab 215 Zellen unter der Oberfläche, am meisten unter dem Eisberg. In tiefen Höhlen wachsen Kristalle auf dem Boden.", {"text": "Die Sonde der Startrampe bringt von jedem Flug 300 Stück mit.", "ab": 4}],
+		"knolle": [{"text": "Steckt flach in der Erde rund um den Start. Am meisten gibt es im Dschungel.", "bis": 5}, {"text": "Steckt flach in der Erde rund um den Start. Reiche Adern gibt es im Dschungel, gleich neben den Teichen.", "ab": 6}],
+		"kohle": [{"text": "Im Fels ab 40 Zellen unter der Oberfläche, am meisten im Bambuswald.", "bis": 5}, {"text": "Eine arme Ader liegt rechts vom Start. Mehr gibt es im Bambuswald, am meisten im Steinreich darunter.", "ab": 6}],
+		"kupfererz": [{"text": "Im Fels ab 70 Zellen unter der Oberfläche, am meisten in der Savanne.", "bis": 5}, {"text": "In der Savanne, darunter im Steinreich noch mehr. Die reichsten Adern liegen im Glutreich unter Savanne und Wüste.", "ab": 6}],
+		"eisenerz": [{"text": "Im Fels ab 50 Zellen unter der Oberfläche, am meisten im Eisberg.", "bis": 5}, {"text": "Eine arme Ader liegt links vom Start. Mehr gibt es im Bambuswald, in der Savanne und im Eisberg, die reichsten Adern im Steinreich und im Glutreich.", "ab": 6}],
+		"golderz": [{"text": "Tief im Fels, ab 190 Zellen unter der Oberfläche, am meisten unter der Wüste.", "bis": 5}, {"text": "Im Steinreich unter der Wüste, also hinter dem Panzerfels. Reiche Adern gibt es ab dem Kristallreich.", "ab": 6}],
+		"manakristall": [{"text": "Sehr tief im Fels, ab 215 Zellen unter der Oberfläche, am meisten unter dem Eisberg. In tiefen Höhlen wachsen Kristalle auf dem Boden.", "bis": 5}, {"text": "Die erste Ader liegt im Steinreich unter dem Eisberg. Richtig viel gibt es im Kristallreich, auch direkt unter dem Start.", "ab": 6}, {"text": "Die Sonde der Startrampe bringt von jedem Flug 300 Stück mit.", "ab": 4}],
 		"gold": [{"text": "Die Sonde der Startrampe bringt von jedem Flug 150 Stück mit.", "ab": 4}],
 		"basalt": ["Im Fels, je tiefer, desto mehr."],
 		"grundgestein": ["Rand und Boden der Welt. Unzerstörbar."],
@@ -29,7 +29,12 @@
 		"mondstaub": [{"text": "Bedeckt den Schälmond. Dorthin bringt dich die Rakete.", "ab": 5}],
 		"mondgestein": [{"text": "Der Fels des Schälmonds. Dorthin bringt dich die Rakete.", "ab": 5}],
 		"kaelteeis": [{"text": "Im Boden von Frostling ab 30 Zellen Tiefe, auch als Kristalle in den Höhlen. Dorthin bringt dich die Rakete.", "ab": 5}],
-		"panzerfels": [{"text": "Harte Schicht zwischen der oberen und der mittleren Tiefe.", "ab": 5}],
-		"runenfels": [{"text": "Harte Schicht zwischen der mittleren und der tiefsten Schicht.", "ab": 5}]
+		"hartwurz": [{"text": "Von Rübrecht, dem Boss über dem Panzerfels. Im Bossraum macht er sie aus Wildknollen.", "ab": 6}],
+		"glutkern": [{"text": "Von Kürbrand, dem Boss über dem Runenfels. Im Bossraum macht er sie aus Kohle.", "ab": 6}],
+		"runenschale": [{"text": "Von Zwiebold, dem Boss unten im Kristallreich. Im Bossraum macht er sie aus Manakristall.", "ab": 6}],
+		"panzerfels": [{"text": "Harte Schicht zwischen der oberen und der mittleren Tiefe.", "ab": 5, "bis": 5}, {"text": "Harte Schicht zwischen Krume und Steinreich.", "ab": 6}],
+		"runenfels": [{"text": "Harte Schicht zwischen der mittleren und der tiefsten Schicht.", "ab": 5, "bis": 5}, {"text": "Harte Schicht zwischen Steinreich und Kristallreich.", "ab": 6}],
+		"glutkruste": [{"text": "Harte Schicht zwischen Kristallreich und Glutreich.", "ab": 6}],
+		"herzschale": [{"text": "Harte Schicht über dem Herzgrund. Die Runenspitzhacke bricht sie ab der Sternenzeit.", "ab": 6}]
 	}
 }

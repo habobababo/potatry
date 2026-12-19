@@ -18,7 +18,7 @@ func _ready() -> void:
 	visible = false
 	var m := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 10)
+		m.add_theme_constant_override("margin_" + side, 2)
 	add_child(m)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -26,7 +26,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	var title := Label.new()
 	title.text = "Quests"
-	title.add_theme_font_size_override("font_size", 20)
+	Style.titel(title, 30)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := Button.new()
@@ -48,7 +48,7 @@ func _spalte(parent: Control, text: String) -> VBoxContainer:
 	parent.add_child(v)
 	var l := Label.new()
 	l.text = text
-	l.add_theme_color_override("font_color", Style.GOLD)
+	Style.akzent(l)
 	v.add_child(l)
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(480, 460)
@@ -147,5 +147,5 @@ func text(k: String, kurz: bool = false) -> String:
 		t += "[color=%s]%s %s%s[/color]\n" % ["#7fd16b" if ist >= n else "#ffffff", "✓" if ist >= n else "•", game.quests.ziel_text(ziele[i]), "  %d / %d" % [ist, n] if game.quests.mit_zahl(ziele[i]) and ist < n else ""]
 	t += "[color=#c8c6cc]%s[/color]" % q.get("text", "")
 	if not kurz and q.has("lohn"):
-		t += "\n[color=#e7b862]Belohnung: %s[/color]" % Defs.ids_text(Defs._ids(q.lohn, 1))
+		t += "\n[color=#%s]Belohnung: %s[/color]" % [Style.GOLD.to_html(false), Defs.ids_text(Defs._ids(q.lohn, 1))]
 	return t

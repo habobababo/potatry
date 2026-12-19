@@ -30,6 +30,9 @@ var _reiter: PanelContainer     # Buch: Reiter über den großen Fenstern
 var _reiter_knoepfe: Array = []
 var inventory: PanelContainer   # Inventarfenster + Belegung der Leiste
 var _toast: Label
+var _maus_info: PanelContainer   # Material unter der Maus
+var _maus_bild: TextureRect
+var _maus_text: Label
 var _toast_t := 0.0
 var _help: Label
 var _cfg_panel: PanelContainer
@@ -62,8 +65,8 @@ var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
 var _evo_bar: ProgressBar
 
 
-const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen\nRechtsklick: Wurzel schießen (bis zu 3) · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · C Werkbank · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
-const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste und Reiter durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX benutzen: Truhe, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste: Buch öffnen und blättern · Menü-Taste Pause"
+const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · an der Werkbank: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste und Reiter durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX halten: Loses aufsammeln · X benutzen: Truhe, Werkbank, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste: Buch öffnen und blättern · Menü-Taste Pause"
 
 
 func _ready() -> void:
@@ -97,10 +100,9 @@ func _ready() -> void:
 	goal_box.add_child(_goal_label)
 	_evo_bar = ProgressBar.new()
 	_evo_bar.show_percentage = false
-	_evo_bar.custom_minimum_size = Vector2(0, 12)
+	_evo_bar.custom_minimum_size = Vector2(0, 20)
 	_evo_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_evo_bar.add_theme_stylebox_override("background", Style.box(Style.STONE, Style.STONE, 0, 6, 0))
-	_evo_bar.add_theme_stylebox_override("fill", Style.box(Style.MANA, Style.MANA, 0, 6, 0))
+	Style.balken(_evo_bar, Color("#8fd14a"))
 	_evo_bar.visible = false
 	goal_box.add_child(_evo_bar)
 	root.add_child(goal_panel)
@@ -144,7 +146,7 @@ func _ready() -> void:
 
 	# Abriss / Kopieren / Einfügen: kleines Menü über der Bauleiste
 	_build_panel = PanelContainer.new()
-	_build_panel.add_theme_stylebox_override("panel", _style(0.9))
+	_build_panel.add_theme_stylebox_override("panel", Style.kasten("leiste"))
 	_build_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_build_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_build_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -163,32 +165,26 @@ func _ready() -> void:
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
 	_clock = Label.new()
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_clock.add_theme_font_size_override("font_size", 16)
+	_clock.add_theme_font_override("font", Style.schrift(2))
+	_clock.add_theme_font_size_override("font_size", 18)
 	_clock.add_theme_color_override("font_outline_color", Color.BLACK)
 	_clock.add_theme_constant_override("outline_size", 5)
 	top.add_child(_clock)
 	var hp_box := Control.new()
-	hp_box.custom_minimum_size = Vector2(220, 16)
+	hp_box.custom_minimum_size = Vector2(250, 24)
 	hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp_bar = ProgressBar.new()
 	_hp_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_bar.max_value = 100
 	_hp_bar.show_percentage = false
 	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.55)
-	bg.set_corner_radius_all(4)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color("#e24838")
-	fg.set_corner_radius_all(4)
-	_hp_bar.add_theme_stylebox_override("background", bg)
-	_hp_bar.add_theme_stylebox_override("fill", fg)
+	Style.balken(_hp_bar, Color("#f0503c"))
 	hp_box.add_child(_hp_bar)
 	_hp_label = Label.new()
 	_hp_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_label.add_theme_font_size_override("font_size", 11)
+	_hp_label.add_theme_font_size_override("font_size", 13)
 	_hp_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_hp_label.add_theme_constant_override("outline_size", 3)
 	hp_box.add_child(_hp_label)
@@ -197,27 +193,30 @@ func _ready() -> void:
 	hp_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_portrait = TextureRect.new()
-	_portrait.custom_minimum_size = Vector2(30, 30)
+	_portrait.custom_minimum_size = Vector2(40, 40)
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hp_row.add_child(_portrait)
+	var med := PanelContainer.new()
+	med.add_theme_stylebox_override("panel", Style.kasten("platz_normal"))
+	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	med.add_child(_portrait)
+	hp_row.add_child(med)
 	hp_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hp_row.add_child(hp_box)
 	top.add_child(hp_row)
 	_perk_label = Label.new()
 	_perk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_perk_label.add_theme_font_size_override("font_size", 12)
-	_perk_label.add_theme_color_override("font_color", Color("#e7b862"))
+	_perk_label.add_theme_font_size_override("font_size", 13)
 	_perk_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_perk_label.add_theme_constant_override("outline_size", 4)
 	_perk_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	top.add_child(_perk_label)
 	root.add_child(top)
 
-	# Werkbank (C)
+	# Werkbank (Rechtsklick auf die Station)
 	_craft_panel = PanelContainer.new()
-	_craft_panel.add_theme_stylebox_override("panel", _style(0.9))
+	_craft_panel.add_theme_stylebox_override("panel", Style.kasten("fenster"))
 	_craft_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_craft_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_craft_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -284,6 +283,24 @@ func _ready() -> void:
 	tipps.add_theme_stylebox_override("panel", _style(0.8))
 	root.add_child(tipps)
 
+	# Material unter der Maus
+	_maus_info = PanelContainer.new()
+	_maus_info.add_theme_stylebox_override("panel", _style(0.85))
+	_maus_info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maus_info.visible = false
+	var mh := HBoxContainer.new()
+	mh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_maus_info.add_child(mh)
+	_maus_bild = TextureRect.new()
+	_maus_bild.custom_minimum_size = Vector2(24, 24)
+	_maus_bild.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_maus_bild.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mh.add_child(_maus_bild)
+	_maus_text = Label.new()
+	_maus_text.add_theme_font_size_override("font_size", 15)
+	mh.add_child(_maus_text)
+	root.add_child(_maus_info)
+
 	# Meldungen
 	_toast = Label.new()
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -321,7 +338,7 @@ func _ready() -> void:
 
 	# Maschinen-Einstellungen rechts
 	_cfg_panel = PanelContainer.new()
-	_cfg_panel.add_theme_stylebox_override("panel", _style(0.85))
+	_cfg_panel.add_theme_stylebox_override("panel", Style.kasten("fenster"))
 	_cfg_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_cfg_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_cfg_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -351,7 +368,7 @@ func _ready() -> void:
 	pv.custom_minimum_size = Vector2(380, 0)
 	var pt := Label.new()
 	pt.text = "Pause"
-	pt.add_theme_font_size_override("font_size", 24)
+	Style.titel(pt, 36)
 	pv.add_child(pt)
 	_pause_info = Label.new()
 	_pause_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -371,15 +388,57 @@ func _ready() -> void:
 	pm.add_child(pv)
 	_pause.add_child(pm)
 	root.add_child(_pause)
+	# Funken um offene Fenster und die Leiste; liegt über allem, fängt aber nichts ab
+	_funken = preload("res://scripts/funken.gd").new()
+	_funken.ziele = _funken_ziele.bind(hb_panel)
+	root.add_child(_funken)
+	Style.beseele(root)
 	Net.invited.connect(_on_invited)
 	Defs.pad.host = self
+
+
+var _funken: Control
+var _look_da := false        # ab jetzt wird ein neues Zeitalter gefeiert
+
+
+func _funken_ziele(leiste: Control) -> Array:
+	var w := pad_window()
+	if w != null:
+		return [w.get_global_rect()]
+	return [leiste.get_global_rect()] if leiste.visible and Style.look >= 2 else []
+
+
+## Die Oberfläche gehört zum Zeitalter der Mutterpotato (siehe style.gd)
+func _pruefe_zeitalter() -> void:
+	var l := Style.look_fuer(game.tier, game.evo.regeln)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--look="):
+			l = int(a.substr(7))
+		if a.begins_with("--look-auf=") and Engine.get_process_frames() > 100:
+			l = int(a.substr(11))       # Test: Verwandlung in ein neues Zeitalter
+	if _look_da and l == _look_ziel:
+		return
+	var auf := _look_da and l > _look_ziel
+	_look_ziel = l
+	_look_da = true
+	load("res://scripts/welten.gd").merke(l)
+	if auf:
+		var v := preload("res://scripts/verwandlung.gd").new()
+		v.neu = l
+		get_child(0).add_child(v)
+	elif l != Style.look:
+		Style.setze(l)
+
+
+var _look_ziel := 0
+var _war_offen := false
 
 
 func _on_invited(from_name: String, _lobby: int) -> void:
 	toast("%s lädt dich ein – annehmen im Hauptmenü oder im Steam-Chat." % from_name, 8.0)
 
 
-func _style(alpha: float) -> StyleBoxFlat:
+func _style(alpha: float) -> StyleBox:
 	return Style.panel(alpha)
 
 
@@ -481,9 +540,9 @@ func pad_button(b: int) -> bool:
 				inventory.toggle()
 			JOY_BUTTON_BACK:
 				blaettern(1)
-	elif w in [techtree, karte, bauplan, questbuch, lexikon, _craft_panel] and b in [JOY_BUTTON_BACK, JOY_BUTTON_RIGHT_SHOULDER]:
+	elif w in [techtree, karte, bauplan, questbuch, lexikon] and b in [JOY_BUTTON_BACK, JOY_BUTTON_RIGHT_SHOULDER]:
 		blaettern(1)
-	elif w in [techtree, karte, bauplan, questbuch, lexikon, _craft_panel] and b == JOY_BUTTON_LEFT_SHOULDER:
+	elif w in [techtree, karte, bauplan, questbuch, lexikon] and b == JOY_BUTTON_LEFT_SHOULDER:
 		blaettern(-1)
 	elif w != _pause and b == JOY_BUTTON_Y:
 		inventory.toggle()
@@ -511,13 +570,13 @@ func pad_first() -> Control:
 # ---------------------------------------------------------------- Das Buch: ein Satz Reiter über allen großen Fenstern
 
 func _seiten() -> Array:
-	return [["Quests", "J", questbuch, questbuch.toggle], ["Tasche und Bauen", "Tab", inventory, inventory.toggle], ["Werkbank", "C", _craft_panel, toggle_craft],
+	return [["Quests", "J", questbuch, questbuch.toggle], ["Tasche und Bauen", "Tab", inventory, inventory.toggle],
 		["Forschung", "T", techtree, techtree.toggle], ["Karte", "M", karte, karte.toggle], ["Baupläne", "N", bauplan, bauplan.toggle], ["Lexikon", "K", lexikon, lexikon.toggle]]
 
 
 func _baue_reiter(root: Control) -> void:
 	_reiter = PanelContainer.new()
-	_reiter.add_theme_stylebox_override("panel", Style.panel(0.96))
+	_reiter.add_theme_stylebox_override("panel", Style.kasten("leiste"))
 	_reiter.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_reiter.offset_top = 4
 	_reiter.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -580,6 +639,8 @@ func _toggle_figur() -> void:
 
 
 func toggle_pause() -> void:
+	if not _pause.visible:
+		await game.vorschau()
 	_pause.visible = not _pause.visible
 	if _figur_box.visible:
 		_toggle_figur()
@@ -617,25 +678,47 @@ func blocks_mouse() -> bool:
 
 # ---------------------------------------------------------------- Laufend
 
+## Schildchen neben der Maus: welches Material dort lose liegt, fließt oder auf dem Band fährt
+func _update_maus_info() -> void:
+	var z: Array = []
+	if game.initialized and game.local != null and not blocks_mouse() and not (Defs.pad.active and Defs.pad.stick_aim):
+		z = game.maus_material()
+	_maus_info.visible = not z.is_empty()
+	if z.is_empty():
+		return
+	_maus_bild.texture = Icons.mat(z[0])
+	_maus_text.text = Defs.mat_name(z[0]) + {"lose": " · lose, E halten sammelt auf", "fluessig": "", "band": " · auf dem Band", "fest": ""}[z[1]]
+	_maus_info.reset_size()
+	var p := get_viewport().get_mouse_position() + Vector2(18, 14)
+	var view := get_viewport().get_visible_rect().size
+	_maus_info.position = Vector2(minf(p.x, view.x - _maus_info.size.x - 4), minf(p.y, view.y - _maus_info.size.y - 4))
+
+
 func _process(dt: float) -> void:
+	_update_maus_info()
 	_update_reiter()
 	_toast.visible = _toast_t > 0.0
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 		# bei offenem Fenster direkt unter den Reitern, damit Leiste und Fenster frei bleiben
-		_toast.position.y = 62.0 if _reiter.visible else 108.0
+		_toast.position.y = 76.0 if _reiter.visible else 136.0
 	if _help_t > 0.0:
 		_help_t -= dt
 		if _help_t <= 0.0:
 			_help.visible = false
 	_plist.visible = Input.is_action_pressed("spielerliste")
+	var fenster := pad_window()
+	if (fenster != null) != _war_offen:
+		_war_offen = fenster != null
+		Net.klang.spiele("auf" if _war_offen else "zu", 0.8)
 	_refresh -= dt
 	if _refresh > 0.0:
 		return
 	_refresh = 0.2
 	if not game.initialized:
 		return
+	_pruefe_zeitalter()
 	var arme: bool = game.evo.arme()
 	for p in _arm_panels:
 		p.visible = arme
@@ -652,7 +735,10 @@ func _process(dt: float) -> void:
 	_update_top()
 	_update_build_panel()
 	if _craft_panel.visible:
-		_update_craft()
+		if game.an_werkbank(game.local.position):
+			_update_craft()
+		else:
+			toggle_craft()      # weggelaufen oder abgerissen
 	if _plist.visible:
 		var names: Array = []
 		for pid in game.players:
@@ -748,7 +834,7 @@ func _update_bau() -> void:
 			var ad: int = game.fabrik.ader_unter(int(g.x), int(g.y) + int(d.h), int(d.w), game.tool)
 			r.newline()
 			r.push_color(Color("#8be07a") if ad >= 0 else Color("#ffcf7a"))
-			r.add_text("✓ Trifft eine Ader: %s" % Defs.mat_name(Defs.mid(str(game.fabrik.adern[ad][2]))) if ad >= 0 else "Keine Ader darunter: Das Loch wird irgendwann leer.")
+			r.add_text("✓ Trifft eine %s: %s, %d pro Minute" % [game.fabrik.ART[game.fabrik.groesse(ad)], Defs.mat_name(Defs.mid(str(game.fabrik.adern[ad][2]))), roundi(game.fabrik.ader_rate(game.tool, ad))] if ad >= 0 else "Keine Ader darunter: Das Loch wird irgendwann leer.")
 			r.pop()
 		if d.behavior == "werfer":
 			r.newline()
@@ -778,7 +864,7 @@ func _update_top() -> void:
 			_perk_label.text = "%s · %s" % [d.get("name", ""), pk.get("name", "")] if not pk.is_empty() else str(d.get("name", ""))
 			_perk_label.tooltip_text = str(pk.get("text", ""))
 		var sh: bool = game.local.schild
-		_perk_label.add_theme_color_override("font_color", Color("#9ff0f4") if sh else Color("#e7b862"))
+		_perk_label.add_theme_color_override("font_color", Color("#9ff0f4") if sh else Style.GOLD)
 
 
 ## Oben rechts: was gerade dran ist
@@ -788,7 +874,7 @@ func _quest_text(haupt: bool) -> String:
 	var l: Array = game.quests.offene(haupt)
 	if l.is_empty():
 		return ""
-	return "[color=#e7b862]%s[/color]  [color=#a3a2b0]%s[/color]\n%s\n\n" % ["Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
+	return "[color=%s]%s[/color]  [color=#b9b4b8]%s[/color]\n%s\n\n" % ["#" + Style.GOLD.to_html(false), "Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
 
 
 func _update_goal() -> void:
@@ -816,7 +902,7 @@ func _update_goal() -> void:
 			app = {}
 			goal = {}
 			var will: Array = game.fabrik.wunschliste().map(func(id): return Defs.mat_name(id))
-			t += "Nimmt gerade an: %s\n" % (", ".join(will) if not will.is_empty() else "nichts, behalte alles")
+			t += "Braucht gerade: %s\n" % (", ".join(will) if not will.is_empty() else "nichts")
 		if not app.is_empty():
 			goal = {}
 			for k in app:
@@ -969,7 +1055,8 @@ func _hot_button(key: String, icon: Texture2D, tip: String, on: bool, cb: Callab
 	b.tooltip_text = tip
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.expand_icon = true
-	b.custom_minimum_size = Vector2(46, 46)
+	b.custom_minimum_size = Vector2(50, 50)
+	b.theme_type_variation = "Platz"
 	b.add_theme_constant_override("icon_max_width", 36)
 	b.pressed.connect(cb)
 	var l := Label.new()
@@ -1006,6 +1093,11 @@ func close_windows() -> void:
 	hide_help()
 
 
+func craft_offen() -> bool:
+	return _craft_panel.visible
+
+
+## Geht nur an einer gebauten Werkbank auf (Rechtsklick oder E, siehe game.gd)
 func toggle_craft() -> void:
 	if not _craft_panel.visible and game.braucht_arme():
 		return
@@ -1025,8 +1117,8 @@ func _update_craft() -> void:
 	for c in _craft_box.get_children():
 		c.queue_free()
 	var title := Label.new()
-	title.text = "Werkbank (C)"
-	title.add_theme_font_size_override("font_size", 20)
+	title.text = "Werkbank"
+	Style.titel(title, 28)
 	_craft_box.add_child(title)
 	for k in game.tool_list():
 		var td: Dictionary = Defs.tools[k]
@@ -1041,8 +1133,8 @@ func _update_craft() -> void:
 		ti.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 		tr.add_child(ti)
 		var tl := Label.new()
-		var tcost := Defs.tool_cost_ids(k)
-		tl.text = "%s\n%s" % [td.name, td.get("desc", "")] + ("" if owned else "\nKosten: %s" % Defs.ids_text(tcost))
+		var tcost := Defs.tool_cost_ids(k, game.evo.regeln)
+		tl.text = "%s\n%s" % [td.name, td.desc6 if game.evo.regeln >= 6 and td.has("desc6") else td.get("desc", "")] + ("" if owned else "\nKosten: %s" % Defs.ids_text(tcost))
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tl.custom_minimum_size.x = 440
 		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1100,7 +1192,7 @@ func _update_craft() -> void:
 	hint.text = "Essen (H): Ofenkartoffel +25, Tomate +10 Leben."
 	hint.add_theme_font_size_override("font_size", 12)
 	_craft_box.add_child(hint)
-	_craft_box.add_child(_button("Schließen (C)", toggle_craft))
+	_craft_box.add_child(_button("Schließen (E)", toggle_craft))
 
 
 # ---------------------------------------------------------------- Eingaben
@@ -1191,7 +1283,7 @@ func open_config(id: int) -> void:
 			if game.quests.neu():
 				var will: Array = game.fabrik.wunschliste().map(func(k): return Defs.mat_name(k))
 				var wl := Label.new()
-				wl.text = "Nimmt gerade an: %s" % (", ".join(will) if not will.is_empty() else "nichts")
+				wl.text = "Braucht gerade: %s" % (", ".join(will) if not will.is_empty() else "nichts")
 				wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				wl.custom_minimum_size.x = 310
 				_cfg_box.add_child(wl)
@@ -1291,6 +1383,17 @@ func open_config(id: int) -> void:
 			_cfg_box.add_child(_row("Streuung (0 = exakt):", _spin(0, 10, int(cfg.get("spread", 1)), func(v): cfg.spread = int(v); _send_cfg(cfg, 0))))
 		"lager":
 			_cfg_box.add_child(_button("Inhalt öffnen", func(): lager.auf(id)))
+			var ein := CheckBox.new()
+			ein.text = "Eingang"
+			ein.tooltip_text = "Was von oben, vom Band oder aus Rohren hineindarf. Anderes bleibt davor liegen.\nVon Hand einlagern geht immer."
+			ein.focus_mode = Control.FOCUS_NONE
+			ein.button_pressed = str(cfg.get("in", "")) != "-"
+			ein.toggled.connect(func(v): cfg["in"] = "" if v else "-"; _send_cfg(cfg, 0); _reopen())
+			var ez := HBoxContainer.new()
+			ez.add_child(ein)
+			if ein.button_pressed:
+				ez.add_child(_filter_option(str(cfg.get("in", "")), false, func(v): cfg["in"] = v; _send_cfg(cfg, 0)))
+			_cfg_box.add_child(ez)
 			var ob := _filter_option(str(cfg.get("out", "-")) if str(cfg.get("out", "-")) != "-" else "", false, func(v): cfg.out = v; _send_cfg(cfg, 0); _reopen())
 			var on := CheckBox.new()
 			on.text = "Ausgabe"
@@ -1363,6 +1466,17 @@ func open_config(id: int) -> void:
 					pl2.custom_minimum_size.x = 310
 					pl2.add_theme_font_size_override("font_size", 13)
 					_cfg_box.add_child(pl2)
+		"bossraum":
+			_cfg_box.add_child(_button("Zum Übungskampf fordern", func(): _send_cfg({"kampf": true}, 0); close_config()))
+			var freunde: Array = game.bosse.freunde()
+			if freunde.size() > 1:
+				var bo := OptionButton.new()
+				for k in freunde:
+					bo.add_item(Defs.mobs[k].name)
+				bo.selected = freunde.find(str(cfg.get("boss", "")))
+				bo.item_selected.connect(func(i): _send_cfg({"boss": freunde[i]}, 0); _reopen())
+				_cfg_box.add_child(_row("Hier wohnt:", bo))
+			_cfg_box.add_child(_button("Ausgabe-Seite wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
 		"fracht":
 			_cfg_box.add_child(_button("Sendet, umstellen auf Empfangen" if cfg.get("auf", true) else "Empfängt, umstellen auf Senden", func(): cfg.auf = not cfg.get("auf", true); _send_cfg(cfg, 0); _reopen()))
 			var fo := OptionButton.new()
@@ -1500,6 +1614,8 @@ func _update_cfg_live() -> void:
 		t = alarm + game.mana.rampe_text(m)
 	elif m.beh == "rakete":
 		t = alarm + game.sterne.rakete_text(m)
+	elif m.beh == "bossraum":
+		t = alarm + game.bosse.raum_text(m)
 	elif m.beh == "fracht":
 		t += game.sterne.fracht_text(m)
 	elif m.beh == "heizung":
@@ -1520,7 +1636,7 @@ func _update_cfg_live() -> void:
 	if not ra.is_empty():
 		t += "\n[color=#befffa]%d pro Minute%s[/color]" % [roundi(ra[0]), " · Auslastung %d %%" % roundi(ra[1] * 100.0) if ra[1] >= 0.0 else ""]
 	if m.beh == "ziel":
-		t = "Was sie nicht braucht, lässt sie liegen." if game.quests.neu() else "Alles, was hineinfällt, zählt (oben rechts)."
+		t = "[b]Vorrat: %d / %d[/b]\n" % [int(m.n), game.machines.buffer(m, 10000)] + ("Was sie gerade braucht, zählt als Lieferung. Alles andere kommt nur in den Vorrat." if game.quests.neu() else "Alles, was hineinfällt, zählt (oben rechts).")
 	_cfg_live.text = t
 
 

@@ -43,7 +43,7 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **materials** zusätzlich: `food` (heilt so viel beim Essen), `icon` (eigenes Bild, Pfad im Mod-Ordner).
 * **machines** zusätzlich: `line` (`"h"` = als waagrechte Linie ziehen, `"hv"` = auch senkrecht), dann gelten
   `cost` je `cost_cells` Zellen und `max_len`; Bänder haben `speed` (Zellen/Tick, Grundtempo vor der Forschung), Mauern `material`.
-  Verhalten außerdem: `wand`, `tuer`, `bett`.
+  Verhalten außerdem: `wand`, `tuer`, `bett`, `werkbank`.
 * **weapons** – `name`, `kind` (`nah` oder `schuss`), `damage`, `cooldown` (s), `tier` (ab welcher Stufe
   herstellbar), `cost`, `color`, `icon`, `desc`. Nahkampf: `range`. Schuss: `ammo` (Material), `speed`, `pellets`,
   `spread` (Grad), `gravity`, `blast` (Explosionsradius).
@@ -68,10 +68,10 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **fundorte** – fürs Lexikon: Material-Key → Liste von Sätzen, wo man es findet (siehe `data/fundorte.json`). Rezepte, Siebfunde und
   Baukosten zeigt das Lexikon von selbst.
 * **quests** – Haupt- und Nebenquests (Welten ab 1.0), Aufbau und alle Zielarten stehen oben in `data/quests.json`. Neuer Key = neue
-  Quest, vorhandener Key = ersetzen. Die Mutterpotato nimmt Lieferungen nur an, wenn eine offene Quest (`liefere`, `stufe`)
-  oder die Forschung sie verlangt. Nach der letzten Hauptquest zählt der Appetit aller weiteren Stufen.
+  Quest, vorhandener Key = ersetzen. Bei der Mutterpotato zählen Lieferungen nur, wenn eine offene Quest (`liefere`, `stufe`)
+  oder die Forschung sie verlangt, alles andere kommt nur in ihren Vorrat. Nach der letzten Hauptquest zählt der Appetit aller weiteren Stufen.
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
-* **tools** – Spitzhacken (siehe `data/tools.json`), `regeln` = erst ab diesem Regelwerk. **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
+* **tools** – Spitzhacken (siehe `data/tools.json`), `regeln` = erst ab diesem Regelwerk, `cost6` / `desc6` = Kosten und Text in Welten ab Regelwerk 6. **Bosse** stehen in `data/mobs.json` (`boss`), ihre Angriffe in `scripts/bosse.gd`. **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
   Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10. `ab11` überschreibt

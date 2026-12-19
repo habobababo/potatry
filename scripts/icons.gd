@@ -113,6 +113,8 @@ func _art_name(ck: String) -> String:
 					return "symbol_aufzug"
 				"mutterknolle":
 					return "bau_mutter_wach"
+				"foerderkorb":
+					return "symbol_foerderkorb"
 				"rakete":
 					return "bau_schiff"
 				"rampe":
@@ -570,6 +572,10 @@ func _draw_machine(key: String) -> void:
 			_rect(4, 1, 8, 14, Color("#8a5a2e"))
 			_line(8, 2, 8, 14, Color("#6e4522"))
 			_rect(10, 8, 1, 2, Color("#e0b440"))
+		"werkbank":
+			_rect(1, 7, 14, 3, Color("#a87446"))
+			_rect(2, 10, 3, 5, Color("#6e4522")); _rect(11, 10, 3, 5, Color("#6e4522"))
+			_rect(4, 3, 5, 2, Color("#9aa3b2")); _rect(6, 5, 1, 2, Color("#8a5a2e"))
 		"bett":
 			_rect(1, 9, 14, 3, Color("#8a5a2e"))
 			_rect(1, 6, 2, 8, Color("#6e4522"))
