@@ -1,5 +1,10 @@
 # Changelog
 
+## Unveröffentlicht
+
+* **Neue Bilder:** Die Ladebilder der Manazeit und der Sternenzeit sowie das Menübild der Sternenzeit sind jetzt in voller
+  Auflösung. Das Logo im Hauptmenü ist schärfer.
+
 ## 1.6.0 – 19.12.2026
 
 * **Truhen per Rechtsklick:** Rechtsklick auf eine Truhe oder Lagertruhe in deiner Nähe öffnet sie, wie E. Weiter weg

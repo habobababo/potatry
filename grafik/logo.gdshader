@@ -1,6 +1,6 @@
 shader_type canvas_item;
 // Schriftzug: Adern atmen, ab und zu läuft ein Glanz darüber
-uniform sampler2D glut : filter_linear, hint_default_black;
+uniform sampler2D glut : filter_linear_mipmap, hint_default_black;
 uniform vec4 mana : source_color = vec4(0.2, 0.87, 0.91, 1.0);
 void fragment() {
 	vec4 t = texture(TEXTURE, UV);
