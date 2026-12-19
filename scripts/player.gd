@@ -59,6 +59,7 @@ var target := Vector2.ZERO
 var mana_color := MANA
 var figur := ""           # Schlüssel aus Defs.charaktere ("" = Startfigur)
 var schild := false      # Basaltpanzer: Kristallschild steht (vom Host)
+var stufe := 1           # Stufe des Spielers (vom Host, scripts/held.gd)
 var root_col := ROOT
 var _label: Node2D
 var _xf := Transform2D.IDENTITY   # Körper-Transformation (Quetschen, Liegen)
@@ -222,7 +223,7 @@ func _im_korb(dt: float, dir: float, up: bool, down: bool) -> bool:
 func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_held: bool) -> void:
 	var in_liquid := _in_liquid()
 	var hanging := not roots.is_empty()
-	var top := SPEED * (0.6 if in_liquid else 1.0)
+	var top: float = SPEED * (0.6 if in_liquid else 1.0) * (1.0 + (game.held.mein_wert("tempo") if game and game.held else 0.0))
 	if dir < 0:
 		flags |= 8
 	elif dir > 0:
@@ -719,7 +720,7 @@ func _draw_label() -> void:
 	if flags & 16:
 		var z := fmod(_t, 2.0)
 		_label.draw_string(_font, Vector2(6 + z * 3, -10 - z * 6), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, 6 + int(z * 2), Color(1, 1, 1, 1.0 - z * 0.5))
-	_label.draw_string(_font, Vector2(-30, _label_y), pname, HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
+	_label.draw_string(_font, Vector2(-30, _label_y), pname if stufe <= 1 else "%s · %d" % [pname, stufe], HORIZONTAL_ALIGNMENT_CENTER, 60, 6, Color(1, 1, 1, 0.85))
 
 
 ## Angriff abspielen (eigener sofort, fremde über das Netz)

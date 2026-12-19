@@ -24,6 +24,7 @@ const SterneScript := preload("res://scripts/sterne.gd")
 const QuestScript := preload("res://scripts/quests.gd")
 const RasterScript := preload("res://scripts/raster.gd")
 const BosseScript := preload("res://scripts/bosse.gd")
+const HeldScript := preload("res://scripts/held.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -55,6 +56,7 @@ var mana: Node2D           # Manaherd, Teleport-Trichter, Startrampe
 var sterne: Node2D         # Rakete, fremde Planeten, Frachtrampen
 var raster: Node2D         # Bauraster
 var bosse: Node2D          # Bosse und Bossräume
+var held: Node             # Stufen, Erfahrung, Mana, Fähigkeiten, Tränke
 var quests: Node           # Haupt- und Nebenquests
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
@@ -196,6 +198,10 @@ func _ready() -> void:
 	bosse.name = "Bosse"
 	bosse.game = self
 	add_child(bosse)
+	held = HeldScript.new()
+	held.name = "Held"
+	held.game = self
+	add_child(held)
 	quests = QuestScript.new()
 	quests.name = "Quests"
 	quests.game = self
@@ -415,6 +421,7 @@ func _new_world(s: int) -> void:
 	sterne.lade({})
 	bosse.setze_hoehlen(info.get("bossraeume", []))
 	quests.lade({})
+	held.lade({})
 	_recompute_unlocks()
 	fabrik.lege_adern(s)
 	evo.bereite_welt(s)
@@ -525,7 +532,7 @@ func _add_player(pid: int, pname: String) -> Node2D:
 	p.name = "P%d" % pid
 	p.position = Vector2(spawn.x * CELL, spawn.y * CELL - 1)
 	p.target = p.position
-	p.max_hp = max_hp()
+	p.max_hp = max_hp(pname) if is_host else max_hp()
 	players_node.add_child(p)
 	players[pid] = p
 	return p
@@ -574,6 +581,7 @@ func _physics_process(_dt: float) -> void:
 		sterne.tick()
 		bosse.tick()
 		quests.tick()
+		held.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
 		play_t += 1.0 / 60.0
@@ -999,6 +1007,8 @@ func use_machine(m: Dictionary) -> void:
 		return
 	if m.beh == "bett":
 		_send("req_sleep", [m.id])
+	elif m.beh == "truhe" and m.cfg.get("open", false):
+		hud.lager.auf(m.id)
 	elif m.beh == "truhe":
 		_send("req_open", [m.id])
 	elif m.beh in ["lager", "ziel"]:
@@ -1108,7 +1118,7 @@ func _pad_use() -> void:
 		var best := 26.0
 		var at: Vector2 = local.position / CELL - Vector2(0, 4)
 		for q in machines.list.values():
-			if q.beh in ["tuer", "ziel"] or q.beh == "truhe" and q.cfg.get("open", false):
+			if q.beh in ["tuer", "ziel"] or q.beh == "truhe" and q.cfg.get("open", false) and int(q.n) <= 0:
 				continue
 			# Abstand zur Kante, damit lange Bänder und große Maschinen gleich behandelt werden
 			var near := Vector2(clampf(at.x, q.x, q.x + q.w), clampf(at.y, q.y, q.y + q.h))
@@ -1240,7 +1250,9 @@ func req_store(id: int, how: String, mat: int, anzahl: int = 0) -> void:
 	var inv = _inv_for(pid)
 	var p: Node2D = players.get(pid)
 	var m: Dictionary = machines.list.get(id, {})
-	if inv == null or p == null or m.is_empty() or not m.beh in ["lager", "ziel"]:
+	if inv == null or p == null or m.is_empty() or not m.beh in ["lager", "ziel", "truhe"]:
+		return
+	if m.beh == "truhe" and not m.cfg.get("open", false):
 		return
 	if p.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) > STORE_RANGE * CELL:
 		_toast_to(pid, "Geh näher heran: %s." % Defs.machines[m.type].name)
@@ -1338,13 +1350,13 @@ func _cycle_weapon() -> void:
 	else:
 		var i := my_weapons.find(weapon)
 		weapon = my_weapons[(i + 1) % my_weapons.size()]
-	hud.toast(Defs.weapons[weapon].name, 1.2)
+	hud.toast(held.waffen_name(weapon), 1.2)
 
 
 ## Eine bestimmte Waffe ziehen (Leiste)
 func use_weapon(key: String) -> void:
 	if not my_weapons.has(key):
-		hud.toast("%s hast du noch nicht. Waffen baust du an der Werkbank." % Defs.weapons[key].name)
+		hud.toast(("%s hast du noch nicht. Es gibt sie nur in Truhen." if Defs.weapons[key].get("truhe", false) else "%s hast du noch nicht. Waffen baust du an der Werkbank.") % Defs.weapons[key].name)
 		return
 	weapon = key
 	set_tool("*waffe")
@@ -1511,6 +1523,8 @@ func _handle_tools() -> void:
 	# Rechtsklick auf eine Werkbank öffnet sie, sonst Wurzelarme: beides geht mit jedem Werkzeug
 	if _rmb_edge and hover.get("beh", "") == "werkbank" and _bank_nah(hover, local.position):
 		use_machine(hover)
+	elif _rmb_edge and hover.get("beh", "") == "band" and hover.get("cfg", {}).has("stoffe"):
+		hud.open_config(hover.id)      # Filterband: Rechtsklick öffnet die Filter
 	elif _rmb_edge:
 		var msg: String = local.shoot_root(mp)
 		if msg != "":
@@ -1560,7 +1574,7 @@ func _handle_tools() -> void:
 		local.flags |= 32
 		local.weapon = weapon
 		if _lmb and _attack_cd <= 0.0 and Defs.weapons.has(weapon):
-			_attack_cd = float(Defs.weapons[weapon].get("cooldown", 0.4)) / fx("mal_waffentempo", 1.0)
+			_attack_cd = float(Defs.weapons[weapon].get("cooldown", 0.4)) / fx("mal_waffentempo", 1.0) / (1.0 + held.mein_wert("angriffstempo"))
 			var ammo := Defs.mid(str(Defs.weapons[weapon].get("ammo", "")))
 			if ammo < 0 or int(my_inv.get(ammo, 0)) > 0:
 				local.play_attack(weapon)
@@ -1685,7 +1699,7 @@ func _ensure_inv(pname: String) -> void:
 	if not picks.has(pname) or not Defs.tools.has(picks[pname]):
 		picks[pname] = Defs.tool_order[0]
 	if not hp.has(pname):
-		hp[pname] = max_hp()
+		hp[pname] = max_hp(pname)
 
 
 func _inv_for(pid: int):
@@ -1758,6 +1772,8 @@ func change_figur(key: String) -> void:
 	c.save(Net.SETTINGS)
 	if local:
 		local.set_figur(key)
+		if is_host and held:
+			held.figur_gewechselt(1)
 	if not is_host and multiplayer.has_multiplayer_peer():
 		rpc_id(1, "req_figur", key)
 
@@ -1769,17 +1785,64 @@ func req_figur(key: String) -> void:
 	var p: Node2D = players.get(_sid())
 	if p:
 		p.set_figur(key)
+		held.figur_gewechselt(_sid())
+
+
+# ---------------------------------------------------------------- Stufen, Mana, Fähigkeiten, Tränke (scripts/held.gd)
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_wirke(key: String, aim: Vector2) -> void:
+	if is_host and evo.arme():
+		held.wirke(_sid(), key, aim)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_lerne(key: String) -> void:
+	if is_host:
+		held.lerne(_sid(), key)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_verlerne() -> void:
+	if is_host:
+		held.zuruecksetzen(_sid())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_trinke(mat: int) -> void:
+	if is_host:
+		held.trinke(_sid(), mat)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func req_braue(key: String) -> void:
+	if is_host and _darf_werken(_sid()):
+		held.braue(_sid(), key)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_held(d: Dictionary) -> void:
+	held.rx(d)
+
+
+## Rückstoß oder Sprung aus einer Fähigkeit
+@rpc("authority", "call_remote", "reliable")
+func rx_sprung(v: Vector2) -> void:
+	if local:
+		local.vel += v
+		local.on_ground = false
 
 
 ## Perk der Figur eines Spielers ({} wenn keiner)
 func perk_of(pid: int) -> Dictionary:
 	var p: Node2D = players.get(pid)
-	return Defs.perk(p.figur) if p else {}
+	return held.perk_stark(p.pname, Defs.perk(p.figur)) if p else {}
 
 
 ## Host: Ein Gegner wurde besiegt (m.by = wer zuletzt getroffen hat)
 func on_kill(m: Dictionary) -> void:
 	var pid := int(m.get("by", 0))
+	held.bei_kill(m)
 	var pk := perk_of(pid)
 	if str(pk.get("art", "")) != "naehrend":
 		return
@@ -1790,8 +1853,8 @@ func on_kill(m: Dictionary) -> void:
 		var pname: String = peer_names.get(q, "")
 		if pname == "" or pc.distance_to(at) > float(pk.get("radius", 70)):
 			continue
-		if float(hp.get(pname, max_hp())) < max_hp():
-			_set_hp(q, minf(max_hp(), float(hp[pname]) + heal))
+		if float(hp.get(pname, max_hp(pname))) < max_hp(pname):
+			_set_hp(q, minf(max_hp(pname), float(hp[pname]) + heal))
 		mobs._event(["heilung", pc.x, pc.y - 5.0])
 
 
@@ -2102,7 +2165,7 @@ func req_open(id: int) -> void:
 	if inv == null or p == null or m.is_empty() or m.beh != "truhe":
 		return
 	if m.cfg.get("open", false):
-		_toast_to(pid, "Die Truhe ist leer.")
+		_lager_auf(pid, id)
 		return
 	var c := Vector2(m.x + m.w * 0.5, m.y + m.h)
 	if p.position.distance_to(c * CELL) > OPEN_RANGE * CELL:
@@ -2112,16 +2175,33 @@ func req_open(id: int) -> void:
 	if left > 0:
 		_toast_to(pid, "Die Truhe wird noch bewacht (%d)." % left)
 		return
-	for k in m.buf:
-		inv[k] = int(inv.get(k, 0)) + int(m.buf[k])
+	# Die Beute bleibt in der Truhe liegen: herausgezogen wird im Truhenfenster (req_store), Waffen gibt es sofort
 	var text := Defs.ids_text(m.buf)
-	m.buf = {}
+	var extra: String = held.truhe(pid, int(m.cfg.get("tier", 0)), m.buf)
+	if extra != "":
+		text += ", " + extra
 	m.n = 0
+	for k in m.buf:
+		m.n += int(m.buf[k])
 	m.cfg.open = true
 	_machine_dirty[id] = true
 	_mark_inv(pid)
 	mobs._event(["mana", c.x, c.y - 4.0])
 	_broadcast_toast("%s öffnet eine Truhe: %s" % [peer_names[pid], text])
+	_lager_auf(pid, id)
+
+
+## Öffnet beim Spieler pid das Fenster der Truhe id
+func _lager_auf(pid: int, id: int) -> void:
+	if pid == 1:
+		hud.lager.auf(id)
+	elif ready_peers.has(pid):
+		rpc_id(pid, "rx_lager_auf", id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_lager_auf(id: int) -> void:
+	hud.lager.auf(id)
 
 
 ## Ein Wächter der Truhe c ist besiegt
@@ -2347,9 +2427,10 @@ func req_attack(key: String, aim: Vector2) -> void:
 	if not weapons_owned.get(peer_names[pid], []).has(key):
 		return
 	var w: Dictionary = Defs.weapons[key].duplicate()
-	w.damage = float(w.get("damage", 3)) * fx("mal_schaden", 1.0) * (fx("mal_nahkampf", 1.0) if str(w.get("kind", "")) == "nah" else 1.0)
+	var pname: String = peer_names[pid]
+	w.damage = float(w.get("damage", 3)) * fx("mal_schaden", 1.0) * (fx("mal_nahkampf", 1.0) if str(w.get("kind", "")) == "nah" else 1.0) * held.mal_schaden(pname, str(w.get("kind", "")), key)
 	var now := Time.get_ticks_msec()
-	if now - int(_attack_at.get(pid, 0)) < int(float(w.get("cooldown", 0.4)) * 900.0 / fx("mal_waffentempo", 1.0)):
+	if now - int(_attack_at.get(pid, 0)) < int(float(w.get("cooldown", 0.4)) * 900.0 / fx("mal_waffentempo", 1.0) / (1.0 + held.wert(pname, "angriffstempo"))):
 		return
 	_attack_at[pid] = now
 	var origin: Vector2 = p.hand_pos() / CELL
@@ -2358,17 +2439,19 @@ func req_attack(key: String, aim: Vector2) -> void:
 		mobs.melee(origin, aim / CELL, w, pid)
 		return
 	var ammo := Defs.mid(str(w.get("ammo", "")))
-	if ammo >= 0:
+	if w.has("mana_statt") and held.zahle_mana(pid, float(w.mana_statt)):
+		pass                   # Manastab: zahlt mit Mana statt mit Kristallen
+	elif ammo >= 0:
 		if int(inv.get(ammo, 0)) <= 0:
 			_toast_to(pid, "Keine Munition: %s" % Defs.mat_name(ammo))
 			return
 		var pk := perk_of(pid)
 		var spar := float(pk.get("sparen", 0.0)) if str(pk.get("art", "")) == "schaelschuss" else 0.0
-		if randf() >= fx("munition_sparen", 0.0) + spar:
+		if randf() >= fx("munition_sparen", 0.0) + spar + held.wert(pname, "munition"):
 			_pay(inv, {ammo: 1})
 			_mark_inv(pid)
 	mobs._event(["angriff", pid, key])
-	mobs.shoot(origin, aim / CELL, w, ammo, pid)
+	mobs.shoot(origin, aim / CELL, w, int(w.bild) if w.has("bild") else ammo, pid)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -2381,7 +2464,7 @@ func req_craft(key: String) -> void:
 		return
 	var pname: String = peer_names[pid]
 	var w: Dictionary = Defs.weapons[key]
-	if weapons_owned[pname].has(key) or tier < int(w.get("tier", 0)):
+	if weapons_owned[pname].has(key) or tier < int(w.get("tier", 0)) or w.get("truhe", false):
 		return
 	var cost := Defs.weapon_cost_ids(key)
 	if not _has(inv, cost):
@@ -2403,7 +2486,7 @@ func req_eat() -> void:
 	if inv == null:
 		return
 	var pname: String = peer_names[pid]
-	if float(hp[pname]) >= max_hp() - 0.5:
+	if float(hp[pname]) >= max_hp(pname) - 0.5:
 		_toast_to(pid, "Du bist satt.")
 		return
 	var best := -1
@@ -2411,11 +2494,15 @@ func req_eat() -> void:
 		if int(inv.get(id, 0)) > 0 and (best < 0 or Defs.food[id] > Defs.food[best]):
 			best = id
 	if best < 0:
-		_toast_to(pid, "Nichts zu essen dabei (Ofenkartoffel, Tomate).")
+		var tr := Defs.mid("heiltrank")
+		if tr > 0 and int(inv.get(tr, 0)) > 0:
+			held.trinke(pid, tr)
+			return
+		_toast_to(pid, "Nichts zu essen dabei (Ofenkartoffel, Tomate, Heiltrank).")
 		return
 	_pay(inv, {best: 1})
 	_mark_inv(pid)
-	_set_hp(pid, minf(max_hp(), float(hp[pname]) + Defs.food[best]))
+	_set_hp(pid, minf(max_hp(pname), float(hp[pname]) + Defs.food[best]))
 	_toast_to(pid, "Mmh, %s (+%d)" % [Defs.mat_name(best), Defs.food[best]])
 
 
@@ -2599,7 +2686,7 @@ func _check_sleep() -> void:
 	mobs.clear_all()
 	for pid in players.keys():
 		_set_sleep(pid, 0)
-		_set_hp(pid, max_hp())
+		_set_hp(pid, max_hp(peer_names.get(pid, "")))
 	for peer in ready_peers:
 		rpc_id(peer, "rx_time", day_t, nights)
 	_broadcast_toast("Guten Morgen! Ihr habt die Nacht verschlafen.")
@@ -2617,10 +2704,10 @@ func _tick_health() -> void:
 			damage_player(pid, 14.0, pc.x)
 	for pid in players:
 		var pname: String = peer_names.get(pid, "")
-		if pname == "" or float(hp.get(pname, max_hp())) >= max_hp():
+		if pname == "" or float(hp.get(pname, max_hp(pname))) >= max_hp(pname):
 			continue
 		if now - float(_hurt_at.get(pname, -100.0)) > 6.0 or antrieb.gleitet() and antrieb.sonne(players[pid]):
-			_set_hp(pid, minf(max_hp(), float(hp[pname]) + fx("mal_heilung", 1.0)))
+			_set_hp(pid, minf(max_hp(pname), float(hp[pname]) + fx("mal_heilung", 1.0) + held.wert(pname, "heilung")))
 	# Basaltpanzer: Schild wächst nach einer Weile ohne Treffer
 	for pid in players:
 		var pk := perk_of(pid)
@@ -2661,7 +2748,8 @@ func damage_player(pid: int, dmg: float, _from_x: float) -> void:
 				_perk_at[pid] = now
 				mobs.burst(p.position / CELL - Vector2(0, 4), float(pk.get("radius", 22)), float(pk.get("schaden", 9)) * fx("mal_schaden", 1.0), float(pk.get("stoss", 2.2)), pid)
 	_hurt_at[pname] = now
-	var v := float(hp.get(pname, max_hp())) - dmg
+	dmg *= 1.0 - held.schutz(pname)
+	var v := float(hp.get(pname, max_hp(pname))) - dmg
 	if v > 0.0:
 		_set_hp(pid, v)
 		return
@@ -2693,7 +2781,7 @@ func _die(pid: int) -> void:
 			pos = Vector2(b) * CELL
 		else:
 			beds.erase(pname)
-	_set_hp(pid, max_hp())
+	_set_hp(pid, max_hp(pname))
 	if pid == 1:
 		rx_respawn(pos)
 	else:
@@ -2868,6 +2956,7 @@ func stufe_auf() -> void:
 	_progress_dirty = true
 	_recompute_unlocks()
 	_broadcast_toast(text)
+	held.xp_alle(held.xp_wert("stufe", 150))
 
 
 ## So viele Stufen hat die Mutterpotato nach den Regeln dieser Welt
@@ -2919,7 +3008,7 @@ func _recompute_unlocks() -> void:
 			else:
 				_fx[k] = maxf(float(_fx.get(k, v)), v)
 	for p in players.values():
-		p.max_hp = max_hp()
+		p.max_hp = max_hp(p.pname) if is_host else max_hp()
 
 
 # ---------------------------------------------------------------- Forschung
@@ -2929,8 +3018,9 @@ func fx(key: String, base: float) -> float:
 	return float(_fx.get(key, base))
 
 
-func max_hp() -> float:
-	return BASE_HP + fx("plus_leben", 0.0)
+## Höchstes Leben: Forschung + Stufe und Fähigkeiten. pname "" = der eigene Spieler
+func max_hp(pname: String = "") -> float:
+	return BASE_HP + fx("plus_leben", 0.0) + (held.leben(pname) if held else 0.0)
 
 
 func inv_cap() -> int:
@@ -3004,6 +3094,7 @@ func _check_research() -> void:
 	if band_level() > before:
 		machines.start_wave()
 	_broadcast_toast("Erforscht: %s!\n%s" % [Defs.tech[key].name, Defs.tech[key].get("desc", "")])
+	held.xp_alle(held.xp_wert("forschung", 40))
 
 
 func _broadcast_toast(msg: String) -> void:
@@ -3027,7 +3118,7 @@ func _net_sync() -> void:
 	var ps := {}
 	for pid in players:
 		var p: Node2D = players[pid]
-		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon, p.root_points(), picks.get(p.pname, "holz"), p.figur, p.schild]
+		ps[pid] = [p.position, p.flags, p.aim, p.pname, p.spray_color, p.hp, p.weapon, p.root_points(), picks.get(p.pname, "holz"), p.figur, p.schild, p.stufe, p.max_hp]
 	var mset: Array = []
 	for id in _machine_dirty:
 		if machines.list.has(id):
@@ -3204,6 +3295,9 @@ func rx_players(ps: Dictionary) -> void:
 			if p.figur != str(s[9]):
 				p.set_figur(str(s[9]))
 			p.schild = bool(s[10])
+		if s.size() > 12:
+			p.stufe = int(s[11])
+			p.max_hp = float(s[12])
 	for pid in players.keys():
 		if pid != me and not ps.has(pid):
 			_remove_player(pid)
@@ -3447,6 +3541,7 @@ func save_game(quiet: bool = false) -> void:
 		"delivered": _ids_to_keys(delivered), "tier": tier,
 		"day_t": day_t, "nights": nights, "weapons": weapons_owned, "hp": hp,
 		"play_t": play_t, "evo": evo.stand(), "mana": mana.stand(), "sterne": sterne.stand(), "quests": quests.bild(), "bosse": bosse.stand(),
+		"held": held.stand(),
 		"saved": Time.get_datetime_string_from_system(),
 	})
 	var f := FileAccess.open(SAVE_DIR + save_name + SAVE_EXT, FileAccess.WRITE)
@@ -3561,6 +3656,7 @@ func load_game(n: String) -> bool:
 	mana.lade(data.get("mana", {}))
 	quests.lade(data.get("quests", {}))
 	bosse.lade(data.get("bosse", {}))
+	held.lade(data.get("held", {}))
 	_recompute_unlocks()
 	picks = data.get("picks", {}).duplicate()
 	_legacy = int(data.get("format", 1)) < 2

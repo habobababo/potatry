@@ -73,6 +73,8 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
 * **extra_unlocks** – Maschinen, die von Anfang an baubar sind.
 * **tools** – Spitzhacken (siehe `data/tools.json`), `regeln` = erst ab diesem Regelwerk, `cost6` / `desc6` = Kosten und Text in Welten ab Regelwerk 6. **Bosse** stehen in `data/mobs.json` (`boss`), ihre Angriffe in `scripts/bosse.gd`. **chests** – Inhalt und Wächter der Truhen je Tiefe, **start_range** – Wurzellänge am Anfang.
 * **evolution** – Stufen der Kartoffel: `name`, `need` (gefressene Wildknollen insgesamt), `kann`, `text` (Meldung). Feste Reihenfolge: Knolle, Füßchen, Wurzelarme.
+* **Stufen, Mana, Fähigkeiten, Truhenbeute und Tränke** stehen in `data/held.json` (Aufbau oben in der Datei). Sie lassen sich
+  noch nicht per Mod ändern. Tränke sind Materialien mit `trank` in `data/materials.json`, Truhenwaffen haben `truhe` in `data/weapons.json`.
 * **start_inventory**, **start_unlocked**, **tiers** – ersetzen den Fortschritt komplett (wie `data/progress.json`).
   Eine Stufe hat `goal` (Summen, Welten bis 0.9) sowie `appetit` (Teile pro Minute) und `halten` (Sekunden) für Welten ab 0.10. `ab11` überschreibt
   einzelne Werte für Welten ab 0.11, dort auch `gleiten`. **start_unlocked_ab11** – zusätzliche Maschinen von Anfang an.

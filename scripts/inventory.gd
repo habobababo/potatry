@@ -1,6 +1,6 @@
 extends PanelContainer
 ## Inventarfenster (Tab) und die frei belegbare Leiste unten.
-## Plätze enthalten: Maschinen-Key, "w:<Waffe>", "mat:<Material>" oder eine Aktion ("*hacke", "*bearbeiten").
+## Plätze enthalten: Maschinen-Key, "w:<Waffe>", "mat:<Material>", "s:<Fähigkeit>" oder eine Aktion ("*hacke", "*bearbeiten").
 ## Die Leiste hat neun Reiter mit je neun Plätzen (Strg+1–9, ^ blättert).
 ## Die Belegung ist je Welt und Spieler lokal gespeichert, sie braucht also kein Netzwerk.
 
@@ -37,6 +37,7 @@ var _mat_empty: Label
 var _build_grids := {}           # Gruppe -> Raster
 var _suche: LineEdit
 var _weapon_grid: GridContainer
+var _skill_grid: GridContainer
 var _action_grid: GridContainer
 var _info: Label
 
@@ -97,6 +98,7 @@ func _ready() -> void:
 	_mat_empty.text = "Noch nichts gesammelt."
 	left.add_child(_mat_empty)
 	_weapon_grid = _section(left, "Waffen", 6)
+	_skill_grid = _section(left, "Fähigkeiten (C)", 6)
 	_action_grid = _section(left, "Werkzeuge", 6)
 	cols.add_child(VSeparator.new())
 	var right := VBoxContainer.new()
@@ -215,10 +217,14 @@ func use_slot(n: int) -> void:
 func use(e: String) -> void:
 	if e.begins_with("w:"):
 		game.use_weapon(e.substr(2))
+	elif e.begins_with("s:"):
+		game.held.wirke_lokal(e.substr(2))
 	elif e.begins_with("mat:"):
 		var id := Defs.mid(e.substr(4))
 		if int(game.my_inv.get(id, 0)) <= 0:
 			hud.toast("Du hast kein Material „%s“." % Defs.mat_name(id), 2.0)
+		elif game.held.ist_trank(id):
+			game._send("req_trinke", [id])
 		else:
 			game.spray_mat = id
 			if Defs.pad.active:
@@ -361,6 +367,8 @@ func _save() -> void:
 func _valid(e: String) -> bool:
 	if e.begins_with("w:"):
 		return Defs.weapons.has(e.substr(2))
+	if e.begins_with("s:"):
+		return not game.held.skill_def(e.substr(2)).is_empty()
 	if e.begins_with("mat:"):
 		return Defs.mid(e.substr(4)) > 0
 	return ACTIONS.has(e) or Defs.machines.has(e)
@@ -371,6 +379,8 @@ func _valid(e: String) -> bool:
 func _icon(e: String) -> Texture2D:
 	if e.begins_with("w:"):
 		return Icons.weapon(e.substr(2))
+	if e.begins_with("s:"):
+		return Icons.skill(e.substr(2))
 	if e.begins_with("mat:"):
 		return Icons.mat(Defs.mid(e.substr(4)))
 	if e == "*hacke":
@@ -410,7 +420,16 @@ func _mat_text(id: int) -> String:
 func _text(e: String) -> String:
 	if e.begins_with("w:"):
 		var w: Dictionary = Defs.weapons[e.substr(2)]
-		return "%s\n%s" % [w.name, w.get("desc", "")]
+		return "%s\n%s" % [game.held.waffen_name(e.substr(2)), w.get("desc", "")]
+	if e.begins_with("s:"):
+		var sd: Dictionary = game.held.skill_def(e.substr(2))
+		var st := "%s (Rang %d)\n%s" % [sd.get("name", ""), game.held.mein_rang(e.substr(2)), sd.get("text", "")]
+		if str(sd.get("typ", "")) == "aktiv":
+			st += "\n%d Mana · %s s Abklingzeit" % [int(sd.get("mana", 0)), String.num(float(sd.get("abkling", 0)), 1).trim_suffix(".0")]
+		return st
+	if e.begins_with("mat:") and game.held.ist_trank(Defs.mid(e.substr(4))):
+		var tid := Defs.mid(e.substr(4))
+		return "%s · Klick oder Taste: trinken\n%s" % [Defs.mat_name(tid), Defs.materials[tid].get("info", "")]
 	if e.begins_with("mat:"):
 		return _mat_text(Defs.mid(e.substr(4)))
 	if e == "*hacke":
@@ -433,6 +452,8 @@ func _text(e: String) -> String:
 func _usable(e: String) -> bool:
 	if e.begins_with("w:"):
 		return game.my_weapons.has(e.substr(2))
+	if e.begins_with("s:"):
+		return game.held.mein_bereit(e.substr(2))
 	if e.begins_with("mat:"):
 		return int(game.my_inv.get(Defs.mid(e.substr(4)), 0)) > 0
 	return ACTIONS.has(e) or game.unlocked.has(e)
@@ -443,6 +464,8 @@ func _active(e: String) -> bool:
 		return false
 	if e.begins_with("w:"):
 		return game.tool == "*waffe" and game.weapon == e.substr(2)
+	if e.begins_with("s:"):
+		return false
 	if e.begins_with("mat:"):
 		return game.spray_mat == Defs.mid(e.substr(4))
 	if e == "*hacke":
@@ -629,7 +652,8 @@ func _update_window() -> void:
 		if int(game.my_inv.get(id, 0)) > 0:
 			mats.append("mat:" + Defs.mat_key(id))
 	mats = mats.filter(_passt)
-	var sig := _suche.text + "%s|%s|%s|%s" % [mats, game.unlocked.keys(), game.my_weapons, game.my_pick]
+	var skills: Array = game.held.mein.get("raenge", {}).keys().filter(func(k): return str(game.held.skill_def(k).get("typ", "")) == "aktiv").map(func(k): return "s:" + str(k))
+	var sig := _suche.text + "%s|%s|%s|%s|%s|%s" % [mats, game.unlocked.keys(), game.my_weapons, game.my_pick, skills, game.held.mein_frei()]
 	if sig != _sig:
 		_sig = sig
 		_cells.clear()
@@ -643,6 +667,9 @@ func _update_window() -> void:
 			_build_grids[g].visible = not l.is_empty()
 			_build_grids[g].get_meta("titel").visible = not l.is_empty()
 		_fill(_weapon_grid, game.my_weapons.map(func(w): return "w:" + str(w)))
+		_fill(_skill_grid, skills)
+		_skill_grid.visible = not skills.is_empty()
+		_skill_grid.get_meta("titel").visible = not skills.is_empty()
 		_fill(_action_grid, ACTIONS.keys())
 		if _marked != "" and not _cells.has(_marked):
 			_marked = ""
@@ -669,7 +696,7 @@ func _cell(e: String) -> Button:
 		if _hover == e:
 			_hover = ""
 			_update_marks())
-	if _usable(e):
+	if _usable(e) or e.begins_with("s:"):
 		b.set_drag_forwarding(func(_p): return _drag(e, -1, b), func(_p, _d): return false, func(_p, _d): pass)
 	else:
 		b.disabled = true

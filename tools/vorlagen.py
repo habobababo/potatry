@@ -6,6 +6,7 @@ Aufruf:  python3 tools/vorlagen.py
 Regeln, nach denen die Anlagen gebaut sind (siehe scripts/machines.gd):
 - Ein Bandende gibt direkt an die Maschine daneben ab (Zeilen y-1 bis y+1 am Ende).
 - Verarbeiter, Trichter und Sieb geben unten mittig aus, darunter liegt das Ausgabeband.
+- Das Rüttelsieb nimmt nur von oben (oberste Zeile), also Trichter darauf statt Band von der Seite.
 - Brennstoff und zweite Zutat kommen über einen eigenen Trichter oben drauf. Auf einem gemischten Band
   würde die Maschine sich an einer Zutat satt essen, und die andere stünde dahinter im Stau.
 - Rohre füllen jede Maschine, die sie berühren.
@@ -111,10 +112,18 @@ vorlage("baumfarm", "Baumfarm", "faeller",
 
 # ---------------------------------------------------------------- Verarbeiten
 
+# Das Rüttelsieb nimmt nur von oben: Trichter direkt darauf statt Band von der Seite
+p = Plan()
+sw, sh = MASCH["sieb"]["w"], MASCH["sieb"]["h"]
+tw, th = MASCH["trichter"]["w"], MASCH["trichter"]["h"]
+si = p.add("sieb", 0, -2 - sh)
+t1 = p.add("trichter", (sw - tw) // 2, -2 - sh - th, cfg={"filter": "erde"})
+b2 = p.add("band", 0, -2, sw + 4)
+la = p.add("lager", sw + 4, -8)
 vorlage("siebanlage", "Siebanlage", "sieb",
-        "Erde in den Trichter schütten (G). Das Sieb rüttelt Knollen, Steine und Kohle heraus und lässt sie aufs Band "
-        "fallen, Sand rieselt seitlich daneben.",
-        ["erde"], verarbeiter("sieb", "erde", raus=["knolle", "kohle", "sand"]))
+        "Erde oben in den Trichter schütten (G) – das Sieb nimmt nur von oben. Es rüttelt Knollen, Steine und Kohle "
+        "heraus und lässt sie aufs Band fallen, Sand rieselt seitlich daneben.",
+        ["erde"], (p.fertig(), [{"mat": "erde", "weg": [t1, si]}] + [{"mat": k, "weg": [si, b2, la]} for k in ["knolle", "kohle", "sand"]]))
 
 vorlage("erzschmelze", "Erzschmelze", "ofen",
         "Erz in den linken Trichter, Kohle in den Trichter auf dem Ofen. Der Ofen schmilzt das Erz zu Barren, "

@@ -44,6 +44,16 @@ func _ready() -> void:
 	_frei.focus_mode = Control.FOCUS_NONE
 	_frei.toggled.connect(func(an): setze_frei(an))
 	v.add_child(_frei)
+	# Stufen und Mana (scripts/held.gd) schnell testen
+	var held_reihe := HBoxContainer.new()
+	held_reihe.add_theme_constant_override("separation", 8)
+	for d in [["+1000 Erfahrung", func(): game.held.gib_xp(1, 1000.0)], ["Mana erwecken", func(): game.held.teste_mana()], ["Je 3 Tränke", func(): game.held.teste_traenke()]]:
+		var hb := Button.new()
+		hb.text = d[0]
+		hb.focus_mode = Control.FOCUS_NONE
+		hb.pressed.connect(d[1])
+		held_reihe.add_child(hb)
+	v.add_child(held_reihe)
 	_liste = GridContainer.new()
 	_liste.columns = 2
 	_liste.add_theme_constant_override("h_separation", 8)

@@ -395,6 +395,10 @@ func _kill(m: Dictionary, drop: bool) -> void:
 			game.guard_down(c)
 	if not drop:
 		return
+	if (d.get("cave", false) or m.has("tief")) and randf() < float(game.held.D.get("gegner_trank", 0.0)):
+		var tr := Defs.mid("heiltrank")
+		if tr > 0:
+			world.spawn_flying(m.x, m.y - s * 0.6, randf_range(-0.5, 0.5), -1.4, tr)
 	var dr: Dictionary = d.get("drop", {})
 	for k in dr:
 		var id := Defs.mid(k)
@@ -461,7 +465,7 @@ func melee(origin: Vector2, aim: Vector2, w: Dictionary, by: int = 0) -> int:
 
 func shoot(origin: Vector2, aim: Vector2, w: Dictionary, mat: int, by: int = 0) -> void:
 	var pk: Dictionary = game.perk_of(by)
-	var pierce := int(pk.get("durchschlag", 1)) if str(pk.get("art", "")) == "schaelschuss" else 0
+	var pierce := (int(pk.get("durchschlag", 1)) if str(pk.get("art", "")) == "schaelschuss" else 0) + int(w.get("durchschlag", 0))
 	var dir := (aim - origin).normalized()
 	if dir == Vector2.ZERO:
 		dir = Vector2.RIGHT
@@ -511,7 +515,7 @@ func _step_shots() -> void:
 			if world.is_wall(int(floor(nx)), int(floor(ny))):
 				if s.blast > 0:
 					_explode(s, s.x, s.y)
-				elif s.mat >= 0 and randf() < 0.5:
+				elif s.mat >= 0 and not s.get("zauber", false) and randf() < 0.5:
 					# Munition bleibt liegen und kann wieder aufgesaugt werden
 					world._land(int(floor(s.x)), int(floor(s.y)), s.mat)
 				done = true
@@ -688,6 +692,21 @@ func _play(e: Array) -> void:
 			for k in 12:
 				var a := TAU * k / 12.0
 				fx.append({"k": "tropfen", "x": e[1] + cos(a) * 5.0, "y": e[2] + sin(a) * 5.0, "vx": cos(a) * 1.1, "vy": sin(a) * 1.1 - 0.4, "t": 0.45, "c": Color("#9ff0f4")})
+		"zauber":
+			# Fähigkeit oder Trank: Welle in der Farbe der Figur
+			var zc := Color.from_string(str(e[4]) if e.size() > 4 else "#7ff6ff", Color("#7ff6ff"))
+			fx.append({"k": "welle", "x": e[1], "y": e[2], "r": e[3], "t": 0.45, "c": zc})
+			for k in mini(30, 10 + int(e[3])):
+				var a := randf() * TAU
+				var sp := randf_range(0.5, 1.6) * clampf(float(e[3]) / 20.0, 0.6, 2.5)
+				fx.append({"k": "funke", "x": e[1], "y": e[2], "vx": cos(a) * sp, "vy": sin(a) * sp, "t": randf_range(0.25, 0.55), "c": zc.lightened(0.4) if k % 3 else zc})
+		"stufe":
+			# Stufenaufstieg: goldener Ring und aufsteigende Funken
+			fx.append({"k": "welle", "x": e[1], "y": e[2], "r": 16.0, "t": 0.45, "c": Color("#ffd75a")})
+			for k in 30:
+				fx.append({"k": "funke", "x": e[1] + randf_range(-5, 5), "y": e[2] + randf_range(-2, 6), "vx": randf_range(-0.2, 0.2), "vy": randf_range(-1.6, -0.5), "t": randf_range(0.6, 1.2), "c": [Color("#ffd75a"), Color("#fff3b0"), Color("#7ff6ff")][k % 3]})
+		"xp":
+			fx.append({"k": "text", "x": e[1], "y": e[2], "vx": 0.0, "vy": -0.25, "t": 1.1, "c": Color("#ffe45a"), "text": "+%d XP" % int(e[3])})
 		"fessel":
 			for k in 8:
 				fx.append({"k": "tropfen", "x": e[1] + randf_range(-e[3], e[3]) * 0.5, "y": e[2], "vx": randf_range(-0.4, 0.4), "vy": randf_range(-1.2, -0.4), "t": 0.35, "c": Color("#8a6238") if k % 2 else Color("#c9a06a")})
@@ -773,6 +792,10 @@ func _draw() -> void:
 		match e.k:
 			"tropfen", "rauch":
 				draw_rect(Rect2(e.x * CELL, e.y * CELL, CELL, CELL), Color(e.c, clampf(e.t * 2.0, 0.0, 1.0) * e.c.a))
+			"text":
+				var tp := Vector2(e.x, e.y) * CELL
+				draw_string_outline(_font, tp + Vector2(-40, 0), e.text, HORIZONTAL_ALIGNMENT_CENTER, 80, 8, 3, Color(0, 0, 0, clampf(e.t * 2.0, 0.0, 0.8)))
+				draw_string(_font, tp + Vector2(-40, 0), e.text, HORIZONTAL_ALIGNMENT_CENTER, 80, 8, Color(e.c, clampf(e.t * 2.0, 0.0, 1.0)))
 			"funke":
 				var fp := Vector2(e.x, e.y) * CELL
 				draw_line(fp, fp - Vector2(e.vx, e.vy) * 2.2, Color(e.c, clampf(e.t * 3.0, 0.0, 1.0)), 1.0)

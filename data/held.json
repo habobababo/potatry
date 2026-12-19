@@ -1,0 +1,83 @@
+{
+	"_info": "Stufen, Erfahrung (XP), Mana und Fähigkeiten der Figuren (scripts/held.gd). stufen: xp_basis * Stufe^xp_exp XP bis zur nächsten Stufe, jede Stufe gibt leben_je_stufe Leben, mana_je_stufe Mana und einen Fähigkeitspunkt. Mana erwacht nach dem ersten besiegten Boss (alte Welten: ab Mutterpotato-Stufe mana_stufe_alt). xp: wofür es Erfahrung gibt; Gegner geben xp.gegner_je_leben × ihr Leben, Mitspieler im Umkreis teilen_radius bekommen teilen_anteil davon. skills: je Figur (Key aus charaktere.json) ein Baum. typ passiv | aktiv. reihe 0–3 und spalte 0–2 legen den Platz im Baum fest, ab = nötige Stufe, braucht = vorher mindestens einen Rang hier, max = höchster Rang. Passive: wirkung je Rang (schaden, nahkampf, fernkampf, leben, schutz, mana, manaregen, tempo, angriffstempo, heilung, xp, munition, perk). Aktive: art nova | geschoss | heilen | fessel | schild | rausch | sprung, mana = Kosten, abkling = Abklingzeit in s, werte = Grundwerte, je_rang = so viel kommt je weiterem Rang dazu. truhen: zusätzliche Beute je Truhenstufe (waffe = Chance auf eine Waffe aus waffen, traenke = Anzahl von–bis, rolle = Chance auf eine Alte Schriftrolle). brauen: Tränke an der Werkbank, ab = Mutterpotato-Stufe, mana = erst wenn Mana erwacht ist.",
+	"stufen": {"max": 30, "xp_basis": 40, "xp_exp": 1.45, "leben_je_stufe": 3, "mana_basis": 40, "mana_je_stufe": 4, "mana_regen": 1.2, "mana_stufe_alt": 3, "waffe_max": 5, "waffe_bonus": 0.15},
+	"xp": {"gegner_je_leben": 0.6, "boss_erst": 500, "boss_wieder": 90, "truhe": [40, 80, 140, 220, 320], "quest": 100, "forschung": 40, "stufe": 150, "teilen_radius": 90, "teilen_anteil": 0.5, "trank": [60, 25]},
+	"gegner_trank": 0.08,
+	"truhen": [
+		{"waffe": 0.45, "waffen": ["dornenpeitsche", "frostschleuder"], "traenke": {"heiltrank": [1, 3]}, "rolle": 0.05},
+		{"waffe": 0.55, "waffen": ["dornenpeitsche", "frostschleuder", "glutklinge"], "traenke": {"heiltrank": [1, 3], "krafttrank": [0, 1], "flinktrank": [0, 1]}, "rolle": 0.1},
+		{"waffe": 0.65, "waffen": ["glutklinge", "manastab", "frostschleuder"], "traenke": {"heiltrank": [2, 4], "manatrank": [1, 2], "steintrank": [0, 1], "krafttrank": [0, 1]}, "rolle": 0.2},
+		{"waffe": 0.75, "waffen": ["manastab", "runenbogen", "glutklinge"], "traenke": {"heiltrank": [2, 5], "manatrank": [2, 3], "erfahrungstrank": [0, 1], "steintrank": [0, 2]}, "rolle": 0.3},
+		{"waffe": 0.85, "waffen": ["runenbogen", "manastab", "sternensichel"], "traenke": {"heiltrank": [3, 6], "manatrank": [2, 4], "erfahrungstrank": [1, 2], "krafttrank": [1, 2]}, "rolle": 0.5}
+	],
+	"brauen": {
+		"heiltrank":       {"kosten": {"tomate": 8, "knolle": 4}},
+		"krafttrank":      {"kosten": {"ketchup": 6, "kohle": 4}, "ab": 1},
+		"flinktrank":      {"kosten": {"staerke": 6, "tomate": 4}, "ab": 1},
+		"steintrank":      {"kosten": {"stein": 20, "eisen": 2, "tomate": 4}, "ab": 1},
+		"manatrank":       {"kosten": {"manakristall": 3, "tomate": 4}, "mana": true},
+		"erfahrungstrank": {"kosten": {"manakristall": 6, "gold": 2, "ketchup": 4}, "mana": true}
+	},
+	"skills": {
+		"rissling": {
+			"rissmana":    {"name": "Tiefe Risse", "typ": "passiv", "reihe": 0, "spalte": 0, "max": 5, "wirkung": {"mana": 12}, "text": "Mehr Mana."},
+			"scharf":      {"name": "Scharfe Kanten", "typ": "passiv", "reihe": 0, "spalte": 2, "max": 5, "wirkung": {"schaden": 0.06}, "text": "Mehr Schaden mit allem."},
+			"manastoss":   {"name": "Manastoß", "typ": "aktiv", "art": "nova", "reihe": 1, "spalte": 0, "ab": 3, "braucht": "rissmana", "max": 3, "mana": 20, "abkling": 6,
+				"werte": {"radius": 26, "schaden": 14, "stoss": 2.4}, "je_rang": {"schaden": 7, "radius": 3}, "text": "Eine Welle aus Mana stößt alle Gegner um dich herum weg."},
+			"ueberladung": {"name": "Überladung", "typ": "passiv", "reihe": 1, "spalte": 2, "ab": 3, "braucht": "scharf", "max": 5, "wirkung": {"perk": 0.15}, "text": "Deine Manaentladung wird größer, stärker und kommt öfter."},
+			"rissblitz":   {"name": "Rissblitz", "typ": "aktiv", "art": "geschoss", "reihe": 2, "spalte": 0, "ab": 6, "braucht": "manastoss", "max": 3, "mana": 12, "abkling": 1.2,
+				"werte": {"schaden": 18, "tempo": 8, "durchschlag": 2, "bild": -4}, "je_rang": {"schaden": 8, "durchschlag": 1}, "text": "Ein Manablitz, der durch mehrere Gegner fliegt."},
+			"manafluss":   {"name": "Manafluss", "typ": "passiv", "reihe": 2, "spalte": 2, "ab": 6, "braucht": "ueberladung", "max": 5, "wirkung": {"manaregen": 0.2}, "text": "Mana füllt sich schneller."},
+			"sternenriss": {"name": "Sternenriss", "typ": "aktiv", "art": "nova", "reihe": 3, "spalte": 1, "ab": 10, "braucht": "rissblitz", "max": 1, "mana": 60, "abkling": 40,
+				"werte": {"radius": 60, "schaden": 70, "stoss": 4}, "text": "Alle Risse brechen auf einmal auf: eine riesige Manawelle."}
+		},
+		"goldi": {
+			"dicke_schale": {"name": "Dicke Schale", "typ": "passiv", "reihe": 0, "spalte": 0, "max": 5, "wirkung": {"leben": 8}, "text": "Mehr Leben."},
+			"guter_hunger": {"name": "Guter Hunger", "typ": "passiv", "reihe": 0, "spalte": 2, "max": 5, "wirkung": {"heilung": 0.4}, "text": "Du heilst dich schneller, wenn dich eine Weile nichts trifft."},
+			"heilwelle":    {"name": "Heilwelle", "typ": "aktiv", "art": "heilen", "reihe": 1, "spalte": 0, "ab": 3, "braucht": "dicke_schale", "max": 3, "mana": 25, "abkling": 10,
+				"werte": {"heilung": 25, "radius": 60}, "je_rang": {"heilung": 12}, "text": "Heilt dich und alle Mitspieler in der Nähe."},
+			"gute_laune":   {"name": "Gute Laune", "typ": "passiv", "reihe": 1, "spalte": 2, "ab": 3, "braucht": "guter_hunger", "max": 5, "wirkung": {"xp": 0.06}, "text": "Mehr Erfahrung."},
+			"pommesregen":  {"name": "Pommesregen", "typ": "aktiv", "art": "geschoss", "reihe": 2, "spalte": 0, "ab": 6, "braucht": "heilwelle", "max": 3, "mana": 20, "abkling": 3,
+				"werte": {"schaden": 7, "anzahl": 5, "streuung": 30, "tempo": 4.5, "schwere": 0.1, "explosion": 6, "bild": "ofenkartoffel"}, "je_rang": {"schaden": 3, "anzahl": 1}, "text": "Ein Bogen voller heißer Ofenkartoffeln, die beim Aufprall platzen."},
+			"festmahl":     {"name": "Festmahl", "typ": "passiv", "reihe": 2, "spalte": 2, "ab": 6, "braucht": "gute_laune", "max": 5, "wirkung": {"perk": 0.15}, "text": "„Nahrhaft“ heilt mehr und reicht weiter."},
+			"goldene_stunde": {"name": "Goldene Stunde", "typ": "aktiv", "art": "rausch", "reihe": 3, "spalte": 1, "ab": 10, "braucht": "pommesregen", "max": 1, "mana": 50, "abkling": 45,
+				"werte": {"dauer": 12, "schaden": 0.4, "schutz": 0.3, "radius": 80}, "text": "Du und alle in der Nähe teilen mehr aus und stecken mehr weg."}
+		},
+		"wurzelbert": {
+			"knorrig":       {"name": "Knorrig", "typ": "passiv", "reihe": 0, "spalte": 0, "max": 5, "wirkung": {"nahkampf": 0.08}, "text": "Mehr Nahkampfschaden."},
+			"tiefe_wurzeln": {"name": "Tiefe Wurzeln", "typ": "passiv", "reihe": 0, "spalte": 2, "max": 5, "wirkung": {"leben": 7}, "text": "Mehr Leben."},
+			"wurzelfeld":    {"name": "Wurzelfeld", "typ": "aktiv", "art": "fessel", "reihe": 1, "spalte": 0, "ab": 3, "braucht": "knorrig", "max": 3, "mana": 25, "abkling": 9,
+				"werte": {"radius": 30, "dauer": 2.5, "schaden": 6}, "je_rang": {"dauer": 0.5, "schaden": 4}, "text": "Wurzeln schießen aus dem Boden und halten alle Gegner um dich fest."},
+			"zaeh":          {"name": "Zäher Griff", "typ": "passiv", "reihe": 1, "spalte": 2, "ab": 3, "braucht": "tiefe_wurzeln", "max": 5, "wirkung": {"perk": 0.15}, "text": "„Wurzelgriff“ hält länger, Gefesselte nehmen noch mehr Schaden."},
+			"rindenhaut":    {"name": "Rindenhaut", "typ": "aktiv", "art": "schild", "reihe": 2, "spalte": 0, "ab": 6, "braucht": "wurzelfeld", "max": 3, "mana": 30, "abkling": 20,
+				"werte": {"dauer": 6, "schutz": 0.5}, "je_rang": {"dauer": 2}, "text": "Eine Rinde wächst über deine Schale: Du nimmst viel weniger Schaden."},
+			"harzblut":      {"name": "Harzblut", "typ": "passiv", "reihe": 2, "spalte": 2, "ab": 6, "braucht": "zaeh", "max": 5, "wirkung": {"heilung": 0.4}, "text": "Du heilst dich schneller, wenn dich eine Weile nichts trifft."},
+			"uralte_eiche":  {"name": "Uralte Eiche", "typ": "aktiv", "art": "fessel", "reihe": 3, "spalte": 1, "ab": 10, "braucht": "rindenhaut", "max": 1, "mana": 60, "abkling": 40,
+				"werte": {"radius": 55, "dauer": 4, "schaden": 40}, "text": "Riesige Wurzeln packen und quetschen alles im weiten Umkreis."}
+		},
+		"schaelbert": {
+			"fingerfertig": {"name": "Fingerfertig", "typ": "passiv", "reihe": 0, "spalte": 0, "max": 5, "wirkung": {"angriffstempo": 0.06}, "text": "Du greifst schneller an."},
+			"schaelmesser": {"name": "Schälmesser", "typ": "passiv", "reihe": 0, "spalte": 2, "max": 5, "wirkung": {"fernkampf": 0.08}, "text": "Mehr Schaden mit Schusswaffen."},
+			"schaelsalve":  {"name": "Schälsalve", "typ": "aktiv", "art": "geschoss", "reihe": 1, "spalte": 0, "ab": 3, "braucht": "fingerfertig", "max": 3, "mana": 20, "abkling": 5,
+				"werte": {"schaden": 6, "anzahl": 7, "streuung": 24, "tempo": 6.5, "bild": "glas"}, "je_rang": {"schaden": 3, "anzahl": 2}, "text": "Ein Fächer aus scharfen Glassplittern, ganz ohne Munition."},
+			"sparfuchs":    {"name": "Sparfuchs", "typ": "passiv", "reihe": 1, "spalte": 2, "ab": 3, "braucht": "schaelmesser", "max": 5, "wirkung": {"munition": 0.06}, "text": "Schüsse kosten öfter keine Munition."},
+			"rueckstoss":   {"name": "Rückstoß", "typ": "aktiv", "art": "sprung", "reihe": 2, "spalte": 0, "ab": 6, "braucht": "schaelsalve", "max": 3, "mana": 15, "abkling": 6,
+				"werte": {"kraft": 420, "rueckwaerts": 1, "radius": 18, "schaden": 10, "stoss": 2.5}, "je_rang": {"kraft": 60, "schaden": 6}, "text": "Ein Knall vor dir wirft Gegner um und dich selbst ein Stück zurück."},
+			"flink":        {"name": "Flinke Füße", "typ": "passiv", "reihe": 2, "spalte": 2, "ab": 6, "braucht": "sparfuchs", "max": 5, "wirkung": {"tempo": 0.05}, "text": "Du läufst schneller."},
+			"schaelgewitter": {"name": "Schälgewitter", "typ": "aktiv", "art": "rausch", "reihe": 3, "spalte": 1, "ab": 10, "braucht": "rueckstoss", "max": 1, "mana": 50, "abkling": 40,
+				"werte": {"dauer": 10, "angriffstempo": 1.0, "schaden": 0.25}, "text": "Für kurze Zeit schießt du doppelt so schnell."}
+		},
+		"basalt": {
+			"felsenhaut":   {"name": "Felsenhaut", "typ": "passiv", "reihe": 0, "spalte": 0, "max": 5, "wirkung": {"schutz": 0.04}, "text": "Du nimmst weniger Schaden."},
+			"massiv":       {"name": "Massiv", "typ": "passiv", "reihe": 0, "spalte": 2, "max": 5, "wirkung": {"leben": 10}, "text": "Mehr Leben."},
+			"erdstampfer":  {"name": "Erdstampfer", "typ": "aktiv", "art": "nova", "reihe": 1, "spalte": 0, "ab": 3, "braucht": "felsenhaut", "max": 3, "mana": 25, "abkling": 8,
+				"werte": {"radius": 30, "schaden": 16, "stoss": 3.5, "farbe": "#c9a37a"}, "je_rang": {"schaden": 7, "radius": 3}, "text": "Du stampfst auf: Gegner um dich fliegen in die Luft."},
+			"steinfaust":   {"name": "Steinfaust", "typ": "passiv", "reihe": 1, "spalte": 2, "ab": 3, "braucht": "massiv", "max": 5, "wirkung": {"nahkampf": 0.08}, "text": "Mehr Nahkampfschaden."},
+			"kristallwall": {"name": "Kristallwall", "typ": "aktiv", "art": "schild", "reihe": 2, "spalte": 0, "ab": 6, "braucht": "erdstampfer", "max": 3, "mana": 35, "abkling": 25,
+				"werte": {"dauer": 5, "schutz": 0.6, "radius": 50}, "je_rang": {"dauer": 1.5}, "text": "Kristalle schützen dich und alle Mitspieler in der Nähe."},
+			"schildwuchs":  {"name": "Schildwuchs", "typ": "passiv", "reihe": 2, "spalte": 2, "ab": 6, "braucht": "steinfaust", "max": 5, "wirkung": {"perk": 0.15}, "text": "Der Basaltpanzer schützt mehr, der Kristallschild wächst schneller nach."},
+			"basaltbrocken": {"name": "Basaltbrocken", "typ": "aktiv", "art": "geschoss", "reihe": 3, "spalte": 1, "ab": 10, "braucht": "kristallwall", "max": 1, "mana": 50, "abkling": 30,
+				"werte": {"schaden": 80, "tempo": 4, "schwere": 0.08, "explosion": 16, "bild": -5}, "text": "Du schleuderst einen riesigen Brocken, der alles im Umkreis zerschmettert."}
+		}
+	}
+}

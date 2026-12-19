@@ -278,7 +278,13 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 				return false
 			if m.n >= buffer(m, 200):
 				return false
-		"verteiler", "werfer", "sieb":
+		"sieb":
+			# Rüttelsieb nimmt nur von oben (oberste Zeile), von der Seite prallt alles ab
+			if y >= 0 and y > m.y:
+				return false
+			if m.n >= buffer(m, 100):
+				return false
+		"verteiler", "werfer":
 			if m.n >= buffer(m, 100):
 				return false
 		"lager":
@@ -1602,6 +1608,11 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			var ru := _art("sieb_rutsche")
 			if ru:
 				_spr(ru, r, m.dir < 0)
+			# Eingang nur oben
+			for k in [[1.5, Color("#1d1a24")], [1.0, Color("#7fe8c8")]]:
+				var g: float = k[0]
+				var ep := Vector2(r.get_center().x, r.position.y + 1.0)
+				draw_colored_polygon(PackedVector2Array([ep + Vector2(0, 1.7 * g), ep + Vector2(1.7 * g, -1.1 * g), ep + Vector2(-1.7 * g, -1.1 * g)]), k[1])
 		"trichter":
 			var tex := _art("trichter")
 			if tex == null:
@@ -2225,7 +2236,12 @@ func _draw_ghost() -> void:
 	draw_rect(r, col)
 	draw_rect(r, Color(col, 0.9), false, 1.0)
 	var beh: String = d.behavior
-	if beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe", "fracht", "bossraum"]:
+	var io := io_marken(ghost.type, int(ghost.x), int(ghost.y), int(ghost.dir))
+	for s in io.in:
+		_io_pfeil(s[0], s[1], Color("#5fe08a"))
+	for s in io.out:
+		_io_pfeil(s[0], s[1], Color("#ffb03a"))
+	if io.in.is_empty() and io.out.is_empty() and beh in ["band", "bohrer", "sieb", "lager", "faeller", "rampe", "fracht", "bossraum"]:
 		var c := r.get_center()
 		draw_line(c, c + Vector2(ghost.dir * 8, 0), Color.WHITE, 1.5)
 		draw_line(c + Vector2(ghost.dir * 8, 0), c + Vector2(ghost.dir * 5, -2), Color.WHITE, 1.5)
@@ -2236,6 +2252,70 @@ func _draw_ghost() -> void:
 	elif beh == "werfer":
 		var fake := {"x": ghost.x, "y": ghost.y, "w": int(d.w), "h": int(d.h), "cfg": {"angle": ghost.angle, "power": 8}}
 		draw_trajectory(fake)
+
+
+## Ein- und Ausgänge einer Maschine für die Bauvorschau: {in: [[Pixelpunkt, Richtung]], out: [...]}.
+## Richtung zeigt, wohin das Material fließt (in die Maschine hinein bzw. aus ihr heraus).
+func io_marken(type: String, x: int, y: int, dir: int) -> Dictionary:
+	var d: Dictionary = Defs.machines.get(type, {})
+	var ein: Array = []
+	var aus: Array = []
+	if d.is_empty():
+		return {"in": ein, "out": aus}
+	var w := int(d.w)
+	var h := int(d.h)
+	var r := Rect2(x * CELL, y * CELL, w * CELL, h * CELL)
+	var oben := Vector2(r.get_center().x, r.position.y - 4.0)
+	var unten := Vector2(r.get_center().x, r.end.y + 4.0)
+	var seite := func(zeile: float) -> Vector2:
+		return Vector2(r.end.x + 4.0 if dir > 0 else r.position.x - 4.0, (y + zeile + 0.5) * CELL)
+	var rein := func(zeile: float) -> Vector2:
+		return Vector2(r.position.x - 4.0 if dir > 0 else r.end.x + 4.0, (y + zeile + 0.5) * CELL)
+	match str(d.behavior):
+		"band":
+			ein.append([oben, Vector2.DOWN])
+			ein.append([rein.call(-0.5), Vector2(dir, 0)])
+			aus.append([seite.call(-0.5), Vector2(dir, 0)])
+			if type == "filterband":
+				aus.append([unten, Vector2.DOWN])
+		"aufzug":
+			ein.append([Vector2(r.position.x - 4.0, (y + h - 1.5) * CELL), Vector2.RIGHT])
+			ein.append([Vector2(r.end.x + 4.0, (y + h - 1.5) * CELL), Vector2.LEFT])
+			aus.append([seite.call(0), Vector2(dir, 0)])
+		"sieb":
+			ein.append([oben, Vector2.DOWN])
+			aus.append([unten, Vector2.DOWN])
+			aus.append([seite.call(1), Vector2(dir, 0)])
+		"trichter", "prozessor":
+			ein.append([oben, Vector2.DOWN])
+			aus.append([unten, Vector2.DOWN])
+		"verteiler":
+			ein.append([oben, Vector2.DOWN])
+			var fake := {"x": x, "y": y, "w": w, "h": h}
+			for o in 3:
+				var c := out_cell(fake, o)
+				var v := Vector2.DOWN if o == 1 else (Vector2.LEFT if o == 0 else Vector2.RIGHT)
+				aus.append([(Vector2(c) + Vector2(0.5, 0.5)) * CELL + v * 3.0, v])
+		"werfer", "kessel":
+			ein.append([oben, Vector2.DOWN])
+		"bohrer", "faeller":
+			aus.append([seite.call(h - 1), Vector2(dir, 0)])
+		"lager":
+			ein.append([oben, Vector2.DOWN])
+			ein.append([rein.call(h * 0.5 - 0.5), Vector2(dir, 0)])
+			aus.append([seite.call(h - 2), Vector2(dir, 0)])
+	return {"in": ein, "out": aus}
+
+
+## Dicker Pfeil mit dunklem Rand; p = Mitte, v = Flussrichtung
+func _io_pfeil(p: Vector2, v: Vector2, col: Color) -> void:
+	var q := Vector2(-v.y, v.x)
+	for k in [[1.0, Color("#1d1a24")], [0.0, col]]:
+		var g: float = k[0]
+		# Schaft
+		draw_colored_polygon(PackedVector2Array([p - v * (3.0 + g) + q * (0.8 + g), p + v * 0.2 + q * (0.8 + g), p + v * 0.2 - q * (0.8 + g), p - v * (3.0 + g) - q * (0.8 + g)]), k[1])
+		# Spitze
+		draw_colored_polygon(PackedVector2Array([p + v * (3.0 + g * 1.4), p + q * (2.4 + g), p - q * (2.4 + g)]), k[1])
 
 
 func _draw_line_ghost(d: Dictionary) -> void:

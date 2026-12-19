@@ -173,6 +173,7 @@ func _schaffe(k: String) -> void:
 			game._mark_inv(pid)
 	for p in game.players.values():
 		game.mobs._event(["mana", p.position.x / CELL, p.position.y / CELL - 4.0])
+	game.held.xp_alle(game.held.xp_wert("quest", 100))
 	game._broadcast_toast("%s geschafft: %s%s" % ["Hauptquest" if q.get("haupt", false) else "Nebenquest", q.name, "\nBelohnung: " + Defs.ids_text(lohn) if not lohn.is_empty() else ""])
 
 

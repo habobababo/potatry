@@ -104,8 +104,10 @@ func auf(m_id: int) -> void:
 	id = m_id
 	_sig = ["", ""]
 	_zeigt = 0
-	var mutter: bool = game.machines.list.get(id, {}).get("beh", "") == "ziel"
+	var beh: String = game.machines.list.get(id, {}).get("beh", "")
+	var mutter := beh == "ziel"
 	_einst.text = "Einstellungen" if mutter else "Ein- und Ausgabe"
+	_einst.visible = beh != "truhe"
 	_tip.text = "Ziehen oder Umschalt+Klick: alles von einem Material · Klick: %d Teile" % STAPEL
 	if mutter:
 		_tip.text += "\nVon Hand Eingelagertes zählt nicht als Lieferung, nur was hineinfließt."

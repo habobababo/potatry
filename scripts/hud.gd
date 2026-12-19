@@ -8,6 +8,7 @@ const AnsichtScript := preload("res://scripts/fabrikansicht.gd")
 const KarteScript := preload("res://scripts/karte.gd")
 const EntwicklerScript := preload("res://scripts/entwickler.gd")
 const QuestbuchScript := preload("res://scripts/questbuch.gd")
+const HeldfensterScript := preload("res://scripts/heldfenster.gd")
 const LagerScript := preload("res://scripts/lagerfenster.gd")
 const BauplanScript := preload("res://scripts/bauplan.gd")
 const LexikonScript := preload("res://scripts/lexikon.gd")
@@ -24,6 +25,7 @@ var karte: PanelContainer       # Karte (M)
 var bauplan: PanelContainer     # Baupläne (N)
 var entwickler: PanelContainer  # Ären-Sprung (F9)
 var questbuch: PanelContainer   # Quests (J)
+var heldfenster: PanelContainer # Fähigkeiten, Stufe, Mana (C)
 var lager: PanelContainer       # Inhalt einer Lagertruhe (E)
 var lexikon: PanelContainer     # Lexikon (K)
 var _reiter: PanelContainer     # Buch: Reiter über den großen Fenstern
@@ -44,6 +46,11 @@ var _invite_box: VBoxContainer
 var _plist: Label
 var _clock: Label
 var _hp_bar: ProgressBar
+var _mana_bar: ProgressBar      # Mana (erst nach dem ersten Boss)
+var _mana_label: Label
+var _xp_bar: ProgressBar        # Erfahrung bis zur nächsten Stufe
+var _stufe_label: Label
+var _buff_label: Label          # laufende Tränke und Zauber
 var _portrait: TextureRect
 var _perk_label: Label
 var _figur_shown := ""
@@ -65,7 +72,7 @@ var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
 var _evo_bar: ProgressBar
 
 
-const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · an der Werkbank: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · an der Werkbank: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · C Fähigkeiten · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
 const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste und Reiter durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX halten: Loses aufsammeln · X benutzen: Truhe, Werkbank, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste: Buch öffnen und blättern · Menü-Taste Pause"
 
 
@@ -202,8 +209,47 @@ func _ready() -> void:
 	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	med.add_child(_portrait)
 	hp_row.add_child(med)
-	hp_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hp_row.add_child(hp_box)
+	# darunter Mana und Erfahrung, links daneben die Stufe
+	var balken := VBoxContainer.new()
+	balken.add_theme_constant_override("separation", 2)
+	balken.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	balken.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	balken.add_child(hp_box)
+	var mana_box := Control.new()
+	mana_box.custom_minimum_size = Vector2(250, 14)
+	mana_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mana_bar = ProgressBar.new()
+	_mana_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mana_bar.show_percentage = false
+	_mana_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Style.balken(_mana_bar, Color("#4f9cff"))
+	mana_box.add_child(_mana_bar)
+	_mana_label = Label.new()
+	_mana_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mana_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mana_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mana_label.add_theme_font_size_override("font_size", 10)
+	_mana_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_mana_label.add_theme_constant_override("outline_size", 3)
+	mana_box.add_child(_mana_label)
+	balken.add_child(mana_box)
+	_xp_bar = ProgressBar.new()
+	_xp_bar.custom_minimum_size = Vector2(250, 6)
+	_xp_bar.show_percentage = false
+	_xp_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	Style.balken(_xp_bar, Color("#ffd75a"))
+	balken.add_child(_xp_bar)
+	hp_row.add_child(balken)
+	_stufe_label = Label.new()
+	_stufe_label.custom_minimum_size = Vector2(40, 0)
+	_stufe_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stufe_label.add_theme_font_override("font", Style.schrift(2))
+	_stufe_label.add_theme_font_size_override("font_size", 20)
+	_stufe_label.add_theme_color_override("font_color", Color("#ffd75a"))
+	_stufe_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_stufe_label.add_theme_constant_override("outline_size", 5)
+	_stufe_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	hp_row.add_child(_stufe_label)
 	top.add_child(hp_row)
 	_perk_label = Label.new()
 	_perk_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -212,6 +258,14 @@ func _ready() -> void:
 	_perk_label.add_theme_constant_override("outline_size", 4)
 	_perk_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	top.add_child(_perk_label)
+	_buff_label = Label.new()
+	_buff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_buff_label.add_theme_font_size_override("font_size", 12)
+	_buff_label.add_theme_color_override("font_color", Color("#9fe0ff"))
+	_buff_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_buff_label.add_theme_constant_override("outline_size", 4)
+	_buff_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(_buff_label)
 	root.add_child(top)
 
 	# Werkbank (Rechtsklick auf die Station)
@@ -256,6 +310,10 @@ func _ready() -> void:
 	questbuch.game = game
 	questbuch.hud = self
 	root.add_child(questbuch)
+	heldfenster = HeldfensterScript.new()
+	heldfenster.game = game
+	heldfenster.hud = self
+	root.add_child(heldfenster)
 	entwickler = EntwicklerScript.new()
 	entwickler.game = game
 	entwickler.hud = self
@@ -487,7 +545,7 @@ var _pad_shown := false
 
 
 func pad_window() -> Control:
-	for w in [_pause, entwickler, _craft_panel, techtree, karte, bauplan, questbuch, lexikon, lager, inventory, _cfg_panel]:
+	for w in [_pause, entwickler, _craft_panel, techtree, karte, bauplan, questbuch, heldfenster, lexikon, lager, inventory, _cfg_panel]:
 		if w != null and w.visible:
 			return w
 	return null
@@ -509,6 +567,8 @@ func pad_back() -> void:
 			bauplan.toggle()
 		questbuch:
 			questbuch.toggle()
+		heldfenster:
+			heldfenster.toggle()
 		lexikon:
 			lexikon.toggle()
 		lager:
@@ -540,9 +600,9 @@ func pad_button(b: int) -> bool:
 				inventory.toggle()
 			JOY_BUTTON_BACK:
 				blaettern(1)
-	elif w in [techtree, karte, bauplan, questbuch, lexikon] and b in [JOY_BUTTON_BACK, JOY_BUTTON_RIGHT_SHOULDER]:
+	elif w in [techtree, karte, bauplan, questbuch, heldfenster, lexikon] and b in [JOY_BUTTON_BACK, JOY_BUTTON_RIGHT_SHOULDER]:
 		blaettern(1)
-	elif w in [techtree, karte, bauplan, questbuch, lexikon] and b == JOY_BUTTON_LEFT_SHOULDER:
+	elif w in [techtree, karte, bauplan, questbuch, heldfenster, lexikon] and b == JOY_BUTTON_LEFT_SHOULDER:
 		blaettern(-1)
 	elif w != _pause and b == JOY_BUTTON_Y:
 		inventory.toggle()
@@ -570,7 +630,7 @@ func pad_first() -> Control:
 # ---------------------------------------------------------------- Das Buch: ein Satz Reiter über allen großen Fenstern
 
 func _seiten() -> Array:
-	return [["Quests", "J", questbuch, questbuch.toggle], ["Tasche und Bauen", "Tab", inventory, inventory.toggle],
+	return [["Quests", "J", questbuch, questbuch.toggle], ["Fähigkeiten", "C", heldfenster, heldfenster.toggle], ["Tasche und Bauen", "Tab", inventory, inventory.toggle],
 		["Forschung", "T", techtree, techtree.toggle], ["Karte", "M", karte, karte.toggle], ["Baupläne", "N", bauplan, bauplan.toggle], ["Lexikon", "K", lexikon, lexikon.toggle]]
 
 
@@ -729,6 +789,7 @@ func _process(dt: float) -> void:
 	inventory.refresh()
 	techtree.refresh()
 	questbuch.refresh()
+	heldfenster.refresh()
 	entwickler.refresh()
 	lager.refresh()
 	_update_hints()
@@ -780,10 +841,13 @@ func _update_bau() -> void:
 		var w: Dictionary = Defs.weapons[game.weapon]
 		r.add_image(Icons.weapon(game.weapon), 24, 24)
 		r.push_bold()
-		r.add_text(" " + str(w.name))
+		r.add_text(" " + game.held.waffen_name(game.weapon))
 		r.pop()
 		var ammo := Defs.mid(str(w.get("ammo", "")))
-		if ammo >= 0:
+		if w.has("mana_statt") and game.held.mein_frei():
+			r.newline()
+			r.add_text("Kostet %d Mana je Schuss" % int(w.mana_statt))
+		elif ammo >= 0:
 			r.newline()
 			r.add_text("Munition: ")
 			r.add_image(Icons.mat(ammo), 16, 16)
@@ -856,6 +920,7 @@ func _update_top() -> void:
 		_hp_bar.max_value = game.max_hp()
 		_hp_bar.value = game.local.hp
 		_hp_label.text = "%d / %d" % [int(ceil(game.local.hp)), int(game.max_hp())]
+		_update_held()
 		if game.local.figur != _figur_shown:
 			_figur_shown = game.local.figur
 			var d: Dictionary = Defs.charaktere.get(_figur_shown, {})
@@ -1086,6 +1151,7 @@ func close_windows() -> void:
 	karte.visible = false
 	bauplan.visible = false
 	questbuch.visible = false
+	heldfenster.visible = false
 	entwickler.visible = false
 	lexikon.visible = false
 	lager.zu()
@@ -1110,7 +1176,7 @@ func toggle_craft() -> void:
 
 
 func _update_craft() -> void:
-	var sig := "%s|%s|%s|%s|%s" % [str(game.my_weapons), str(game.my_inv), game.tier, game.my_pick, Defs.frei_bauen]
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [str(game.my_weapons), str(game.my_inv), game.tier, game.my_pick, Defs.frei_bauen, game.held.mein_frei(), game.held.mein.get("wstufe", {})]
 	if sig == _craft_sig:
 		return
 	_craft_sig = sig
@@ -1120,6 +1186,22 @@ func _update_craft() -> void:
 	title.text = "Werkbank"
 	Style.titel(title, 28)
 	_craft_box.add_child(title)
+	# zwei Spalten: links Spitzhacken und Waffen (rollt, wenn es zu viele werden), rechts die Tränke
+	var aussen := _craft_box
+	var spalten := HBoxContainer.new()
+	spalten.add_theme_constant_override("separation", 14)
+	aussen.add_child(spalten)
+	var rollen := ScrollContainer.new()
+	rollen.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	spalten.add_child(rollen)
+	var links := VBoxContainer.new()
+	links.add_theme_constant_override("separation", 6)
+	rollen.add_child(links)
+	spalten.add_child(VSeparator.new())
+	var rechts := VBoxContainer.new()
+	rechts.add_theme_constant_override("separation", 6)
+	spalten.add_child(rechts)
+	_craft_box = links
 	for k in game.tool_list():
 		var td: Dictionary = Defs.tools[k]
 		var owned := int(td.get("level", 0)) <= int(Defs.tools[game.my_pick].get("level", 0))
@@ -1151,6 +1233,8 @@ func _update_craft() -> void:
 	_craft_box.add_child(HSeparator.new())
 	for k in Defs.weapon_order:
 		var w: Dictionary = Defs.weapons[k]
+		if w.get("truhe", false) and not game.my_weapons.has(k):
+			continue           # Fundstücke gibt es nur in Truhen
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		var ic := TextureRect.new()
@@ -1164,7 +1248,7 @@ func _update_craft() -> void:
 		if int(w.get("pellets", 1)) > 1:
 			line2 += " ×%d" % int(w.pellets)
 		line2 += " · " + ("Nahkampf" if str(w.get("kind", "")) == "nah" else "Munition: %s" % Defs.mat_name(ammo))
-		info.text = "%s  ·  %s\n%s" % [w.name, line2, w.get("desc", "")]
+		info.text = "%s  ·  %s\n%s" % [game.held.waffen_name(k), line2, w.get("desc", "")]
 		if not game.my_weapons.has(k):
 			info.text += "\nKosten: %s" % Defs.ids_text(Defs.weapon_cost_ids(k))
 		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1176,7 +1260,7 @@ func _update_craft() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		var cost := Defs.weapon_cost_ids(k)
 		if game.my_weapons.has(k):
-			b.text = "✓ hast du"
+			b.text = "✓ gefunden" if w.get("truhe", false) else "✓ hast du"
 			b.disabled = true
 		elif game.tier < int(w.get("tier", 0)):
 			b.text = "ab Stufe %d" % (int(w.tier) + 1)
@@ -1188,11 +1272,65 @@ func _update_craft() -> void:
 		b.tooltip_text = "Kosten: %s" % Defs.ids_text(cost)
 		row.add_child(b)
 		_craft_box.add_child(row)
+	_craft_box = rechts
+	_brauen()
+	_craft_box = aussen
+	var platz := links.get_combined_minimum_size()
+	rollen.custom_minimum_size = Vector2(platz.x + 10, minf(platz.y, get_viewport().get_visible_rect().size.y - 190.0))
 	var hint := Label.new()
-	hint.text = "Essen (H): Ofenkartoffel +25, Tomate +10 Leben."
+	hint.text = "Essen (H): Ofenkartoffel +25, Tomate +10 Leben, sonst ein Heiltrank. Tränke trinkst du über die Leiste."
 	hint.add_theme_font_size_override("font_size", 12)
 	_craft_box.add_child(hint)
 	_craft_box.add_child(_button("Schließen (E)", toggle_craft))
+
+
+## Tränke an der Werkbank (data/held.json → brauen)
+func _brauen() -> void:
+	var l := Label.new()
+	l.text = "Tränke brauen"
+	Style.akzent(l)
+	_craft_box.add_child(l)
+	var grid := GridContainer.new()
+	grid.columns = 1
+	grid.add_theme_constant_override("v_separation", 8)
+	_craft_box.add_child(grid)
+	var br: Dictionary = game.held.D.get("brauen", {})
+	for k in br:
+		var id := Defs.mid(k)
+		if id <= 0:
+			continue
+		var d: Dictionary = br[k]
+		var cost := Defs._ids(d.get("kosten", {}), 1)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var ic := TextureRect.new()
+		ic.texture = Icons.mat(id)
+		ic.custom_minimum_size = Vector2(28, 28)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(ic)
+		var info := Label.new()
+		info.text = "%s (%d)\n%s" % [Defs.mat_name(id), int(game.my_inv.get(id, 0)), Defs.ids_text(cost)]
+		info.custom_minimum_size.x = 190
+		info.add_theme_font_size_override("font_size", 11)
+		info.tooltip_text = str(Defs.materials[id].get("info", ""))
+		info.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(info)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		if d.get("mana", false) and not game.held.mein_frei():
+			b.text = "Mana fehlt"
+			b.disabled = true
+			b.tooltip_text = "Erst wenn das Mana erwacht ist (erster Boss)."
+		elif game.tier < int(d.get("ab", 0)):
+			b.text = "ab Stufe %d" % (int(d.ab) + 1)
+			b.disabled = true
+		else:
+			b.text = "Brauen"
+			b.disabled = not game._has(game.my_inv, cost)
+			b.pressed.connect(func(): game._send("req_braue", [k]))
+		row.add_child(b)
+		grid.add_child(row)
 
 
 # ---------------------------------------------------------------- Eingaben
@@ -1732,3 +1870,26 @@ func _slider(lo: int, hi: int, v: int, cb: Callable) -> HSlider:
 	s.custom_minimum_size.x = 300
 	s.value_changed.connect(cb)
 	return s
+
+
+## Mana, Erfahrung, Stufe und laufende Wirkungen unter dem Lebensbalken
+func _update_held() -> void:
+	var h: Node = game.held
+	var m: Dictionary = h.mein
+	var frei: bool = h.mein_frei()
+	_mana_bar.get_parent().visible = frei
+	if frei:
+		_mana_bar.max_value = maxf(1.0, float(m.get("mana_max", 1)))
+		_mana_bar.value = float(m.get("mana", 0))
+		_mana_label.text = "%d / %d Mana" % [int(m.get("mana", 0)), int(m.get("mana_max", 0))]
+	var bis := int(m.get("bis", 0))
+	_xp_bar.max_value = maxi(1, bis)
+	_xp_bar.value = int(m.get("in", 0)) if bis > 0 else 1
+	_xp_bar.tooltip_text = "Erfahrung: %d / %d bis Stufe %d" % [int(m.get("in", 0)), bis, int(m.get("stufe", 1)) + 1] if bis > 0 else "Höchste Stufe erreicht"
+	var pkt := int(m.get("punkte", 0))
+	_stufe_label.text = str(int(m.get("stufe", 1))) + ("+" if pkt > 0 else "")
+	_stufe_label.tooltip_text = "Stufe %d%s · C öffnet die Fähigkeiten" % [int(m.get("stufe", 1)), " · %d freie Punkte" % pkt if pkt > 0 else ""]
+	var bs: Array = h.meine_buffs()
+	_buff_label.visible = not bs.is_empty()
+	if not bs.is_empty():
+		_buff_label.text = "  ".join(bs.map(func(b): return "%s %d s" % [b[0], ceili(b[1])]))

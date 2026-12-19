@@ -20,6 +20,10 @@ const TIPPS := [
 	"Ist die Mutterpotato voll, vernichtet sie den Rest. Deine Bänder stocken also nie.",
 	"K öffnet das Lexikon: Dort steht, woraus etwas entsteht und wo du es findest.",
 	"Truhen in der Tiefe sind bewacht. Je tiefer, desto besser die Beute.",
+	"Truhen enthalten auch Waffen und Tränke. Findest du eine Waffe doppelt, wird sie stärker.",
+	"Besiegt ihr den ersten Boss, erwacht das Mana in euch. C öffnet deine Fähigkeiten.",
+	"Jede Figur hat ihren eigenen Fähigkeitsbaum. Die Punkte gelten für alle.",
+	"Tränke trinkst du über die Leiste. Gebraut werden sie an der Werkbank.",
 ]
 
 var _wurzel: Control

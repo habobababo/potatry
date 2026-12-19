@@ -51,6 +51,13 @@
 		{"key": "glutkern",      "name": "Glutkern",       "kind": "pulver",   "color": "#ffb02e",   "density": 46, "hardness": 1, "tex": "kristall", "glow": 0.6},
 		{"key": "runenschale",   "name": "Runenschale",    "kind": "pulver",   "color": "#c48cf0",   "density": 42, "hardness": 1, "tex": "glatt", "glow": 0.35},
 		{"key": "glutkruste",    "name": "Glutkruste",     "kind": "pulver",   "color": "#ff8a3c",   "density": 72, "hardness": 3, "level": 4, "rock": true, "tex": "basalt", "runen": true, "grund": "#3d2226", "glow": 0.5},
-		{"key": "herzschale",    "name": "Herzschale",     "kind": "pulver",   "color": "#d08cff",   "density": 74, "hardness": 3, "level": 5, "rock": true, "tex": "basalt", "runen": true, "grund": "#2c1f45", "glow": 0.5}
+		{"key": "herzschale",    "name": "Herzschale",     "kind": "pulver",   "color": "#d08cff",   "density": 74, "hardness": 3, "level": 5, "rock": true, "tex": "basalt", "runen": true, "grund": "#2c1f45", "glow": 0.5},
+		{"key": "heiltrank",     "name": "Heiltrank",      "kind": "pulver",   "color": "#ff5a6e",   "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.3, "trank": {"heilung": 45}, "info": "Heilt sofort 45 Leben."},
+		{"key": "manatrank",     "name": "Manatrank",      "kind": "pulver",   "color": "#4f9cff",   "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.4, "trank": {"mana": 60}, "info": "Füllt 60 Mana auf (erst wenn das Mana in dir erwacht ist)."},
+		{"key": "krafttrank",    "name": "Krafttrank",     "kind": "pulver",   "color": "#ff9a2e",   "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.3, "trank": {"dauer": 90, "schaden": 0.3}, "info": "90 Sekunden lang 30 % mehr Schaden."},
+		{"key": "flinktrank",    "name": "Flinktrank",     "kind": "pulver",   "color": "#7ff07a",   "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.3, "trank": {"dauer": 90, "tempo": 0.3, "angriffstempo": 0.2}, "info": "90 Sekunden lang schneller laufen und angreifen."},
+		{"key": "steintrank",    "name": "Steintrank",     "kind": "pulver",   "color": "#a8a0b8",   "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.2, "trank": {"dauer": 90, "schutz": 0.3}, "info": "90 Sekunden lang 30 % weniger Schaden."},
+		{"key": "erfahrungstrank", "name": "Erfahrungstrank", "kind": "pulver", "color": "#ffe45a",  "density": 40, "hardness": 1, "tex": "glatt", "glow": 0.5, "trank": {"xp": 1}, "info": "Schenkt Erfahrung, je höher deine Stufe, desto mehr."},
+		{"key": "schriftrolle",  "name": "Alte Schriftrolle", "kind": "pulver", "color": "#e8d6a8",  "density": 30, "hardness": 1, "tex": "glatt", "glow": 0.2, "trank": {"punkt": 1}, "info": "Lesen gibt einen Fähigkeitspunkt. Liegt nur in Truhen."}
 	]
 }

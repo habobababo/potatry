@@ -1,5 +1,42 @@
 # Changelog
 
+## Unveröffentlicht
+
+## 1.5.0 – 19.12.2026
+
+* **Stufen und Erfahrung:** Du sammelst Erfahrung für besiegte Gegner (Mitspieler in der Nähe bekommen die Hälfte), Bosse,
+  geöffnete Truhen, erledigte Quests, fertige Forschung und jede neue Stufe der Mutterpotato. Jede Stufe (bis 30) gibt mehr
+  Leben, mehr Mana und einen Fähigkeitspunkt. Ein goldener Balken unter dem Leben zeigt, wie weit es noch ist, daneben steht
+  deine Stufe. Mitspieler sehen sie neben deinem Namen.
+* **Mana:** Besiegt ihr den ersten Boss, erwacht das Mana in euch. Ein blauer Balken zeigt es an, es füllt sich langsam
+  von selbst. In alten Welten ohne Bosse erwacht es mit der Stufe Mana-Erwachen der Mutterpotato.
+* **Fähigkeiten (C):** Jede Figur hat ihren eigenen Baum mit sieben Fähigkeiten in vier Reihen (ab Stufe 1, 3, 6 und 10).
+  Fähigkeiten mit Stern wirken von selbst, etwa mehr Leben, Schaden, Tempo oder ein stärkerer Perk. Runde Fähigkeiten sind
+  Zauber, die Mana kosten: Manastoß und Sternenriss (Rissling), Heilwelle, Pommesregen und Goldene Stunde (Goldi),
+  Wurzelfeld, Rindenhaut und Uralte Eiche (Wurzelbert), Schälsalve, Rückstoß und Schälgewitter (Schälbert), Erdstampfer,
+  Kristallwall und Basaltbrocken (Basalt). Zieh sie auf die Leiste und benutze sie mit 1–9. Die Punkte gelten für jede
+  Figur, zurücksetzen kostet nichts.
+* **Truhen voller Beute:** Truhen enthalten jetzt auch Tränke, manchmal eine Waffe und in der Tiefe Alte Schriftrollen
+  (+1 Fähigkeitspunkt). Das gilt auch für Truhen in alten Welten, die noch zu sind.
+* **Sechs neue Waffen, nur aus Truhen:** Dornenpeitsche, Frostschleuder (verschießt Wasser als Eisnadeln), Glutklinge,
+  Manastab (zahlt mit Mana statt mit Kristallen, sobald es erwacht ist), Runenbogen (durchschlägt zwei Gegner) und
+  Sternensichel. Findest du eine Waffe doppelt, wird sie stärker (bis +5, je +15 % Schaden).
+* **Tränke:** Heil-, Mana-, Kraft-, Flink-, Stein- und Erfahrungstrank. Leg sie auf die Leiste und trink sie mit 1–9.
+  H nimmt einen Heiltrank, wenn nichts zu essen da ist. Faulige lassen manchmal einen Heiltrank fallen. An der Werkbank
+  braust du sie selbst, Mana- und Erfahrungstrank erst nach dem Erwachen.
+* **Truhen mit Inventar:** Eine Truhe im Untergrund schüttet ihre Beute nicht mehr komplett in deine Tasche. E öffnet
+  ein Fenster wie bei der Lagertruhe: links der Inhalt, rechts deine Tasche. Zieh per Drag & Drop heraus, was du brauchst,
+  ein Klick nimmt 100 Teile, Umschalt+Klick alles von einem Material. Den Rest lässt du liegen und holst ihn später, du kannst
+  auch etwas hineinlegen. Waffen aus Truhen bekommst du weiter sofort.
+* **Entwicklerfenster (F9):** Knöpfe für +1000 Erfahrung, Mana erwecken und je drei Tränke.
+
+* **Filterband per Rechtsklick:** Rechtsklick auf ein Filterband öffnet direkt seine Filter.
+* **Rüttelsieb nimmt nur von oben:** Material muss oben hineinfallen, etwa aus einem Trichter darauf. Von der Seite
+  prallt es ab. Ein kleiner Pfeil oben auf dem Sieb zeigt den Eingang. Die Vorlage „Siebanlage“ hat deshalb einen Trichter oben drauf.
+  Achtung: Siebe in alten Welten, die ein Band von der Seite füttert, müssen umgebaut werden.
+* **Bauvorschau zeigt Ein- und Ausgänge:** Beim Bauen zeigen grüne Pfeile, wo Material hineinkommt, und orange Pfeile, wo es
+  herauskommt. Das gilt für Band, Aufzug, Sieb, Trichter, Verteiler, Maschinen, Bohrer, Fäller und Lagertruhe.
+
 ## 1.4.0 – 19.12.2026
 
 * **Frei klettern an den Wurzeln:** Wer an einer Wurzel hängt, bewegt sich mit den Richtungstasten in jede Richtung, auch

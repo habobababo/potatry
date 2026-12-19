@@ -30,6 +30,11 @@ func tool(key: String) -> Texture2D:
 	return _tex("t:" + key)
 
 
+## Fähigkeit aus data/held.json (Bild grafik/faehigkeit_<key>.png, sonst ein Zeichen in der Farbe der Figur)
+func skill(key: String) -> Texture2D:
+	return _tex("f:" + key)
+
+
 ## Spielgrafiken, die keine Bau- oder Material-Icons sind (Truhen)
 func sprite(key: String) -> Texture2D:
 	return _tex("s:" + key)
@@ -101,6 +106,8 @@ func _art_name(ck: String) -> String:
 			return "bau_" + key
 		"u":
 			return "zeichen_" + key
+		"f":
+			return "faehigkeit_" + key
 		"b":
 			return "symbol_band_" + key
 		"k":
@@ -214,6 +221,8 @@ func image_for(ck: String) -> Image:
 			_draw_chest(key)
 		"u":
 			_draw_ui(key)
+		"f":
+			_draw_skill(key)
 	_finish()
 	var out: Image = _img.duplicate()
 	out.resize(SIZE, SIZE, Image.INTERPOLATE_NEAREST)
@@ -391,6 +400,9 @@ func _draw_material(key: String) -> void:
 	var id := Defs.mid(key)
 	var col: Color = Defs.colors[id] if id >= 0 else Color.MAGENTA
 	col.a = 1.0
+	if id > 0 and Defs.materials[id].has("trank"):
+		_draw_flasche(key, col)
+		return
 	match key:
 		"erde":
 			_mound(col)
@@ -854,3 +866,67 @@ func _draw_ui(key: String) -> void:
 			var e := 12 if key == "zurueck" else 2
 			_rect(e, 6, 2, 7, hi)
 			_rect(6 if key == "zurueck" else 2, 12, 8, 2, hi)
+
+
+# ---------------------------------------------------------------- Tränke und Fähigkeiten (Ersatz, falls kein Bild da ist)
+
+func _draw_flasche(key: String, col: Color) -> void:
+	if key == "schriftrolle":
+		_rect(3, 4, 10, 8, col)
+		_ellipse(3, 8, 1.6, 4.2, col.darkened(0.2))
+		_ellipse(13, 8, 1.6, 4.2, col.darkened(0.2))
+		for y in [6, 8, 10]:
+			_line(5, y, 11, y, Color("#8d7a5a"))
+		_p(8, 12, Color("#c9503e"))
+		return
+	var glas := Color("#d8f0ff")
+	_rect(6, 2, 4, 2, Color("#8a5a2e"))
+	_rect(7, 4, 2, 3, glas)
+	_ellipse(8, 10.5, 5.2, 4.6, glas)
+	_ellipse(8, 11, 4.2, 3.4, col)
+	_p(6, 9, col.lightened(0.6))
+	_p(5, 10, Color.WHITE)
+
+
+func _draw_skill(key: String) -> void:
+	var d: Dictionary = {}
+	var figur := ""
+	var held: Dictionary = Defs._read_json("res://data/held.json").get("skills", {})
+	for f in held:
+		if held[f].has(key):
+			figur = f
+			d = held[f][key]
+	var col := Color(_skill_farben.get(figur, "#7ff6ff"))
+	var aktiv := str(d.get("typ", "")) == "aktiv"
+	if aktiv:
+		_ellipse(8, 8, 7.2, 7.2, col.darkened(0.55))
+		_ellipse(8, 8, 6.0, 6.0, col.darkened(0.15))
+	else:
+		_rect(1, 1, 14, 14, col.darkened(0.55))
+		_rect(2, 2, 12, 12, col.darkened(0.25))
+	match str(d.get("art", "")):
+		"nova":
+			_ellipse(8, 8, 4.4, 4.4, Color.WHITE)
+			_ellipse(8, 8, 3.0, 3.0, col.darkened(0.15))
+			_ellipse(8, 8, 1.4, 1.4, Color.WHITE)
+		"geschoss":
+			_line(3, 12, 11, 4, Color.WHITE)
+			_poly([[9, 3], [13, 3], [13, 7]], Color.WHITE)
+		"heilen":
+			_rect(7, 4, 2, 8, Color.WHITE)
+			_rect(4, 7, 8, 2, Color.WHITE)
+		"fessel":
+			for x in [4, 8, 12]:
+				_line(x, 13, x + (1 if x < 8 else -1), 4, Color("#e8c890"))
+		"schild":
+			_poly([[4, 4], [12, 4], [12, 9], [8, 13], [4, 9]], Color.WHITE)
+		"rausch":
+			_poly([[9, 2], [4, 9], [8, 9], [7, 14], [12, 6], [8, 6]], Color.WHITE)
+		"sprung":
+			_poly([[3, 9], [8, 3], [13, 9], [10, 9], [10, 13], [6, 13], [6, 9]], Color.WHITE)
+		_:
+			# passiv: Stern
+			_poly([[8, 3], [9, 7], [13, 8], [9, 9], [8, 13], [7, 9], [3, 8], [7, 7]], Color.WHITE)
+
+
+const _skill_farben := {"rissling": "#4fe6f0", "goldi": "#ffd75a", "wurzelbert": "#9ad05a", "schaelbert": "#b48cff", "basalt": "#d0a878"}

@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "1.4.0"
+const VERSION := "1.5.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -448,6 +448,7 @@ func _setup_input() -> void:
 	_key("cfg_geben", [KEY_B])
 	_key("raster", [KEY_L])
 	_key("quests", [KEY_J])
+	_key("faehigkeiten", [KEY_C])
 	_key("lexikon", [KEY_K])
 	_key("reiter", [KEY_QUOTELEFT])       # links neben der 1
 	# Gamepad: alles Übrige steht in game.gd (_pad_button)

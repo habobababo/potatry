@@ -467,8 +467,10 @@ func besiegt(m: Dictionary) -> void:
 			game.world.spawn_flying(m.x + randf_range(-s, s) * 0.4, m.y - s * 0.7, randf_range(-1.2, 1.2), randf_range(-2.4, -0.8), id)
 	if erstes:
 		game._broadcast_toast("Die Fäulnis fällt von %s ab. Ihr seid jetzt Freunde!\nBau ihm einen Bossraum (Baumenü, Reiter Haus), dann zieht er bei dir ein." % d.name)
+		game.held.boss_besiegt(true)
 	else:
 		game._broadcast_toast("%s gibt sich geschlagen und lässt Beute da." % d.name)
+		game.held.boss_besiegt(false)
 		var r: Dictionary = game.machines.list.get(m.raum, {})
 		if not r.is_empty():
 			r.fuel = PAUSE

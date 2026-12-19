@@ -35,6 +35,13 @@
 		"panzerfels": [{"text": "Harte Schicht zwischen der oberen und der mittleren Tiefe.", "ab": 5, "bis": 5}, {"text": "Harte Schicht zwischen Krume und Steinreich.", "ab": 6}],
 		"runenfels": [{"text": "Harte Schicht zwischen der mittleren und der tiefsten Schicht.", "ab": 5, "bis": 5}, {"text": "Harte Schicht zwischen Steinreich und Kristallreich.", "ab": 6}],
 		"glutkruste": [{"text": "Harte Schicht zwischen Kristallreich und Glutreich.", "ab": 6}],
-		"herzschale": [{"text": "Harte Schicht über dem Herzgrund. Die Runenspitzhacke bricht sie ab der Sternenzeit.", "ab": 6}]
+		"herzschale": [{"text": "Harte Schicht über dem Herzgrund. Die Runenspitzhacke bricht sie ab der Sternenzeit.", "ab": 6}],
+		"heiltrank": ["Liegt in fast jeder Truhe. Faulige lassen manchmal einen fallen.", "An der Werkbank brauen: 8 Tomaten und 4 Knollen."],
+		"manatrank": ["Liegt in tieferen Truhen.", "An der Werkbank brauen, sobald das Mana in dir erwacht ist."],
+		"krafttrank": ["Liegt in Truhen ab dem Steinreich.", "An der Werkbank brauen, ab Mutterpotato-Stufe 2."],
+		"flinktrank": ["Liegt in Truhen ab dem Steinreich.", "An der Werkbank brauen, ab Mutterpotato-Stufe 2."],
+		"steintrank": ["Liegt in tieferen Truhen.", "An der Werkbank brauen, ab Mutterpotato-Stufe 2."],
+		"erfahrungstrank": ["Liegt in den tiefsten Truhen.", "An der Werkbank brauen, sobald das Mana in dir erwacht ist."],
+		"schriftrolle": ["Nur in Truhen, je tiefer, desto öfter."]
 	}
 }
