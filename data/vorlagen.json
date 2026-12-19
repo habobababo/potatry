@@ -1,0 +1,1299 @@
+{
+	"_info": "Vorlagen fürs Fenster Baupläne (N) und das Lexikon (K): je Fabrik ein kleiner Beispielplan. Erzeugt von tools/vorlagen.py – dort ändern, nicht hier. Sichtbar ist eine Vorlage erst, wenn alle Maschinen darin freigeschaltet sind und alles unter \"braucht\" zu bekommen ist. Mods können eigene Vorlagen ergänzen.",
+	"vorlagen": {
+		"bohrstation": {
+			"name": "Bohrstation",
+			"maschine": "bohrer",
+			"text": "Der Bohrer frisst sich bis 96 Zellen nach unten und gibt alles, was er findet, seitlich aufs Band. Über einer Erzader bauen, dann füllt sich die Truhe von allein.",
+			"braucht": [],
+			"plan": {
+				"w": 30,
+				"h": 8,
+				"items": [
+					[
+						"bohrer",
+						0,
+						2,
+						8,
+						6,
+						1,
+						{}
+					],
+					[
+						"band",
+						8,
+						6,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						20,
+						0,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "stein",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "eisenerz",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				}
+			]
+		},
+		"tiefbohrer": {
+			"name": "Tiefbohrung",
+			"maschine": "basaltbohrer",
+			"text": "Der Basaltbohrer reicht 400 Zellen tief und holt aus Adern doppelt so viel. Am besten direkt über eine Ader setzen, die die Karte (M) zeigt.",
+			"braucht": [],
+			"plan": {
+				"w": 32,
+				"h": 8,
+				"items": [
+					[
+						"basaltbohrer",
+						0,
+						0,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"band",
+						10,
+						6,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						22,
+						0,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "basalt",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "manakristall",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				}
+			]
+		},
+		"baumfarm": {
+			"name": "Baumfarm",
+			"maschine": "faeller",
+			"text": "Auf Erde setzen: Aus den Setzlingen wachsen Bäume, der Fäller schlägt alles bis 28 Zellen links und rechts und gibt Holz und Laub aufs Band. Die Bäume wachsen von selbst nach.",
+			"braucht": [
+				"holz"
+			],
+			"plan": {
+				"w": 44,
+				"h": 8,
+				"items": [
+					[
+						"setzling",
+						0,
+						5,
+						3,
+						3,
+						1,
+						{}
+					],
+					[
+						"setzling",
+						9,
+						5,
+						3,
+						3,
+						1,
+						{}
+					],
+					[
+						"faeller",
+						16,
+						1,
+						10,
+						7,
+						1,
+						{}
+					],
+					[
+						"band",
+						26,
+						6,
+						8,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						34,
+						0,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "holz",
+					"weg": [
+						0,
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"mat": "laub",
+					"weg": [
+						1,
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"siebanlage": {
+			"name": "Siebanlage",
+			"maschine": "sieb",
+			"text": "Erde in den Trichter schütten (G). Das Sieb rüttelt Knollen, Steine und Kohle heraus und lässt sie aufs Band fallen, Sand rieselt seitlich daneben.",
+			"braucht": [
+				"erde"
+			],
+			"plan": {
+				"w": 38,
+				"h": 8,
+				"items": [
+					[
+						"trichter",
+						2,
+						0,
+						8,
+						6,
+						1,
+						{
+							"filter": "erde"
+						}
+					],
+					[
+						"band",
+						0,
+						6,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"sieb",
+						12,
+						1,
+						12,
+						5,
+						1,
+						{}
+					],
+					[
+						"band",
+						12,
+						6,
+						16,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						28,
+						0,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "erde",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "knolle",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"mat": "kohle",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"mat": "sand",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"erzschmelze": {
+			"name": "Erzschmelze",
+			"maschine": "ofen",
+			"text": "Erz in den linken Trichter, Kohle in den Trichter auf dem Ofen. Der Ofen schmilzt das Erz zu Barren, die unten aufs Band fallen und in die Truhe fahren.",
+			"braucht": [
+				"eisenerz",
+				"kohle"
+			],
+			"plan": {
+				"w": 36,
+				"h": 18,
+				"items": [
+					[
+						"trichter",
+						2,
+						10,
+						8,
+						6,
+						1,
+						{
+							"filter": ""
+						}
+					],
+					[
+						"band",
+						0,
+						16,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"ofen",
+						12,
+						6,
+						10,
+						10,
+						1,
+						{}
+					],
+					[
+						"band",
+						12,
+						16,
+						14,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						26,
+						10,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						13,
+						0,
+						8,
+						6,
+						1,
+						{
+							"filter": "kohle"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "eisenerz",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "kohle",
+					"weg": [
+						5,
+						2
+					]
+				},
+				{
+					"mat": "eisen",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"koehlerei": {
+			"name": "Köhlerei",
+			"maschine": "ofen",
+			"text": "Aus 3 Holz werden 2 Kohle. Ein wenig Kohle oben hineinwerfen, damit der Ofen anspringt – danach heizt man am besten mit einem Teil der eigenen Kohle.",
+			"braucht": [
+				"holz",
+				"kohle"
+			],
+			"plan": {
+				"w": 36,
+				"h": 18,
+				"items": [
+					[
+						"trichter",
+						2,
+						10,
+						8,
+						6,
+						1,
+						{
+							"filter": "holz"
+						}
+					],
+					[
+						"band",
+						0,
+						16,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"ofen",
+						12,
+						6,
+						10,
+						10,
+						1,
+						{
+							"rezept": "kohle"
+						}
+					],
+					[
+						"band",
+						12,
+						16,
+						14,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						26,
+						10,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						13,
+						0,
+						8,
+						6,
+						1,
+						{
+							"filter": "kohle"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "holz",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "kohle",
+					"weg": [
+						5,
+						2
+					]
+				},
+				{
+					"mat": "kohle",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"sandmuehle": {
+			"name": "Sandmühle",
+			"maschine": "stampfer",
+			"text": "Der Stampfer zerdrückt Stein zu Sand, Laub zu Erde und Schlacke zu Sand. Hier: Stein hinein, Sand heraus.",
+			"braucht": [
+				"stein"
+			],
+			"plan": {
+				"w": 36,
+				"h": 10,
+				"items": [
+					[
+						"trichter",
+						2,
+						2,
+						8,
+						6,
+						1,
+						{
+							"filter": "stein"
+						}
+					],
+					[
+						"band",
+						0,
+						8,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"stampfer",
+						12,
+						0,
+						10,
+						8,
+						1,
+						{
+							"rezept": "sand"
+						}
+					],
+					[
+						"band",
+						12,
+						8,
+						14,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						26,
+						2,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "stein",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "sand",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"plattenguss": {
+			"name": "Plattenguss",
+			"maschine": "giesserei",
+			"text": "Eisen kommt über das Band, Kohle von oben. Die Gießerei macht aus 2 Eisen eine Eisenplatte. Mit E stellst du um auf Zahnräder (Platte und Kupfer).",
+			"braucht": [
+				"eisen",
+				"kohle"
+			],
+			"plan": {
+				"w": 38,
+				"h": 18,
+				"items": [
+					[
+						"trichter",
+						2,
+						10,
+						8,
+						6,
+						1,
+						{
+							"filter": "eisen"
+						}
+					],
+					[
+						"band",
+						0,
+						16,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"giesserei",
+						12,
+						6,
+						12,
+						10,
+						1,
+						{
+							"rezept": "platte"
+						}
+					],
+					[
+						"band",
+						12,
+						16,
+						16,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						28,
+						10,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						14,
+						0,
+						8,
+						6,
+						1,
+						{
+							"filter": "kohle"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "eisen",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "kohle",
+					"weg": [
+						5,
+						2
+					]
+				},
+				{
+					"mat": "platte",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"hammerwerk": {
+			"name": "Hammerwerk",
+			"maschine": "hammer",
+			"text": "Das Windrad treibt den Dampfhammer an, ohne Antrieb steht er still. Er schlägt aus 2 Eisenerz eine Platte und Schlacke – ganz ohne Kohle. Mehr Windräder machen ihn schneller.",
+			"braucht": [
+				"eisenerz"
+			],
+			"plan": {
+				"w": 47,
+				"h": 22,
+				"items": [
+					[
+						"windrad",
+						0,
+						0,
+						8,
+						22,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						11,
+						14,
+						8,
+						6,
+						1,
+						{
+							"filter": "eisenerz"
+						}
+					],
+					[
+						"band",
+						9,
+						20,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"hammer",
+						21,
+						8,
+						12,
+						12,
+						1,
+						{}
+					],
+					[
+						"band",
+						21,
+						20,
+						16,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						37,
+						14,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "eisenerz",
+					"weg": [
+						1,
+						2,
+						3
+					]
+				},
+				{
+					"mat": "platte",
+					"weg": [
+						3,
+						4,
+						5
+					]
+				},
+				{
+					"mat": "schlacke",
+					"weg": [
+						3,
+						4,
+						5
+					]
+				}
+			]
+		},
+		"spulenwickler": {
+			"name": "Spulenwickler",
+			"maschine": "wickler",
+			"text": "Kupfer über das Band, Eisen von oben: 2 Kupfer und 1 Eisen werden zur Spule. Mit Stärke statt Eisen wickelt er später Batterien.",
+			"braucht": [
+				"kupfer",
+				"eisen"
+			],
+			"plan": {
+				"w": 38,
+				"h": 18,
+				"items": [
+					[
+						"trichter",
+						2,
+						10,
+						8,
+						6,
+						1,
+						{
+							"filter": "kupfer"
+						}
+					],
+					[
+						"band",
+						0,
+						16,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"wickler",
+						12,
+						6,
+						12,
+						10,
+						1,
+						{
+							"rezept": "spule"
+						}
+					],
+					[
+						"band",
+						12,
+						16,
+						16,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						28,
+						10,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						14,
+						0,
+						8,
+						6,
+						1,
+						{
+							"filter": "eisen"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "kupfer",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "eisen",
+					"weg": [
+						5,
+						2
+					]
+				},
+				{
+					"mat": "spule",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"lichtbogen": {
+			"name": "Lichtbogenschmelze",
+			"maschine": "eofen",
+			"text": "Schmilzt wie der Ofen, aber ohne Kohle und doppelt so schnell – solange genug Antrieb da ist. Zwei Windräder reichen für den Anfang.",
+			"braucht": [
+				"eisenerz"
+			],
+			"plan": {
+				"w": 54,
+				"h": 22,
+				"items": [
+					[
+						"windrad",
+						0,
+						0,
+						8,
+						22,
+						1,
+						{}
+					],
+					[
+						"windrad",
+						9,
+						0,
+						8,
+						22,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						20,
+						14,
+						8,
+						6,
+						1,
+						{
+							"filter": "eisenerz"
+						}
+					],
+					[
+						"band",
+						18,
+						20,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"eofen",
+						30,
+						10,
+						10,
+						10,
+						1,
+						{}
+					],
+					[
+						"band",
+						30,
+						20,
+						14,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						44,
+						14,
+						10,
+						8,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "eisenerz",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				},
+				{
+					"mat": "eisen",
+					"weg": [
+						4,
+						5,
+						6
+					]
+				}
+			]
+		},
+		"tomatenzucht": {
+			"name": "Tomatenzucht",
+			"maschine": "gewaechshaus",
+			"text": "Die Pumpe rechts gehört über einen See: Sie drückt Wasser durchs Rohr ins Gewächshaus. Erde kommt über das Band. Aus 2 Wasser und 1 Erde wachsen 2 Tomaten.",
+			"braucht": [
+				"erde",
+				"wasser"
+			],
+			"plan": {
+				"w": 44,
+				"h": 14,
+				"items": [
+					[
+						"trichter",
+						2,
+						6,
+						8,
+						6,
+						1,
+						{
+							"filter": "erde"
+						}
+					],
+					[
+						"band",
+						0,
+						12,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"gewaechshaus",
+						12,
+						2,
+						14,
+						10,
+						1,
+						{}
+					],
+					[
+						"band",
+						12,
+						12,
+						18,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						30,
+						6,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"rohr",
+						26,
+						2,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"pumpe",
+						38,
+						0,
+						6,
+						5,
+						1,
+						{}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "erde",
+					"weg": [
+						0,
+						1,
+						2
+					]
+				},
+				{
+					"mat": "wasser",
+					"weg": [
+						6,
+						5,
+						2
+					]
+				},
+				{
+					"mat": "tomate",
+					"weg": [
+						2,
+						3,
+						4
+					]
+				}
+			]
+		},
+		"raffinerie": {
+			"name": "Treibstoffraffinerie",
+			"maschine": "raffinerie",
+			"text": "Ketchup über das Band, Stärke von oben, das Windrad treibt an. Daraus werden 2 Treibstoff für Rakete und Bahn.",
+			"braucht": [
+				"ketchup",
+				"staerke"
+			],
+			"plan": {
+				"w": 47,
+				"h": 22,
+				"items": [
+					[
+						"windrad",
+						0,
+						0,
+						8,
+						22,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						11,
+						14,
+						8,
+						6,
+						1,
+						{
+							"filter": "ketchup"
+						}
+					],
+					[
+						"band",
+						9,
+						20,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"raffinerie",
+						21,
+						8,
+						12,
+						12,
+						1,
+						{}
+					],
+					[
+						"band",
+						21,
+						20,
+						16,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						37,
+						14,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						23,
+						2,
+						8,
+						6,
+						1,
+						{
+							"filter": "staerke"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "ketchup",
+					"weg": [
+						1,
+						2,
+						3
+					]
+				},
+				{
+					"mat": "staerke",
+					"weg": [
+						6,
+						3
+					]
+				},
+				{
+					"mat": "treibstoff",
+					"weg": [
+						3,
+						4,
+						5
+					]
+				}
+			]
+		},
+		"linsenschleiferei": {
+			"name": "Linsenschleiferei",
+			"maschine": "schleifer",
+			"text": "Glas über das Band, Manakristall von oben, das Windrad treibt an. 2 Glas und 1 Manakristall ergeben eine Manalinse.",
+			"braucht": [
+				"glas",
+				"manakristall"
+			],
+			"plan": {
+				"w": 45,
+				"h": 22,
+				"items": [
+					[
+						"windrad",
+						0,
+						0,
+						8,
+						22,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						11,
+						14,
+						8,
+						6,
+						1,
+						{
+							"filter": "glas"
+						}
+					],
+					[
+						"band",
+						9,
+						20,
+						12,
+						2,
+						1,
+						{}
+					],
+					[
+						"schleifer",
+						21,
+						10,
+						10,
+						10,
+						1,
+						{}
+					],
+					[
+						"band",
+						21,
+						20,
+						14,
+						2,
+						1,
+						{}
+					],
+					[
+						"lager",
+						35,
+						14,
+						10,
+						8,
+						1,
+						{}
+					],
+					[
+						"trichter",
+						22,
+						4,
+						8,
+						6,
+						1,
+						{
+							"filter": "manakristall"
+						}
+					]
+				],
+				"walls": []
+			},
+			"fluss": [
+				{
+					"mat": "glas",
+					"weg": [
+						1,
+						2,
+						3
+					]
+				},
+				{
+					"mat": "manakristall",
+					"weg": [
+						6,
+						3
+					]
+				},
+				{
+					"mat": "manalinse",
+					"weg": [
+						3,
+						4,
+						5
+					]
+				}
+			]
+		}
+	}
+}

@@ -1296,21 +1296,50 @@ func open_config(id: int) -> void:
 					dk.toggled.connect(func(v): cfg.dank = v; _send_cfg(cfg, 0); _reopen())
 					_cfg_box.add_child(dk)
 		"band":
-			_cfg_box.add_child(_button("Richtung umdrehen (jetzt %s)" % ("→" if m.dir > 0 else "←"), func(): _send_cfg({}, -m.dir); _reopen()))
-			var bl := Label.new()
-			bl.text = "Länge %d Zellen · %d Teile drauf" % [int(m.w), m.im.size()]
-			_cfg_box.add_child(bl)
-			if cfg.has("stoffe"):
-				var fm := OptionButton.new()
-				fm.add_item("fallen durch, der Rest fährt weiter")
-				fm.add_item("fahren weiter, der Rest fällt durch")
-				fm.selected = 0 if cfg.get("durch", true) else 1
-				fm.item_selected.connect(func(i): cfg.durch = i == 0; _send_cfg(cfg, 0))
+			var top := HBoxContainer.new()
+			top.add_theme_constant_override("separation", 6)
+			top.add_child(_icon_btn(Icons.ui("pfeil_rechts" if m.dir > 0 else "pfeil_links"), "Richtung umdrehen", false, func(): _send_cfg({}, -m.dir); _reopen()))
+			_cfg_box.add_child(top)
+			if not cfg.has("stoffe"):
+				var bl := Label.new()
+				bl.text = "Länge %d Zellen · %d Teile drauf" % [int(m.w), m.im.size()]
+				_cfg_box.add_child(bl)
+			else:
+				# Filterband: nur Icons – Richtung, Durchlassen/Blockieren, drei Materialplätze
+				desc.visible = false
+				var lueck := Control.new()
+				lueck.custom_minimum_size.x = 12
+				top.add_child(lueck)
+				var durch := bool(cfg.get("durch", true))
+				top.add_child(_icon_btn(Icons.ui("durchlassen"), "Durchlassen: gewählte fallen durch, der Rest fährt weiter", durch, func(): cfg.durch = true; _send_cfg(cfg, 0); _reopen()))
+				top.add_child(_icon_btn(Icons.ui("blockieren"), "Blockieren: gewählte fahren weiter, der Rest fällt durch", not durch, func(): cfg.durch = false; _send_cfg(cfg, 0); _reopen()))
+				var plaetze := HBoxContainer.new()
+				plaetze.add_theme_constant_override("separation", 6)
+				_cfg_box.add_child(plaetze)
+				var raster := GridContainer.new()
+				raster.columns = 8
+				raster.visible = false
+				_cfg_box.add_child(raster)
+				var offen := [-1]
+				var frei: Dictionary = lexikon.freie_materialien()
+				var wahl: Array = [""]
+				for mi in Defs.item_ids():
+					if frei.has(mi) or str(Defs.mat_key(mi)) in cfg.stoffe:
+						wahl.append(Defs.mat_key(mi))
+				for k in wahl:
+					raster.add_child(_icon_btn(Icons.ui("leer") if k == "" else Icons.mat(Defs.mid(k)), "Leeren" if k == "" else Defs.mat_name(Defs.mid(k)), false, func():
+						cfg.stoffe[offen[0]] = k
+						_send_cfg(cfg, 0)
+						_reopen()))
 				for n in 3:
-					var fo := _filter_option(str(cfg.stoffe[n]), false, func(v): cfg.stoffe[n] = v; _send_cfg(cfg, 0))
-					fo.set_item_text(0, "– keins –")
-					_cfg_box.add_child(_row("Material %d:" % (n + 1), fo))
-				_cfg_box.add_child(_row("Diese", fm))
+					var k := str(cfg.stoffe[n])
+					var pb := _icon_btn(Icons.ui("leer") if k == "" else Icons.mat(Defs.mid(k)), "Leer" if k == "" else Defs.mat_name(Defs.mid(k)), false, func():
+						offen[0] = -1 if offen[0] == n else n
+						raster.visible = offen[0] >= 0
+						for i in plaetze.get_child_count():
+							(plaetze.get_child(i) as Button).set_pressed_no_signal(i == offen[0]))
+					pb.toggle_mode = true
+					plaetze.add_child(pb)
 		"aufzug":
 			_cfg_box.add_child(_button("Ausgabe oben wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
 		"sieb":
@@ -1640,6 +1669,22 @@ func _update_cfg_live() -> void:
 	_cfg_live.text = t
 
 
+
+
+## Knopf nur mit Bild (Name als Tooltip); an = hervorgehoben
+func _icon_btn(tex: Texture2D, tip: String, an: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.icon = tex
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(40, 40)
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	if an:
+		b.toggle_mode = true
+		b.button_pressed = true
+	b.pressed.connect(cb)
+	return b
 
 
 func _row(label: String, c: Control) -> HBoxContainer:

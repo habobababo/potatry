@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0 – 19.12.2026
+
+* **Frei klettern an den Wurzeln:** Wer an einer Wurzel hängt, bewegt sich mit den Richtungstasten in jede Richtung, auch
+  nach oben und seitlich gegen die Schwere. Die Knolle greift dabei selbst nach neuen Halten in Laufrichtung (lieber oben)
+  und lässt den hintersten Griff los. Ohne Taste hängt und pendelt man wie bisher, Springen lässt los.
+* **Filterband nur noch mit Bildern:** Ein Pfeil zeigt die Laufrichtung (antippen dreht um), zwei Knöpfe schalten zwischen
+  Durchlassen und Blockieren, die drei Materialplätze zeigen ihr Bild. Ein Klick auf einen Platz öffnet ein Raster mit
+  Material-Bildern. Die Namen stehen im Tooltip.
+* **Nur, was du schon bekommen kannst:** Das Raster zeigt keine Materialien, die du noch gar nicht herstellen oder finden kannst.
+* **Vorlagen für jede Fabrik:** Das Fenster Baupläne (N) hat einen zweiten Reiter „Vorlagen“ mit 14 fertigen kleinen
+  Anlagen: Bohrstation, Tiefbohrung, Baumfarm, Siebanlage, Erzschmelze, Köhlerei, Sandmühle, Plattenguss, Hammerwerk,
+  Spulenwickler, Lichtbogenschmelze, Tomatenzucht, Raffinerie und Linsenschleiferei. Eine Vorlage taucht erst auf, wenn
+  ihre Maschinen freigeschaltet sind und du an die Zutaten kommst. Jede zeigt eine bewegte Vorschau mit den echten
+  Maschinenbildern, in der das Material durch die Anlage wandert, dazu Zutaten → Ergebnis, eine kurze Erklärung und die
+  Kosten. „Bauen“ setzt sie wie einen Bauplan, „In meine Baupläne“ legt eine Kopie zum Anpassen ab.
+* **Lexikon zeigt, wie eine Maschine arbeitet:** Auf der Seite einer Maschine (K) steht dieselbe bewegte Vorschau samt Knopf
+  „Als Bauplan nehmen“. Mods können eigene Vorlagen ergänzen (`vorlagen` wie in `data/vorlagen.json`).
+
 ## 1.3.0 – 19.12.2026
 
 * **Oberfläche, die mitwächst:** Fenster, Leisten und Knöpfe sind komplett neu und ändern sich mit der Mutterpotato: erst

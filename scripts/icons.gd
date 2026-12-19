@@ -46,7 +46,7 @@ func any(ck: String) -> Texture2D:
 
 
 const SPRITES := ["truhe_0", "truhe_1", "truhe_2", "truhe_offen"]
-const UI := ["raster", "abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor"]
+const UI := ["raster", "abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor", "pfeil_rechts", "pfeil_links", "durchlassen", "blockieren", "leer"]
 
 
 func clear() -> void:
@@ -821,6 +821,29 @@ func _draw_ui(key: String) -> void:
 			_rect(6, 1, 4, 3, Color("#b9a9cf"))
 			_rect(4, 5, 8, 9, Color("#f0e6cc"))
 			_line(8, 6, 8, 11, Color("#1f9aa6")); _line(6, 9, 8, 11, Color("#1f9aa6")); _line(10, 9, 8, 11, Color("#1f9aa6"))
+		"pfeil_rechts", "pfeil_links":
+			# Laufrichtung eines Bands: Band unten, Pfeil darüber
+			_rect(1, 12, 14, 3, Color("#4a4060")); _rect(1, 12, 14, 1, Color("#7a6e94"))
+			var r := key == "pfeil_rechts"
+			_rect(2 if r else 6, 5, 8, 3, hi)
+			_poly([[9, 1], [15, 6], [9, 11]] if r else [[6, 1], [0, 6], [6, 11]], hi)
+		"durchlassen", "blockieren":
+			# Band mit Klappe in der Mitte: offen und Pfeil nach unten durch, oder zu und Pfeil prallt ab
+			var band := Color("#4a4060")
+			var auf := key == "durchlassen"
+			var farbe := Color("#5fd36a") if auf else Color("#e0574a")
+			_rect(0, 8, 5, 3, band); _rect(11, 8, 5, 3, band)
+			if not auf:
+				_rect(5, 8, 6, 3, Color("#8a7aa8"))
+			_rect(7, 0, 2, 5 if not auf else 11, farbe)
+			if auf:
+				_poly([[4, 10], [12, 10], [8, 15]], farbe)
+			else:
+				_poly([[4, 3], [12, 3], [8, 7]], farbe)
+				_line(3, 12, 12, 15, farbe); _line(12, 12, 3, 15, farbe)
+		"leer":
+			for q in range(2, 14, 2):
+				_p(q, 2, Color("#8a7aa8")); _p(q, 13, Color("#8a7aa8")); _p(2, q, Color("#8a7aa8")); _p(13, q, Color("#8a7aa8"))
 		"zurueck", "vor":
 			var pts := [[5, 3], [1, 7], [5, 11]]
 			if key == "vor":

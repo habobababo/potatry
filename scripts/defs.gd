@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "1.3.0"
+const VERSION := "1.4.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -60,6 +60,7 @@ var mod_signature := ""
 
 var quests := {}                # Quest -> Daten, in Reihenfolge der Datei (data/quests.json)
 var fundorte := {}              # Material-Key -> Sätze fürs Lexikon (data/fundorte.json)
+var vorlagen := {}              # Beispiel-Baupläne je Fabrik (data/vorlagen.json, erzeugt von tools/vorlagen.py)
 var pad: CanvasLayer           # Gamepad (scripts/pad.gd)
 
 
@@ -75,7 +76,7 @@ func reload() -> void:
 	recipes.clear(); accepts.clear(); tiers.clear(); mods.clear()
 	weapons.clear(); weapon_order.clear(); mobs.clear(); food.clear()
 	tools.clear(); tool_order.clear(); charaktere.clear(); charakter_order.clear()
-	tech.clear(); tech_order.clear(); tech_branches.clear(); quests.clear(); fundorte.clear()
+	tech.clear(); tech_order.clear(); tech_branches.clear(); quests.clear(); fundorte.clear(); vorlagen.clear()
 	var raw_recipes: Array = []
 	var prog := {}
 	_merge(_read_json("res://data/materials.json"), raw_recipes, prog)
@@ -89,6 +90,7 @@ func reload() -> void:
 	_merge(_read_json("res://data/charaktere.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/quests.json"), raw_recipes, prog)
 	_merge(_read_json("res://data/fundorte.json"), raw_recipes, prog)
+	_merge(_read_json("res://data/vorlagen.json"), raw_recipes, prog)
 	_load_mods(raw_recipes, prog)
 	_build_tables()
 	_build_recipes(raw_recipes)
@@ -133,6 +135,9 @@ func _merge(d: Dictionary, raw_recipes: Array, prog: Dictionary) -> void:
 		quests[key] = d.quests[key]
 	for key in d.get("fundorte", {}):
 		fundorte[key] = d.fundorte[key]
+	for key in d.get("vorlagen", {}):
+		if d.vorlagen[key] is Dictionary:
+			vorlagen[key] = d.vorlagen[key]
 	for m in d.get("materials", []):
 		var key: String = m.get("key", "")
 		if key == "":

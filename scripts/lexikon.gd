@@ -184,39 +184,52 @@ func _fundorte(key: String) -> Array:
 
 ## Alle Materialien, an die man herankommt: gefunden, aus Truhen, von Gegnern, dann alles, was sich daraus machen lässt
 func _sammle() -> void:
-	_da.clear()
+	_da = _erreichbar(game.build_list())
+
+
+## Materialien, an die man mit den freigeschalteten Maschinen schon herankommt (gesperrte fehlen)
+func freie_materialien() -> Dictionary:
+	var da := _erreichbar(game.build_list().filter(func(t): return game.unlocked.has(t)))
+	for id in Defs.item_ids():
+		if int(game.my_inv.get(id, 0)) > 0:
+			da[id] = true
+	return da
+
+
+func _erreichbar(bau: Array) -> Dictionary:
+	var da := {}
 	for id in Defs.materials.size():
 		if not _fundorte(Defs.mat_key(id)).is_empty():
-			_da[id] = true
+			da[id] = true
 	for c in Defs.chests:
 		for k in c.get("loot", {}):
-			_merke(k)
+			_merke(da, k)
 	for q in Defs.mobs.values():
 		if int(q.get("regeln", 0)) > game.evo.regeln:
 			continue
 		for k in q.get("drop", {}):
-			_merke(k)
-	var bau: Array = game.build_list()
+			_merke(da, k)
 	for t in bau:
 		for teil in ["sieve", "side"]:
 			for aus in Defs.machines[t].get(teil, {}).values():
 				for k in aus:
-					_merke(k)
+					_merke(da, k)
 	var mehr := true
 	while mehr:
 		mehr = false
 		for r in Defs.recipes:
-			if not r.machine in bau or not r.in.keys().all(func(i): return _da.has(i)):
+			if not r.machine in bau or not r.in.keys().all(func(i): return da.has(i)):
 				continue
 			for k in r.out:
-				if not _da.has(k):
-					_da[k] = true
+				if not da.has(k):
+					da[k] = true
 					mehr = true
+	return da
 
 
-func _merke(key: String) -> void:
+func _merke(da: Dictionary, key: String) -> void:
 	if Defs.mid(key) > 0:
-		_da[Defs.mid(key)] = true
+		da[Defs.mid(key)] = true
 
 
 ## Rezepte, die es in dieser Welt gibt
@@ -402,6 +415,7 @@ func _maschine(key: String) -> void:
 		_text(l, GRAU)
 	if not game.unlocked.has(key):
 		_text(_gesperrt(key), "#ff8a7a")
+	_vorlage(key)
 	_titel("Baukosten" + (" je %d Zellen" % int(d.get("cost_cells", 1)) if str(d.get("line", "")) != "" else ""))
 	_zeile(_mengen(Defs.grundkosten(key)))
 	var rez := _rezepte().filter(func(r): return r.machine == key)
@@ -418,6 +432,27 @@ func _maschine(key: String) -> void:
 			for k in d.sieve[aus]:
 				z.append_array(["m:" + str(k), "%s %%" % _zahl(float(d.sieve[aus][k]) * float(game.fx("mal_siebfunde", 1.0)) * 100.0)])
 			_zeile(z)
+
+
+## Beispielanlage aus den Vorlagen (data/vorlagen.json), bewegt, mit Knopf zum Bauen
+func _vorlage(key: String) -> void:
+	var vk: String = hud.bauplan.vorlage_fuer(key)
+	if vk == "":
+		return
+	var d: Dictionary = Defs.vorlagen[vk]
+	_titel("So arbeitet sie: " + str(d.name))
+	var bild = preload("res://scripts/vorlagenbild.gd").new(game, Vector2(BREIT, 210))
+	_seite.add_child(bild)
+	bild.zeige(d)
+	var z := HBoxContainer.new()
+	z.add_theme_constant_override("separation", 4)
+	_seite.add_child(z)
+	hud.bauplan.zutaten(z, d)
+	_text(str(d.get("text", "")))
+	var b := _knopf("Als Bauplan nehmen", func():
+		hud.bauplan.nimm_vorlage(vk))
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_seite.add_child(b)
 
 
 func _gesperrt(key: String) -> String:

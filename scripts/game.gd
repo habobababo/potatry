@@ -418,7 +418,7 @@ func _new_world(s: int) -> void:
 	_recompute_unlocks()
 	fabrik.lege_adern(s)
 	evo.bereite_welt(s)
-	if _smoke or _ft or _test_schau or "--test-actions" in OS.get_cmdline_user_args():
+	if _smoke or _ft or _test_schau or "--test-actions" in OS.get_cmdline_user_args() or "--vorlagen" in OS.get_cmdline_user_args():
 		evo.stufe = EvoScript.ARME     # die Tests bauen sofort los
 	elif _test_stufe >= 0:
 		evo.stufe = _test_stufe
@@ -547,6 +547,7 @@ var _test_stufe := -1             # --stufe=N: neue Welt beginnt auf dieser Evol
 var _test_figur := ""             # --figur=KEY: eigene Figur (für Bildschirmfotos)
 var _test_boss := ""        # --boss=ruebrecht | kuerbrand | zwiebold | raum
 var _test_schau := false          # --schau: alle Maschinen und Gegner über dem Start aufbauen
+var _test_vorlagen: RefCounted = null   # --vorlagen: alle Vorlagen bauen und prüfen (scripts/vorlagentest.gd)
 var _test_figuren := false        # --figuren: alle Figuren nebeneinander zeigen
 var _test_pos := Vector2(-1, -1)   # --pos=X,Y (Zellen): Spieler für Bildschirmfotos dorthin setzen
 var _shot_frame := 0
@@ -836,6 +837,12 @@ func _process(dt: float) -> void:
 		if _test_schau and _frame >= 3 and is_host:
 			_test_schau = false
 			_schau()
+		if _test_vorlagen == null and _frame >= 3 and is_host and "--vorlagen" in OS.get_cmdline_user_args():
+			_test_vorlagen = preload("res://scripts/vorlagentest.gd").new(self)
+			_test_vorlagen.aufbauen()
+			_test_vorlagen.fenster()
+		if _test_vorlagen and _frame >= 1900 and not _test_vorlagen.fertig:
+			_test_vorlagen.bericht()
 		if _test_figuren and _frame < 100:
 			var i := 0
 			for key in Defs.charakter_order:

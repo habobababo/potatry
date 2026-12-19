@@ -20,6 +20,8 @@ const ROLL_MAX := 235.0
 const ROLL_ACC := 200.0
 const ROLL_HANG := 170.0       # Hangabtrieb bei 45 Grad
 const ROOT_SPEED := 900.0      # so schnell schießt eine Wurzel heraus
+const CLIMB := 120.0           # frei klettern an Wurzeln (Pixel/s)
+const CLIMB_ACC := 1100.0
 
 # Farben der Manaknolle (POTATUM)
 const SKIN := Color("#96683a")
@@ -76,6 +78,7 @@ var _rot := 0.0
 var _ram_cd := 0.0
 var _gibt_nach := 0.0     # so lange gilt das Hindernis noch als weggedrückt (Antwort des Hosts abwarten)
 var _speed_x := 0.0
+var _auto_cd := 0.0       # Wartezeit bis zum nächsten selbst gesetzten Griff
 
 
 func _ready() -> void:
@@ -229,6 +232,8 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	_gibt_nach -= dt
 	if rolling:
 		_roll(dt, dir, down, in_liquid)
+	elif hanging and (dir != 0.0 or up or down):
+		pass                       # frei klettern: siehe _climb
 	elif on_ground:
 		if dir != 0.0:
 			vel.x = move_toward(vel.x, dir * top, ACC_GROUND * dt)
@@ -269,6 +274,7 @@ func _step(dt: float, dir: float, up: bool, down: bool, jump_now: bool, jump_hel
 	if on_ground or hanging:
 		hover = Defs.hover_time(game.tier) if game else 0.0
 	if hanging:
+		_climb(dt, dir, up, down)
 		_pull_roots(dt, up, down)
 	vel = vel.limit_length(620.0)
 	if in_liquid:
@@ -368,7 +374,10 @@ func _pull_roots(dt: float, up: bool, down: bool) -> void:
 		k += 1
 		if r.t < 1.0:
 			continue
-		if up:
+		if _klettert:
+			# beim Klettern gibt jede Wurzel nach, hält aber höchstens so weit, wie sie reicht
+			r.len = minf(dist, root_range())
+		elif up:
 			r.len = maxf(9.0, maxf(r.len - REEL * dt, dist - 14.0))
 		elif down:
 			r.len = minf(root_range(), r.len + REEL * 1.2 * dt)
@@ -380,7 +389,74 @@ func _pull_roots(dt: float, up: bool, down: bool) -> void:
 		if out < 0.0:
 			vel -= n * out * minf(1.0, 16.0 * dt)
 	# an mehreren Punkten gehalten pendelt man schneller aus
-	vel *= 1.0 - [0.0, 0.25, 2.2, 4.0][mini(roots.size(), 3)] * dt
+	if not _klettert:
+		vel *= 1.0 - [0.0, 0.25, 2.2, 4.0][mini(roots.size(), 3)] * dt
+
+
+var _klettert := false       # gerade Richtungstaste an den Wurzeln
+
+## Frei an den Wurzeln bewegen: die Richtungstasten steuern direkt (auch gegen die Schwere),
+## und die Knolle greift selbst nach neuen Halten in Laufrichtung. Ohne Taste hängt und pendelt man wie bisher.
+func _climb(dt: float, dir: float, up: bool, down: bool) -> void:
+	var iv := Vector2(dir, (1.0 if down else 0.0) - (1.0 if up else 0.0))
+	_klettert = iv != Vector2.ZERO
+	_auto_cd -= dt
+	if not _klettert:
+		return
+	iv = iv.normalized()
+	# Schwere aufheben (wurde in _step schon draufgerechnet) und zur Wunschgeschwindigkeit hinziehen
+	vel.y -= GRAVITY * world.schwere * dt
+	vel = vel.move_toward(iv * CLIMB * (0.6 if _in_liquid() else 1.0), CLIMB_ACC * dt)
+	if _auto_cd <= 0.0:
+		_auto_cd = 0.12
+		_auto_root(iv)
+
+
+## Hat man keinen Halt mehr vor sich, sucht die Knolle in Laufrichtung (eher nach oben) einen neuen Griff.
+## Ist sie voll, lässt sie den Griff los, der am weitesten hinten liegt.
+func _auto_root(iv: Vector2) -> void:
+	var o := hand_pos()
+	var reach := root_range()
+	for r in roots:
+		var v: Vector2 = r.p - o
+		if v.length() > reach * 0.35 and v.normalized().dot(iv) > 0.3:
+			return                 # vorne ist noch genug Halt
+	var best := Vector2.INF
+	var best_score := -INF
+	for a in [0.0, -0.35, 0.35, -0.7, 0.7, -1.05, 1.05]:
+		var d := iv.rotated(a)
+		# beim Klettern zur Seite lieber oben greifen als unten
+		if iv.y == 0.0:
+			d = iv.rotated(-absf(a) * signf(iv.x)) if a != 0.0 else d
+		var s := 4.0
+		while s < reach:
+			var p := o + d * s
+			var g: int = world.grip(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
+			if g == 1:
+				var score := s * d.dot(iv) - d.y * 6.0
+				if s > 10.0 and score > best_score:
+					best_score = score
+					best = p
+				break
+			if g == -1:
+				break
+			s += 2.0
+	if best == Vector2.INF:
+		return
+	for r in roots:
+		if r.p.distance_to(best) < 9.0:
+			return
+	if roots.size() >= int(game.fx("wurzeln", 3.0)):
+		# den Griff hinter uns loslassen
+		var worst := 0
+		var worst_dot := INF
+		for k in roots.size():
+			var dd: float = (roots[k].p - o).normalized().dot(iv)
+			if dd < worst_dot:
+				worst_dot = dd
+				worst = k
+		roots.remove_at(worst)
+	roots.append({"p": best, "len": o.distance_to(best), "t": 0.0})
 
 
 ## Förderbänder tragen nur, wer von oben kommt. Von unten und von der Seite geht man hindurch, mit S lässt man sich fallen.

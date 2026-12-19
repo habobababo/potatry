@@ -1,8 +1,11 @@
 extends PanelContainer
 ## Baupläne (N): Anlagen benennen, speichern, wieder einfügen, mit Mitspielern teilen oder als Text weitergeben.
 ## Gespeichert wird je Rechner, nicht je Welt (user://bauplaene.json).
+## Reiter „Vorlagen“: je Fabrik ein Beispielplan aus data/vorlagen.json mit bewegter Vorschau, sichtbar erst,
+## wenn die Maschinen darin frei sind und man an die Zutaten herankommt.
 
 const Style := preload("res://scripts/style.gd")
+const VorlagenBild := preload("res://scripts/vorlagenbild.gd")
 const DATEI := "user://bauplaene.json"
 const KENNUNG := "POTATRY1:"
 const MAX_CODE := 60000
@@ -15,6 +18,19 @@ var _name: LineEdit
 var _sichern: Button
 var _liste: VBoxContainer
 var _leer: Label
+var _reiter: Array = []           # [Meine, Vorlagen]
+var _eigene: VBoxContainer
+var _vorl: HBoxContainer
+var _vliste: VBoxContainer
+var _vleer: Label
+var _vtitel: Label
+var _vbild: SubViewportContainer
+var _vtext: Label
+var _vrezept: HBoxContainer
+var _vkosten: Label
+var _vbauen: Button
+var _vwahl := ""
+var _tab := 0
 
 
 func _ready() -> void:
@@ -39,6 +55,20 @@ func _ready() -> void:
 	head.add_child(title)
 	head.add_child(_knopf("Schließen (N)", toggle))
 	v.add_child(head)
+	var tabs := HBoxContainer.new()
+	var gruppe := ButtonGroup.new()
+	for i in 2:
+		var b := _knopf(["Meine Baupläne", "Vorlagen"][i], func(): _setze_tab(i))
+		b.toggle_mode = true
+		b.button_group = gruppe
+		tabs.add_child(b)
+		_reiter.append(b)
+	v.add_child(tabs)
+	_eigene = VBoxContainer.new()
+	_eigene.add_theme_constant_override("separation", 8)
+	v.add_child(_eigene)
+	_baue_vorlagen(v)
+	v = _eigene
 	var neu := HBoxContainer.new()
 	_name = LineEdit.new()
 	_name.placeholder_text = "Name, zum Beispiel: Eisenwerk"
@@ -87,7 +117,7 @@ func toggle() -> void:
 	visible = on
 	_name.release_focus()
 	if on:
-		_zeige()
+		_setze_tab(_tab)
 
 
 func _input(ev: InputEvent) -> void:
@@ -103,7 +133,23 @@ func _input(ev: InputEvent) -> void:
 
 ## Startpunkt fürs Gamepad
 func first() -> Control:
+	if _tab == 1 and _vliste.get_child_count() > 0:
+		return _vliste.get_child(0)
 	return _sichern
+
+
+func _setze_tab(i: int) -> void:
+	_tab = i
+	_reiter[i].set_pressed_no_signal(true)
+	_reiter[1 - i].set_pressed_no_signal(false)
+	_eigene.visible = i == 0
+	_vorl.visible = i == 1
+	var n := vorlagen_frei().size()
+	_reiter[1].text = "Vorlagen (%d)" % n if n > 0 else "Vorlagen"
+	if i == 0:
+		_zeige()
+	else:
+		_zeige_vorlagen()
 
 
 # ---------------------------------------------------------------- Liste
@@ -183,6 +229,182 @@ func _nimm(p: Dictionary) -> void:
 	game.builder.clip = lies(p.plan)
 	hud.close_windows()
 	game.set_tool("*einfuegen")
+
+
+# ---------------------------------------------------------------- Vorlagen
+
+func _baue_vorlagen(v: VBoxContainer) -> void:
+	_vorl = HBoxContainer.new()
+	_vorl.add_theme_constant_override("separation", 14)
+	_vorl.visible = false
+	v.add_child(_vorl)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(240, 430)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_vliste = VBoxContainer.new()
+	_vliste.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vliste.add_theme_constant_override("separation", 4)
+	sc.add_child(_vliste)
+	_vorl.add_child(sc)
+	var rechts := VBoxContainer.new()
+	rechts.add_theme_constant_override("separation", 8)
+	rechts.custom_minimum_size.x = 600
+	_vorl.add_child(rechts)
+	_vleer = Label.new()
+	_vleer.text = "Noch keine Vorlagen. Sie erscheinen, sobald du die Maschinen dafür freigeschaltet hast und an die Zutaten kommst."
+	_vleer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_vleer.custom_minimum_size.x = 600
+	rechts.add_child(_vleer)
+	_vtitel = Label.new()
+	Style.titel(_vtitel, 22)
+	rechts.add_child(_vtitel)
+	_vbild = VorlagenBild.new(game, Vector2(600, 250))
+	rechts.add_child(_vbild)
+	_vrezept = HBoxContainer.new()
+	_vrezept.add_theme_constant_override("separation", 4)
+	rechts.add_child(_vrezept)
+	_vtext = Label.new()
+	_vtext.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_vtext.custom_minimum_size.x = 600
+	rechts.add_child(_vtext)
+	_vkosten = Label.new()
+	_vkosten.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_vkosten.custom_minimum_size.x = 600
+	_vkosten.add_theme_color_override("font_color", Color("#b9b0c8"))
+	rechts.add_child(_vkosten)
+	var knoepfe := HBoxContainer.new()
+	_vbauen = _knopf("Bauen", func(): nimm_vorlage(_vwahl))
+	knoepfe.add_child(_vbauen)
+	knoepfe.add_child(_knopf("In meine Baupläne", func():
+		var d: Dictionary = Defs.vorlagen.get(_vwahl, {})
+		var clip := lies(d.get("plan"))
+		if clip.is_empty():
+			return
+		plaene.push_front({"name": str(d.name), "plan": schreib(clip), "von": "Vorlage"})
+		_sichere_datei()
+		hud.toast("„%s“ liegt jetzt unter Meine Baupläne." % d.name, 2.5)))
+	rechts.add_child(knoepfe)
+
+
+## Vorlagen, die man schon sehen darf: alle Maschinen darin frei, alle Zutaten zu bekommen
+func vorlagen_frei() -> Array:
+	var bau: Array = game.build_list()
+	var da: Dictionary = {}
+	var out: Array = []
+	for key in Defs.vorlagen:
+		var v: Dictionary = Defs.vorlagen[key]
+		var plan = v.get("plan")
+		if not plan is Dictionary or not plan.get("items") is Array or plan.items.is_empty():
+			continue
+		if not plan.items.all(func(it): return it is Array and not it.is_empty() and game.unlocked.has(str(it[0])) and str(it[0]) in bau):
+			continue
+		if da.is_empty():
+			da = hud.lexikon.freie_materialien()
+		if not v.get("braucht", []).all(func(k): return da.has(Defs.mid(str(k)))):
+			continue
+		out.append(key)
+	return out
+
+
+## Erste freie Vorlage zu einer Maschine ("" = keine)
+func vorlage_fuer(maschine: String) -> String:
+	for key in vorlagen_frei():
+		if str(Defs.vorlagen[key].get("maschine", "")) == maschine:
+			return key
+	return ""
+
+
+func nimm_vorlage(key: String) -> void:
+	var clip := lies(Defs.vorlagen.get(key, {}).get("plan"))
+	if clip.is_empty():
+		return
+	game.builder.clip = clip
+	hud.close_windows()
+	game.set_tool("*einfuegen")
+
+
+func _zeige_vorlagen() -> void:
+	for c in _vliste.get_children():
+		_vliste.remove_child(c)
+		c.queue_free()
+	var frei := vorlagen_frei()
+	_vleer.visible = frei.is_empty()
+	for c in [_vtitel, _vbild, _vrezept, _vtext, _vkosten, _vbauen.get_parent()]:
+		c.visible = not frei.is_empty()
+	if frei.is_empty():
+		return
+	if not _vwahl in frei:
+		_vwahl = frei[0]
+	for key in frei:
+		var d: Dictionary = Defs.vorlagen[key]
+		var b := _knopf(str(d.name), Callable())
+		b.icon = Icons.machine(str(d.get("maschine", ""))) if Defs.machines.has(str(d.get("maschine", ""))) else null
+		b.expand_icon = false
+		b.add_theme_constant_override("icon_max_width", 26)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.button_pressed = key == _vwahl
+		b.focus_mode = Control.FOCUS_ALL
+		b.pressed.connect(func(): _waehle(key))
+		b.set_meta("vorlage", key)
+		_vliste.add_child(b)
+	_waehle(_vwahl)
+
+
+func _waehle(key: String) -> void:
+	_vwahl = key
+	for b in _vliste.get_children():
+		b.set_pressed_no_signal(b.get_meta("vorlage", "") == key)
+	var d: Dictionary = Defs.vorlagen[key]
+	_vtitel.text = str(d.name)
+	_vtext.text = str(d.get("text", ""))
+	_vbild.zeige(d)
+	zutaten(_vrezept, d)
+	var clip := lies(d.get("plan"))
+	_vkosten.text = "%d Maschinen, %d × %d Zellen · Kosten: %s" % [clip.get("items", []).size(), clip.get("w", 0), clip.get("h", 0), Defs.ids_text(game.builder.clip_cost(clip))] if not clip.is_empty() else ""
+
+
+## Zutaten → Ergebnis der Hauptmaschine als Symbole (auch fürs Lexikon)
+func zutaten(box: HBoxContainer, d: Dictionary) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
+	var items: Array = d.get("plan", {}).get("items", [])
+	var haupt := -1
+	for i in items.size():
+		if items[i] is Array and str(items[i][0]) == str(d.get("maschine", "")):
+			haupt = i
+			break
+	var rein: Array = []
+	var raus: Array = []
+	for f in d.get("fluss", []):
+		var weg: Array = f.get("weg", [])
+		var mat := str(f.get("mat", ""))
+		if weg.is_empty() or Defs.mid(mat) <= 0:
+			continue
+		var ziel := rein if int(weg[weg.size() - 1]) == haupt else raus
+		if not mat in ziel:
+			ziel.append(mat)
+	var teile: Array = rein + ["→"] + raus if not rein.is_empty() else raus
+	if raus.is_empty():
+		teile = rein
+	for k in teile:
+		if k == "→":
+			var l := Label.new()
+			l.text = "  →  "
+			box.add_child(l)
+			continue
+		var t := TextureRect.new()
+		t.texture = Icons.mat(Defs.mid(k))
+		t.custom_minimum_size = Vector2(28, 28)
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		t.tooltip_text = Defs.mat_name(Defs.mid(k))
+		t.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(t)
+		var l := Label.new()
+		l.text = Defs.mat_name(Defs.mid(k)) + "  "
+		box.add_child(l)
 
 
 # ---------------------------------------------------------------- Umwandeln
