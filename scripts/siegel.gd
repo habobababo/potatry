@@ -483,7 +483,7 @@ func _schrift(font: Font, r: Rect2, t: String, col: Color) -> void:
 	var p := r.position + Vector2(0, -5)
 	# groß gesetzt und verkleinert gezeichnet, damit die Schrift beim Heranzoomen scharf bleibt
 	draw_set_transform(p, 0.0, Vector2(0.2, 0.2))
-	draw_string_outline(font, Vector2.ZERO, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, 14, Color("#1c1827"))
+	draw_string_outline(font, Vector2.ZERO, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, 14, Color("#1b1b24"))
 	draw_string(font, Vector2.ZERO, t, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, col)
 	draw_set_transform(Vector2.ZERO)
 

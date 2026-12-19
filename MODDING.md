@@ -63,7 +63,8 @@ Mods im Spielordner `res://mods/` werden ebenfalls geladen (Beispiel: `mods/beis
   `panzer`) und den Zahlen dazu (siehe `data/charaktere.json`). Gleicher Key = Werte überschreiben. **start_figur** = Vorgabe.
 * **materials** fürs Aussehen: `tex` (Muster: `erde`, `sand`, `fels`, `erz`, `holz`, `laub`, `kristall`, `kohle`, `mauer`,
   `basalt`, `grundgestein`, `knolle`, `metall`, `fluessig`, `gras`, `glatt`), `grund` (Grundfarbe des Gesteins, `color` wird
-  dann zur Farbe der Einschlüsse, z. B. bei Erzen), `glow` (0–1, leuchtet im Dunkeln).
+  dann zur Farbe der Einschlüsse, z. B. bei Erzen), `glow` (0–1, leuchtet im Dunkeln),
+  `runen` (`true`: leuchtende Zeichen im Gestein, nur mit `tex` `basalt`).
 * **fundorte** – fürs Lexikon: Material-Key → Liste von Sätzen, wo man es findet (siehe `data/fundorte.json`). Rezepte, Siebfunde und
   Baukosten zeigt das Lexikon von selbst.
 * **quests** – Haupt- und Nebenquests (Welten ab 1.0), Aufbau und alle Zielarten stehen oben in `data/quests.json`. Neuer Key = neue

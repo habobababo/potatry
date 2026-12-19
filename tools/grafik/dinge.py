@@ -227,9 +227,9 @@ def stoff(k):
     elif k == "mondstaub": haufen([stone("#e8dcc0", .9), stone("#d8caa6", .9), stone("#f4ecd8", .9)], r=(2.0, 3.4), seed=11, rough=.2)
     elif k == "mondgestein": rock(-1, -2, 11.5, stone("#cbbb98"), 2, 14, (1.12, .8, .92), .5, 2, True); rock(8.5, -8.5, 4.8, stone("#e0d3b4"), -6, 18, rough=.5, sub=2, flat=True); [disc(x, z, r, plain("#9c8c68", .9), -9.4, .8, .4) for x, z, r in ((-4, 1, 2.6), (3, -5, 1.9))]
     elif k in ("panzerfels", "runenfels"):
-        st = [stone("#8a5560"), stone("#9c6570"), stone("#75464f")] if k == "panzerfels" else [stone("#3a3468"), stone("#48407c"), stone("#2e2956")]
+        st = [stone("#666d82"), stone("#757c92"), stone("#555b6e")] if k == "panzerfels" else [stone("#454570"), stone("#525384"), stone("#37375c")]
         [box(x, z, x + w, z + h, st[i % 3], random.uniform(-.6, .6), 9, 1.3) for i, (x, z, w, h) in enumerate(((-13, -12.5, 15, 9), (2.6, -12.5, 10.4, 12), (-13, -2.8, 9, 14.6), (-3.4, -2.8, 5.4, 6.8), (-3.4, 4.6, 16.4, 7.2), (2.6, .2, 10.4, 3.8)))]
-        if k == "panzerfels": [ball((x, -5.2, z), 1.2, metal("#d8a0a0", .3), (1, .5, 1)) for x, z in ((-11, -10.6), (0, -10.6), (4.4, -2.4), (11, -10.6), (-11, 9.8), (11, 9.8))]
+        if k == "panzerfels": [ball((x, -5.2, z), 1.2, metal("#aab4c6", .3), (1, .5, 1)) for x, z in ((-11, -10.6), (0, -10.6), (4.4, -2.4), (11, -10.6), (-11, 9.8), (11, 9.8))]
         else: [curve(p, [.5] * len(p), glow("#7ff6ff", 1.6)) for p in ([(-10, -5.4, -9), (-6, -5.4, -5), (-8, -5.4, 1), (-9, -5.4, 8)], [(5, -5.4, -10), (9, -5.4, -6), (6, -5.4, -2)], [(0, -5.4, 8), (5, -5.4, 6.4), (10, -5.4, 9)])]
     elif k == "erdblock":
         box(-12, -12, 12, 9, stone("#8d6040"), 0, 12, 1.4); box(-12.6, 7.4, 12.6, 12, leafmat("#3f9a3a", "#8fd65c"), 0, 13, 1.6)
@@ -269,6 +269,67 @@ def stoff(k):
         s = stone("#4b4460", .25)
         for x, h, y in ((-10, 15, 1), (-4.4, 23, 3), (1.4, 26, 5), (7, 20, 3), (-7.2, 9, -4), (-1.2, 14, -2), (4.6, 11, -4), (10.6, 12, 0)): bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=3.3, depth=h, location=(x, y, -13 + h / 2), rotation=(0, 0, .3)); o = bpy.context.object; o.data.materials.append(s); b = o.modifiers.new("b", "BEVEL"); b.width = .5; b.segments = 2; bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=2.7, depth=.3, location=(x, y, -13 + h + .1), rotation=(0, 0, .3)); bpy.context.object.data.materials.append(stone("#9486b0", .4))
 
+def stoff2(k):
+    """Schnee, Eis und Pflanzenteile (früher nur selbst gezeichnete Symbole)"""
+    import deko
+    if k == "schnee":
+        for x, z, r in ((0, -4, 10), (-7.5, -8, 6.4), (7.6, -8, 6.6), (1, 4, 5.4)): rock(x, z, r, stone("#e4edf8", .5), 0, int(x) + 20, (1.1, .8, .85), .16, 4)
+    elif k == "eis":
+        m = crystal("#9fd4f4", "#5aa4dc", .25)
+        for x, z, s_, a in ((-5.6, -7, 11, .06), (6, -7.4, 10, -.1), (.4, 3, 10.4, .16)):
+            o = box(-s_ / 2, -s_ / 2, s_ / 2, s_ / 2, m, 0, 8, 1.5); o.location = (x, 0, z); o.rotation_euler = (0, a, 0)
+    elif k == "sandstein":
+        for i, (z0, z1, w, c) in enumerate(((-13, -7.4, 13, "#b98c58"), (-7.2, -1.4, 11.6, "#cfa26a"), (-1.2, 4.6, 12.2, "#c0935e"), (4.8, 11, 9.4, "#d8ae78"))): box(-w, z0, w, z1, stone(c, .5), 0, 9, 1.5)
+    elif k == "bambus":
+        for x, n, h in ((-7, -2, 22), (0, .6, 27), (7, 2.4, 20)):
+            curve([(x, 0, -14), (x + n, 0, -14 + h)], [2.2, 2], plain("#a9c252", .35))
+            for j in range(1, int(h / 5)): t = j * 5 / h; disc(x + n * t, -14 + h * t, 2.6, plain("#7f9a38", .5), 0, 1.4, .3)
+        lm = leafmat("#6f9a34", "#b2d45c"); leaf((.6, -2, 12), .3, 10, 3, -1.4, lm); leaf((-8.6, -2, 7), 2.4, 8, 2.6, 1.2, lm); leaf((9, -2, 5), .7, 7, 2.6, -.8, lm)
+    elif k == "kaktus":
+        m = deko._kakt(); curve([(0, 0, -14), (0, 0, 11)], [4.4, 4.2], m); ball((0, 0, 11), 4.2, m)
+        for s_, z in ((-1, -3), (1, -6)): curve([(0, 0, z), (9.6 * s_, 0, z), (9.8 * s_, 0, z + 4), (9.8 * s_, 0, z + 10)], [2.6, 2.6, 2.6, 2.4], m); ball((9.8 * s_, 0, z + 10), 2.4, m)
+        deko.blume_oben(0, 15, 2.4)
+    else:
+        c = {"urwaldlaub": ("#1f6a3c", "#4fb054"), "akazienlaub": ("#77803a", "#b9c25a")}[k]; random.seed(3); lm = leafmat(*c)
+        if k == "urwaldlaub":
+            for a, L in ((1.57, 26), (.95, 23), (2.2, 23), (.4, 18), (2.75, 18)): leaf((0, -abs(a - 1.57), -13), a, L, 8, (1.57 - a) * -2.4, lm)
+        else:
+            curve([(-12, 0, -11), (0, 0, 0), (11, 0, 11)], [.9, .7, .3], bark("#8a6a48"))
+            for i in range(9):
+                t = i / 8; x, z = -9 + t * 20, -8 + t * 19; L = 11 - 5 * t; leaf((x, -.4, z), .79 + 1.25, L, 3.6, .6, lm); leaf((x, -.4, z), .79 - 1.25, L, 3.6, -.6, lm)
+MATS2 = ["schnee", "eis", "sandstein", "bambus", "kaktus", "urwaldlaub", "akazienlaub"]
+
+
+def zeichen(k):
+    """Zeichen für Leiste und Menüs (Icons.ui): Raster, Abriss, Schere ..."""
+    papier = plain("#f0e4c8", .7, .2); strich = plain("#8d7a5a", .7)
+    if k == "raster":
+        box(-12, -12, 12, 12, metal("#3a4152", .4), 2, 2, 1.6)
+        for q in (-12, -4, 4, 12): box(q - .9, -13, q + .9, 13, metal(IRON), -.4, 2, .5); box(-13, q - .9, 13, q + .9, metal(IRON), -.6, 2, .5)
+        box(-3, -3, 3, 3, glow("#4fe6f0", .8), -.2, 2, .6)
+    elif k == "abriss":
+        curve([(-12, 0, -12), (3, 0, 3)], 1.9, wood(W2)); poly([(-3, 9), (4, 15), (15, 4), (9, -3)], metal("#bb5140", .3), -1, 6, 1.4); poly([(-5.4, 7), (-2, 10.4), (10.4, -2), (7, -5.4)], metal(IRON), -1, 6.6, .9)
+    elif k == "ausschneiden":
+        for s_ in (1, -1):
+            poly([(-5.4 * s_, 14), (-3 * s_, 14.4), (4.6 * s_, -4), (2 * s_, -5)], metal("#c3ccdb", .2), -s_ * .6, 1.2, .4)
+            curve([(5.6 * s_ + 4 * math.cos(t * math.tau / 24), -1, -9 + 4 * math.sin(t * math.tau / 24)) for t in range(25)], 1.5, plain("#c9503e", .35))
+        ball((0, -2, 1), 1.5, metal(BRASS))
+    elif k == "wurzel":
+        rb = bark("#a5743f")
+        for pts, r in (([(0, 0, -14), (0, 0, -4), (-3, 0, 3), (-8, 0, 12)], [3, 2.6, 1.8, .9]), ([(0, 0, -6), (3, 0, 2), (8, 0, 12)], [2.6, 1.8, .9]), ([(0, 0, -9), (-6, 0, -4), (-13, 0, 1)], [2, 1.4, .8]), ([(0, 0, -9), (6, 0, -4), (13, 0, 1)], [2, 1.4, .8])): curve(pts, r, rb)
+        for x, z in ((-8, 12.6), (8, 12.6), (-13.4, 1.4), (13.4, 1.4)): ball((x, -.6, z), 1.8, glow("#4fe6f0", .8))
+    elif k in ("kopieren", "einfuegen"):
+        if k == "kopieren":
+            box(-12, -6, 4, 14, plain("#8f97ab", .6), 2, 1.4, 1.2); box(-5, -14, 12, 7, papier, -1, 1.6, 1.2)
+            for z in (2, -2.6, -7.2): box(-1.6, z, 8.6, z + 1.5, strich, -2, .4, .2)
+        else:
+            box(-12, -14, 12, 11, wood(W2), 1, 3, 1.6); box(-9, -11.6, 9, 7.6, papier, -1, 1, .6); box(-4.6, 7.4, 4.6, 13, metal(IRON), -1.6, 3, 1.2)
+            poly([(-1.7, 5), (1.7, 5), (1.7, -2), (5.6, -2), (0, -9), (-5.6, -2), (-1.7, -2)], plain("#22a6b4", .4), -2, 1, .5)
+    else:
+        s_ = 1 if k == "vor" else -1; m = metal(BRASS); curve([(-9 * s_, 0, -10), (3 * s_, 0, -10), (9 * s_, 0, -5), (9 * s_, 0, 0), (4 * s_, 0, 5), (-2 * s_, 0, 5)] if False else [(-10 * s_, 0, -9), (-11 * s_, 0, 0), (-6 * s_, 0, 5), (3 * s_, 0, 5)], [2.4, 2.4, 2.4, 2.4], m)
+        poly([(2 * s_, 12.4), (13.6 * s_, 5), (2 * s_, -2.4)], m, 0, 4.6, 1.1)
+ZEICHEN = ["raster", "abriss", "ausschneiden", "wurzel", "kopieren", "einfuegen", "zurueck", "vor"]
+
 def N_kohle(c): s = N("kohle", .22, .8); a = s.noise(.6, 4); s.col(s.mix(s.mr(a, .35, .65), shade(c, -.3), shade(c, .15))); s.bump(a, .4, .4); return s.m
 def tomate_frucht():
     global eyes; e, eyes = eyes, lambda *a, **k: None; real = kit.curve
@@ -295,6 +356,10 @@ def main(only):
         if want("hacke_" + k): diag(lambda: hacke(k), "werkzeug_" + k)
     for k in MATS:
         if want("stoff_" + k): reset(); random.seed(1); stoff(k); lights(32, (0, 0)); save(outline(grade(shot(-16, -16, 16, 16, 4, 64)), 1.7), "material_" + k)
+    for k in MATS2:
+        if want("stoff_" + k): reset(); stoff2(k); lights(32, (0, 0)); save(outline(grade(shot(-16, -16, 16, 16, 4, 64)), 1.7), "material_" + k)
+    for k in ZEICHEN:
+        if want("zeichen"): reset(); zeichen(k); lights(32, (0, 0)); save(outline(grade(shot(-16, -16, 16, 16, 4, 64)), 1.7), "zeichen_" + k)
     for i in range(4):   # Band- und Aufzug-Symbole
         if want("symbole"):
             reset(); box(-30, -30, -12, 30, plain("#000000"), 999, 1) if False else None

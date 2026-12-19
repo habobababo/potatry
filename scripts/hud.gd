@@ -294,6 +294,7 @@ func _ready() -> void:
 	_toast.add_theme_color_override("font_outline_color", Color.BLACK)
 	_toast.add_theme_constant_override("outline_size", 6)
 	_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast.add_theme_stylebox_override("normal", _style(0.8))
 	root.add_child(_toast)
 
 	# Hilfe
@@ -413,6 +414,7 @@ func toast(msg: String, dur: float = 4.0) -> void:
 	if _toast == null:
 		await ready
 	_toast.text = msg
+	_toast.reset_size()          # nach einer längeren Meldung wieder schrumpfen
 	_toast_t = dur
 
 
@@ -617,11 +619,12 @@ func blocks_mouse() -> bool:
 
 func _process(dt: float) -> void:
 	_update_reiter()
+	_toast.visible = _toast_t > 0.0
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
-		# bei offenem Fenster unten über der Leiste anzeigen, damit nichts verdeckt wird
-		_toast.position.y = get_viewport().get_visible_rect().size.y - 130.0 if _reiter.visible else 108.0
+		# bei offenem Fenster direkt unter den Reitern, damit Leiste und Fenster frei bleiben
+		_toast.position.y = 62.0 if _reiter.visible else 108.0
 	if _help_t > 0.0:
 		_help_t -= dt
 		if _help_t <= 0.0:
@@ -785,7 +788,7 @@ func _quest_text(haupt: bool) -> String:
 	var l: Array = game.quests.offene(haupt)
 	if l.is_empty():
 		return ""
-	return "[color=#e7b862]%s[/color]  [color=#9a92b8]%s[/color]\n%s\n\n" % ["Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
+	return "[color=#e7b862]%s[/color]  [color=#a3a2b0]%s[/color]\n%s\n\n" % ["Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
 
 
 func _update_goal() -> void:

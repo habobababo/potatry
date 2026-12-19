@@ -1543,7 +1543,7 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 					continue
 				var col := _mat_color(outs[o][0]) if int(outs[o][1]) > 0 else Color(0.3, 0.3, 0.3)
 				var tip: Vector2 = [Vector2(r.position.x - 0.5, r.end.y - 2), Vector2(c.x, r.end.y + 0.5), Vector2(r.end.x + 0.5, r.end.y - 2)][o]
-				draw_circle(tip, 1.4, Color("#1c1827"))
+				draw_circle(tip, 1.4, Color("#1b1b24"))
 				draw_circle(tip, 0.9, col if outs[o][0] != "" else Color("#9aa3b8"))
 			# Zeiger in der Uhr: Reihum dreht, Überlauf steht
 			var a := t * 2.0 if m.cfg.get("mode", "reihum") == "reihum" else -PI * 0.5
@@ -1665,7 +1665,7 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			else:
 				return false
 			if m.fuel > 0:
-				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 1.4, Color("#1c1827"))
+				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 1.4, Color("#1b1b24"))
 				draw_circle(r.position + Vector2(r.size.x - 2.5, 2.5), 0.9, Color("#ffae3a"))
 		"bohrer" when m.type == "basaltbohrer":
 			var tex := _art("basaltbohrer")
@@ -1732,7 +1732,7 @@ func _draw_art(m: Dictionary, r: Rect2, t: float) -> bool:
 			if q.x >= 0:
 				var fuss := Vector2((q.x + 0.5) * CELL, (q.y + 1.5) * CELL)
 				draw_line(Vector2(fuss.x, r.end.y - 1), fuss, Color("#4a3a5a"), 2.4)
-				draw_line(Vector2(fuss.x, r.end.y - 1), fuss, Color("#8d82d6"), 1.0)
+				draw_line(Vector2(fuss.x, r.end.y - 1), fuss, Color("#7f8ba3"), 1.0)
 			_spr(tex, r, false, Color.WHITE, Vector2(0, sin(t * 16.0) * 0.25 if int(m.prog) < 100 and q.x >= 0 else 0.0))
 		"kessel":
 			var tex := _art("kessel")
@@ -1833,7 +1833,7 @@ func _item(p: Vector2, id: int) -> void:
 
 ## Filter-Schild mit dem Material-Icon
 func _badge(c: Vector2, key: String) -> void:
-	draw_circle(c, 3.2, Color("#1c1827"))
+	draw_circle(c, 3.2, Color("#1b1b24"))
 	draw_circle(c, 3.2, Color("#e0a83e"), false, 0.5)
 	var id := Defs.mid(key)
 	if id >= 0:
@@ -1876,7 +1876,7 @@ func _draw_warn(m: Dictionary, t: float) -> void:
 	var col := Color("#ff6a55") if int(m.warn) <= 2 else Color("#e7b862")
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-2, 4.5), c + Vector2(2, 4.5), c + Vector2(0, 8)]), col)
 	draw_circle(c, 6.0, col)
-	draw_circle(c, 5.0, Color("#1c1827"))
+	draw_circle(c, 5.0, Color("#1b1b24"))
 	match int(m.warn):
 		1:
 			draw_texture_rect(Icons.mat(Defs.mid(str(Defs.machines[m.type].get("fuel", "kohle")))), Rect2(c - Vector2(4, 4), Vector2(8, 8)), false)

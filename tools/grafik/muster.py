@@ -54,14 +54,37 @@ P.append(pack(fbm(1.4, 4, 4) * .025 + rip, sp * .8, rip * 2))
 big = fbm(2.4, 1, 6); stp = blob_layer(9, 3.0, 5.0, 26, 1.2); sd = dome(stp)
 P.append(pack(.045 * big + .06 * sd, sm(.3, 1, sd) * .25, big * .4 + sd * .5))
 # 3 Erz: Stein + runde, glänzende Nuggets
-nug = blob_layer(10, 3.2, 5.5, 8, 1.1); nd = dome(nug)
-P.append(pack(.045 * big + .04 * nd, sm(.0, .15, nug), np.maximum(big * .5, nd * 1.6 - .4)))
+def brocken(n, seed, anteil, rmin, rmax, squash, facett):
+    """Brocken im Gestein: kantig (Erz) oder rund (Knollen). Maske und fertiges Licht von oben links"""
+    r = np.random.default_rng(seed); m = np.zeros((T, T), np.float32); l = np.zeros((T, T), np.float32); g = T / n
+    for j in range(n):
+        for i in range(n):
+            if r.random() > anteil: continue
+            cx, cy, a, ro = (i + .5 + r.uniform(-.28, .28)) * g, (j + .5 + r.uniform(-.28, .28)) * g, r.uniform(rmin, rmax), r.uniform(0, np.pi)
+            dx = (xx - cx + T / 2) % T - T / 2; dy = (yy - cy + T / 2) % T - T / 2
+            u, v = dx * np.cos(ro) + dy * np.sin(ro), (dy * np.cos(ro) - dx * np.sin(ro)) * squash
+            if facett:
+                w = np.linspace(0, 2 * np.pi, 7)[:-1] + r.uniform(-.25, .25, 6); rr = a * r.uniform(.82, 1.1, 6)
+                q = np.max([(u * np.cos(t) + v * np.sin(t)) / s for t, s in zip(w, rr)], 0); k = np.argmax([(u * np.cos(t) + v * np.sin(t)) / s for t, s in zip(w, rr)], 0)
+                nx = np.cos(w + ro)[k]; ny = np.sin(w + ro)[k]; innen = q < .48
+                li = np.where(innen, .66, .5 - (nx * .22 + ny * .34))
+                mm = sm(1.04, .94, q)
+            else:
+                q = np.hypot(u, v) / a; li = .58 - (dx / a * .2 + dy / a * .32); mm = sm(1.04, .9, q); gl = np.hypot(dx / a + .35, dy / a + .42); li = li + sm(.28, .12, gl) * .45
+            m = np.maximum(m, mm); l = np.where(mm > .5, li, np.where(m > .5, l, np.maximum(l, li * mm)))
+    return m, np.clip(l, 0, 1)
+def pack3(m, l): return np.stack([np.full((T, T), .5), m, l], -1)
+P.append(pack3(*brocken(5, 8, .62, 4.2, 8.6, 1.15, True)))
 # 4 Holz: breite, weiche Bretter mit sanfter Maserung
 wv = fbm(2.4, 1, 10) * 3; fib = np.sin((xx + wv) * 2 * np.pi / 10.67) * .5 + .5; board = ((xx // 32) % 2) * .03
 P.append(pack(-.04 * fib ** 2 + board - .1 * sm(.9, 1, np.abs(((xx % 32) - 16) / 16)), None, fib * .4))
 # 5 Laub: runde Blätterbällchen mit Lichtpunkt
-lf = blob_layer(46, 3.0, 5.5, 13, .9); hl = np.roll(np.roll(lf, 2, 0), 2, 1)
-P.append(pack(.12 * dome(lf) - .1 * (lf <= 0), sm(.55, 1, lf - hl * .5) * .7, dome(lf) * 1.3 - .3))
+r5 = np.random.default_rng(13); lb = np.full((T, T), -.16, np.float32)
+for _ in range(330):     # viele kleine Blätter übereinander, jedes oben links hell
+    cx, cy, a, ro = r5.random() * T, r5.random() * T, r5.uniform(4.0, 7.5), r5.uniform(-.9, .9) + (np.pi if r5.random() < .5 else 0)
+    dx = (xx - cx + T / 2) % T - T / 2; dy = (yy - cy + T / 2) % T - T / 2; u = (dx * np.cos(ro) + dy * np.sin(ro)) / a; v = (dy * np.cos(ro) - dx * np.sin(ro)) / a
+    m = np.abs(v) < .46 * np.clip(1 - u * u, 0, 1); lb = np.where(m, r5.uniform(-.12, .16) - (dx + dy * 1.4) / a * .05 - .05 * (np.abs(v) < .05), lb)
+P.append(pack(lb, None, lb))
 # 6 Kristall: große, glatte Facetten mit einem Glanzstreifen
 d1, d2, idx = worley(3, 15, 1.0); ang = ((idx * 53) % 5) / 5; ln = (np.abs(((xx + yy * .6 + idx * 21) % 48) - 24) < 1.5) * 1.0
 P.append(pack(.1 * (ang - .5) - .12 * (1 - sm(0, 2.5, d2 - d1)), np.clip(ln * .9 + sm(.8, 1, ang) * .5, 0, 1), ang - .5))
@@ -79,7 +102,7 @@ P.append(pack(.06 * cyl * cap - .06 * (1 - cap) + .02 * (((col * 13) % 3) - 1), 
 g10 = fbm(2.6, 1, 19); P.append(pack(.05 * g10, None, g10 * .6))
 # 11 Knollen in der Erde: eingebettete runde Kartoffeln
 kn = blob_layer(8, 6, 9, 20, 1.35); kd = dome(kn)
-P.append(pack(P[0][..., 0] - .5 + .06 * kd, sm(.0, .12, kn), np.maximum(P[0][..., 2] * 2 - 1, kd * 1.5 - .3)))
+P.append(pack3(*brocken(4, 20, .6, 8, 12.5, 1.35, False)))
 # 12 Metall: weiche Barrenrillen mit Glanz
 P.append(pack(.04 * np.sin(yy * 2 * np.pi / 16) + .02 * fbm(.8, 6, 21), sm(.8, 1, np.sin(yy * 2 * np.pi / 16)) * .5, np.sin(yy * 2 * np.pi / 16)))
 # 13 Flüssigkeit: ruhige Wellen (wird im Shader verschoben)

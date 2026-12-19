@@ -145,7 +145,7 @@ func text(k: String, kurz: bool = false) -> String:
 		var ist: int = game.quests.wert(k, i)
 		var n: int = game.quests.soll(ziele[i])
 		t += "[color=%s]%s %s%s[/color]\n" % ["#7fd16b" if ist >= n else "#ffffff", "✓" if ist >= n else "•", game.quests.ziel_text(ziele[i]), "  %d / %d" % [ist, n] if game.quests.mit_zahl(ziele[i]) and ist < n else ""]
-	t += "[color=#c9c2e0]%s[/color]" % q.get("text", "")
+	t += "[color=#c8c6cc]%s[/color]" % q.get("text", "")
 	if not kurz and q.has("lohn"):
 		t += "\n[color=#e7b862]Belohnung: %s[/color]" % Defs.ids_text(Defs._ids(q.lohn, 1))
 	return t

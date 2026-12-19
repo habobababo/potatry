@@ -1,9 +1,9 @@
 extends RefCounted
-## Aussehen der Oberfläche im Stil „weich“: sanftes Violett, Gold und Mana, runde Ecken
+## Aussehen der Oberfläche im Stil „weich“: dunkler Schiefer, Messing und Mana, runde Ecken
 
-const BASALT := Color("#2b2550")
-const STONE := Color("#4a4088")
-const EDGE := Color("#8d82d6")
+const BASALT := Color("#262633")
+const STONE := Color("#3e4052")
+const EDGE := Color("#767a90")
 const GOLD := Color("#e7b862")
 const MANA := Color("#1fbecc")
 const MANA_LIGHT := Color("#befffa")
@@ -33,7 +33,7 @@ static func _knopf(bg: Color, border: Color, width: int = 1) -> StyleBoxFlat:
 	var s := box(bg, border, width, 14, 7)
 	s.border_width_bottom = width + 2
 	s.border_color = border
-	s.shadow_color = Color(0.1, 0.06, 0.25, 0.25)
+	s.shadow_color = Color(0.04, 0.04, 0.08, 0.3)
 	s.shadow_size = 3
 	s.shadow_offset = Vector2(0, 2)
 	return s
@@ -44,15 +44,15 @@ static func theme() -> Theme:
 	for c in ["Button", "OptionButton"]:
 		t.set_stylebox("normal", c, _knopf(STONE, EDGE))
 		t.set_stylebox("hover", c, _knopf(STONE.lightened(0.12), MANA))
-		t.set_stylebox("pressed", c, _knopf(Color("#2f7f8c"), MANA_LIGHT, 2))
-		t.set_stylebox("hover_pressed", c, _knopf(Color("#3a909c"), MANA_LIGHT, 2))
+		t.set_stylebox("pressed", c, _knopf(Color("#2a7480"), MANA_LIGHT, 2))
+		t.set_stylebox("hover_pressed", c, _knopf(Color("#348591"), MANA_LIGHT, 2))
 		t.set_stylebox("disabled", c, box(Color(STONE, 0.45), Color(EDGE, 0.4), 1, 14, 7))
 		t.set_stylebox("focus", c, StyleBoxEmpty.new())
 		t.set_color("font_color", c, TEXT)
 		t.set_color("font_hover_color", c, Color.WHITE)
 		t.set_color("font_pressed_color", c, MANA_LIGHT)
-	t.set_stylebox("normal", "LineEdit", box(Color("#221d40"), EDGE, 1, 10, 7))
-	t.set_stylebox("focus", "LineEdit", box(Color("#221d40"), MANA, 1, 10, 7))
+	t.set_stylebox("normal", "LineEdit", box(Color("#1b1b25"), EDGE, 1, 10, 7))
+	t.set_stylebox("focus", "LineEdit", box(Color("#1b1b25"), MANA, 1, 10, 7))
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("default_color", "RichTextLabel", TEXT)
 	t.set_stylebox("panel", "TooltipPanel", panel(0.97))

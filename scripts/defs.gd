@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "1.0.0"
+const VERSION := "1.1.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -263,8 +263,14 @@ func _build_tables() -> void:
 		var tex := str(m.get("tex", ""))
 		if not tex in TEXTURES:
 			tex = "fluessig" if kind[id] == LIQUID else ("fels" if m.get("rock", false) else ("glatt" if kind[id] == STATIC else "erde"))
-		lut.set_pixel(id, 15, Color8(TEXTURES.find(tex) * 16, int(clampf(float(m.get("glow", 0)), 0.0, 1.0) * 255), kind[id], 255))
+		lut.set_pixel(id, 15, Color8(TEXTURES.find(tex) * 16, int(clampf(float(m.get("glow", 0)), 0.0, 1.0) * 255), kind[id],
+			255 - 64 * ((1 if passable[id] else 0) + (2 if m.get("runen", false) else 0))))   # Merkmale: 1 = Pflanze, 2 = Runen
 	MACH = mat_id.get("maschine", 0)
+
+
+## Worauf etwas wächst (deko.gd): 0 Erde, 1 Sand und Schnee, 2 Fels, -1 nichts (Mauern, Metall, Pflanzen)
+func bewuchs(id: int) -> int:
+	return [0, 1, 2, 2, -1, -1, 2, 2, -1, 2, -1, 0][mini(lut.get_pixel(id, 15).r8 / 16, 12)] if lut.get_pixel(id, 15).r8 / 16 < 12 and passable[id] == 0 else -1
 
 
 func _build_recipes(raw: Array) -> void:

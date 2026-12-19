@@ -99,6 +99,8 @@ func _art_name(ck: String) -> String:
 			return "" if Defs.tools.get(key, {}).has("icon") else "werkzeug_" + key
 		"s":
 			return "bau_" + key
+		"u":
+			return "zeichen_" + key
 		"b":
 			return "symbol_band_" + key
 		"k":

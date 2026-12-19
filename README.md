@@ -191,8 +191,7 @@ Ketchup fallen.
 
 ## Icons
 
-Alle Icons (Materialien, Maschinen, Waffen, Werkzeuge, Truhen) werden beim Start als Pixelgrafik erzeugt (`scripts/icons.gd`),
-auch für Mod-Materialien. Als PNG exportieren: `godot --headless --path . -- --export-icons=icons`
+Icons kommen aus den gerenderten Grafiken (`grafik/`). Für Mod-Inhalte ohne eigenes Bild zeichnet `scripts/icons.gd` eine Pixelgrafik. Als PNG exportieren: `godot --headless --path . -- --export-icons=icons`
 (liegt schon in `icons/`, `_uebersicht.png` zeigt alle auf einen Blick).
 
 ## Die Karte
@@ -279,7 +278,9 @@ in `tools/grafik/` rendert und in `grafik/` ablegt (Blender 4.2, headless):
 blender -b -P tools/grafik/figuren.py -- [figur …]     # die fünf Knollen (normal, Augen zu, getroffen, Leucht-Ebene)
 blender -b -P tools/grafik/maschinen.py -- [name …]    # Maschinen, Truhen, Bänder, Mutterpotato
 blender -b -P tools/grafik/dinge.py -- [name …]        # Gegner, Waffen, Werkzeuge, Materialien, Symbole
-blender -b -P tools/grafik/muster.py                   # Geländemuster (grafik/gelaende_muster.png)
+blender -b -P tools/grafik/muster.py                   # Feinmuster einzelner Materialien (grafik/gelaende_muster.png)
+blender -b -P tools/grafik/welt.py -- [fels erde platten horizont]   # große Gesteinsflächen und Wälder am Horizont
+blender -b -P tools/grafik/deko.py -- [--nur 3,7]      # Pflanzen, Pilze, Steine, Tropfsteine (grafik/deko.png)
 godot --headless --path . -- --host   # Host ohne Fenster (Port 24570)
 godot --path . -- --join=IP:PORT      # direkt beitreten
 ```
@@ -291,6 +292,7 @@ Aufbau:
 | `scripts/updater.gd` | Auto-Update über GitHub Releases (erstes Autoload) |
 | `scripts/defs.gd` | lädt `data/*.json` + Mods, Tastenbelegung |
 | `scripts/world.gd` | Zellraster (neue Welten 3072×640, alte 1024×512), Fallsand-Simulation (aktive Chunks), Rendering, fliegende Teilchen |
+| `scripts/deko.gd` | Bewuchs und Steine je Biom und Schicht, reine Zierde, nicht im Spielstand |
 | `scripts/worldgen.gd` | feste Karte mit Biomen + Vorkommen nach Seed |
 | `scripts/machines.gd` | Maschinenlogik (Bänder, Linienbau) + Zeichnen |
 | `scripts/player.gd` | Figur, Bewegung, Wurzelarme |
@@ -313,7 +315,8 @@ Aufbau:
 | `scripts/bauplan.gd` | Baupläne (N), gespeichert in `user://bauplaene.json` |
 | `scripts/mobs.gd` | Tomaten, Truhenwächter, Geschosse, Effekte |
 | `scripts/icons.gd` | lädt die gerenderten Grafiken (`grafik/`), zeichnet Icons für Mod-Inhalte selbst |
-| `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Mustern, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Höhlenwand |
+| `grafik/gelaende.gdshader`, `grafik/hintergrund.gdshader` | Gelände mit Gestein, Gras, Kanten und Flüssigkeiten; Himmel, Berge, Wälder, Höhlenwand |
+| `grafik/lichtkarte.gdshader` | kleine Lichtkarte: wie tief im Fels ein Punkt liegt und was in der Nähe leuchtet |
 | `scripts/figurwahl.gd` | Figurenauswahl (Menü und Pause), Daten in `data/charaktere.json` |
 | `scripts/game.gd` | Spielablauf, Tag/Nacht, Leben, Haus-Prüfung, Netz-RPCs, Speichern/Laden |
 | `scripts/net.gd` | ENet/UPnP/Steam-Verbindungsaufbau |

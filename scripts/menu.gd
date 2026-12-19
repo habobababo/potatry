@@ -66,7 +66,7 @@ func _ready() -> void:
 	_apply_fullscreen()
 	var bg := ColorRect.new()
 	theme = preload("res://scripts/style.gd").theme()
-	bg.color = Color("#1c1827")
+	bg.color = Color("#1b1b24")
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var deco := _Deco.new()
@@ -599,40 +599,61 @@ func _open_mods() -> void:
 ## Hintergrund: heller Himmel, Bauschwolken, sanfte Hügel und die schlafende Manaknolle
 class _Deco extends Control:
 	var t := 0.0
+	const DEKO := preload("res://grafik/deko.png")
+	const WorldGen := preload("res://scripts/worldgen.gd")
+	var _kulisse: TextureRect
+	func _ready() -> void:
+		# kleine Welt aus lauter Himmel, damit der Hintergrund aussieht wie im Spiel
+		var br := 1024
+		var ho := 300
+		var hinten := Image.create(br, ho, false, Image.FORMAT_RGB8)
+		hinten.fill(Color8(0, 0, 255))
+		var biom := Image.create(br, 2, false, Image.FORMAT_RGBA8)
+		biom.fill(Color8(3, 3, 0))
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://grafik/hintergrund.gdshader")
+		mat.set_shader_parameter("hinten", ImageTexture.create_from_image(hinten))
+		mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
+		mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
+		mat.set_shader_parameter("tag", 0.2)
+		_kulisse = TextureRect.new()
+		_kulisse.texture = ImageTexture.create_from_image(hinten)
+		_kulisse.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_kulisse.material = mat
+		_kulisse.show_behind_parent = true
+		_kulisse.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_kulisse)
+	static func _boden(sz: Vector2, u: float) -> float:
+		var rand := absf(u - 0.5) * 2.0
+		return sz.y * (0.9 - 0.05 * rand * rand + 0.008 * sin(u * 19.0))
 	func _process(dt: float) -> void:
 		t += dt
+		# 330 Spielpixel Höhe ausfüllen; die Kamera wandert langsam, dadurch ziehen Berge und Wälder verschieden schnell
+		var k := size.y / 330.0
+		var weg := 700.0 + 260.0 * sin(t * 0.02)
+		_kulisse.size = Vector2(2048, 600) * k
+		_kulisse.position = Vector2(size.x * 0.5 - weg * k, 0)
+		_kulisse.material.set_shader_parameter("kamera", Vector2(weg, 165))
 		queue_redraw()
 	func _draw() -> void:
 		var sz := size
-		# heller Himmel, Bauschwolken und zwei Ketten sanfter Hügel (Stil „weich und hell“)
-		var top := Color("#73a6f2")
-		var mid := Color("#acd0ff")
-		var low := Color("#ffe2cc")
-		var h := sz.y * 0.7
-		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(sz.x, 0), Vector2(sz.x, h * 0.6), Vector2(0, h * 0.6)]), PackedColorArray([top, top, mid, mid]))
-		draw_polygon(PackedVector2Array([Vector2(0, h * 0.6), Vector2(sz.x, h * 0.6), Vector2(sz.x, sz.y), Vector2(0, sz.y)]), PackedColorArray([mid, mid, low, low]))
-		for i in 7:
-			var cx := fmod(i * sz.x * 0.23 + t * (6.0 + i % 3 * 3.0), sz.x + 300.0) - 150.0
-			var cy := sz.y * (0.1 + 0.06 * (i % 3))
-			var r := sz.y * (0.045 + 0.012 * (i % 2))
-			for b in [[-1.3, 0.25, 0.75], [-0.5, -0.15, 1.0], [0.4, 0.0, 0.9], [1.25, 0.25, 0.7]]:
-				draw_circle(Vector2(cx + b[0] * r, cy + b[1] * r + r * 0.12), r * b[2], Color("#c9d3f2"))
-			for b in [[-1.3, 0.25, 0.75], [-0.5, -0.15, 1.0], [0.4, 0.0, 0.9], [1.25, 0.25, 0.7]]:
-				draw_circle(Vector2(cx + b[0] * r, cy + b[1] * r), r * b[2] * 0.94, Color.WHITE)
-		for lay in 2:
-			var col: Color = [Color("#8fc0c4"), Color("#77c46a")][lay]
-			var base: float = [0.72, 0.86][lay]
+		# Himmel, Berge und Wald zeichnet das Kind dahinter mit dem Hintergrund-Shader des Spiels; vorn steht ein Grashügel
+		var grund := PackedVector2Array()
+		for i in 81:
+			var u := i / 80.0
+			grund.append(Vector2(sz.x * u, _boden(sz, u)))
+		for lage in [[0.0, Color("#3c7a34")], [5.0, Color("#6fb544")], [15.0, Color("#4b8a37")], [26.0, Color("#6b4731")], [40.0, Color("#5a3b2b")]]:
 			var pts := PackedVector2Array()
-			var n := 64
-			for i in n + 1:
-				var x := sz.x * i / n
-				var edge := absf(float(i) / n - 0.5) * 2.0
-				var y: float = sz.y * (base - [0.1, 0.18][lay] * edge * edge) + sin(x * 0.006 + lay * 2.0) * sz.y * 0.03 + sin(x * 0.015 + lay) * sz.y * 0.012
-				pts.append(Vector2(x, y))
-			var rim := pts.duplicate()
-			pts.append(Vector2(sz.x, sz.y)); pts.append(Vector2(0, sz.y))
-			draw_colored_polygon(pts, col)
-			draw_polyline(rim, col.lightened(0.25), 4.0, true)
+			for p in grund:
+				var z: float = lage[0] + (sin(p.x * 0.31) + sin(p.x * 0.083 + 2.0)) * (2.0 if lage[0] > 4.0 else 1.0)
+				pts.append(p + Vector2(0, z - 4.0))
+			pts.append(Vector2(sz.x, sz.y + 60.0)); pts.append(Vector2(0, sz.y + 60.0))
+			draw_colored_polygon(pts, lage[1])
+		for i in int(sz.x / 26.0):
+			var x := (i + 0.5 * sin(i * 7.7)) * 26.0
+			var feld: int = [0, 0, 1, 0, 2, 0, 3, 5, 0, 4][i * 7 % 10]
+			var g := sz.y * (0.06 + 0.02 * sin(i * 3.1))
+			draw_texture_rect_region(DEKO, Rect2(x - g * 0.5, _boden(sz, x / sz.x) - g * 0.9, g, g), Rect2(feld * 128, 0, 128, 128))
 		var mt := Icons.art("bau_mutter_wach" if fmod(t, 5.0) > 0.14 else "bau_mutter_schlaf")
 		if mt:
 			# Mutterpotato schaut hinter dem Hügel hervor

@@ -35,6 +35,7 @@ var dirty := PackedByteArray()
 var net_dirty := PackedByteArray()
 var tick := 0
 var machines: Node2D
+var deko: Node2D           # Bewuchs (deko.gd), nur Zierde
 
 # fliegende Teilchen (Position/Geschwindigkeit in Zellen)
 var fx := PackedFloat32Array()
@@ -131,6 +132,9 @@ func _build_sprites() -> void:
 	mat.set_shader_parameter("relief", _relief_tex)
 	mat.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
 	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	for k in ["fels", "erde", "platten"]:
+		mat.set_shader_parameter("w_" + k, load("res://grafik/welt_%s.png" % k))
+	_build_licht(mat)
 	mat.set_shader_parameter("W", W)
 	mat.set_shader_parameter("H", H)
 	sp.material = mat
@@ -140,6 +144,54 @@ func _build_sprites() -> void:
 	_fly_node.z_index = 5
 	add_child(_fly_node)
 	_fly_node.draw.connect(_draw_fly)
+
+
+## Lichtkarte: drei kleine Bilder nacheinander (sammeln, waagrecht und senkrecht weichzeichnen), gerechnet auf der Grafikkarte.
+## Sie laufen nur, wenn sich das Gelände geändert hat.
+var licht: ViewportTexture
+var licht0: ViewportTexture
+var _licht_vp: Array = []
+var _licht_neu := 0
+
+
+func _build_licht(gelaende: ShaderMaterial) -> void:
+	_licht_vp.clear()
+	var vorher: Texture2D = null
+	for gang in 3:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(W / 4, H / 4)
+		vp.disable_3d = true
+		vp.transparent_bg = true
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var r := ColorRect.new()
+		r.size = vp.size
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://grafik/lichtkarte.gdshader")
+		m.set_shader_parameter("gang", gang)
+		if gang == 0:
+			m.set_shader_parameter("zellen", _cell_tex)
+			m.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
+		else:
+			m.set_shader_parameter("vorher", vorher)
+		r.material = m
+		vp.add_child(r)
+		add_child(vp)
+		_licht_vp.append(vp)
+		vorher = vp.get_texture()
+		if gang == 0:
+			licht0 = vorher
+			gelaende.set_shader_parameter("licht0", vorher)
+	licht = vorher
+	gelaende.set_shader_parameter("licht", licht)
+	_licht_neu = 4
+
+
+func _licht_tick() -> void:
+	if _licht_neu <= 0:
+		return
+	_licht_neu -= 1
+	for vp in _licht_vp:
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 ## Spalten der Oberfläche: dort wächst Gras statt Moos
@@ -159,6 +211,8 @@ func setze_planet(karte: int) -> void:
 	schwere = 0.35 if leicht else 1.0
 	grav = GRAV * (0.25 if leicht else 1.0)
 	waerme = []
+	if _ground:
+		_ground.material.set_shader_parameter("planet", 1 if leicht else 2 if frost else 0)
 
 
 func ist_warm(x: int, y: int) -> bool:
@@ -754,11 +808,15 @@ func _draw_fly() -> void:
 # ---------------------------------------------------------------- Rendering
 
 func render_dirty() -> void:
+	_licht_tick()
 	if dirty.find(1) < 0:
 		return
+	if deko:
+		deko.geaendert(dirty)
 	dirty.fill(0)
 	_cell_img.set_data(W, H, false, Image.FORMAT_R8, cells)
 	_cell_tex.update(_cell_img)
+	_licht_neu = 4
 
 
 # ---------------------------------------------------------------- Netzwerk

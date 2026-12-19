@@ -256,17 +256,17 @@ func _draw() -> void:
 		var q := haken(list[l[1]]) * CELL
 		if p.distance_to(me) < 1200.0 or q.distance_to(me) < 1200.0:
 			_kabel(p, q, Color("#2a2238", 0.9), 1.5)
-			_kabel(p, q, Color("#8d82d6", 0.9), 0.6)
+			_kabel(p, q, Color("#7f8ba3", 0.9), 0.6)
 	for m in list.values():
 		var s := int(m.cfg.get("sig", 0))
 		if s != 0:
 			var c: Color = FARBEN[absi(s) - 1][1]
 			var o := Vector2(m.x * CELL + 2.5, m.y * CELL + 2.5)
 			var hell := darf(m)
-			draw_circle(o, 2.2, Color("#1c1827"))
+			draw_circle(o, 2.2, Color("#1b1b24"))
 			draw_circle(o, 1.5, c if hell else c.darkened(0.65))
 			if s < 0:
-				draw_line(o + Vector2(-1.6, 1.6), o + Vector2(1.6, -1.6), Color("#1c1827"), 0.6)
+				draw_line(o + Vector2(-1.6, 1.6), o + Vector2(1.6, -1.6), Color("#1b1b24"), 0.6)
 	var g: Dictionary = game.machines.ghost
 	if not g.has("x") or not Defs.machines.has(g.get("type", "")):
 		return

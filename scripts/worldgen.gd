@@ -74,6 +74,18 @@ static func biome_look(x: int, version: int = MAP_VERSION) -> Dictionary:
 	return {"gras": int(BIOMES[biome_at(x)][2]), "huegel": col}
 
 
+## Fürs Waldbild am Horizont: Biom links und rechts der nächsten Grenze und der Anteil des rechten (breit übergeblendet)
+static func biome_mix(x: int, version: int = MAP_VERSION) -> Color:
+	if version != 3:
+		return Color8(3, 3, 0)
+	for i in range(1, BIOMES.size()):
+		var e := int(BIOMES[i][1])
+		if absi(x - e) < 90:
+			return Color8(i - 1, i, int((x - e + 90) / 180.0 * 255.0))
+	var b := biome_at(x)
+	return Color8(b, b, 0)
+
+
 static func _edge(x: float, e: int) -> float:
 	var t := clampf((x - (e - BLEND)) / (2.0 * BLEND), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
@@ -97,6 +109,32 @@ static func surface_at(x: int, version: int = MAP_VERSION) -> int:
 		t = t * t * (3.0 - 2.0 * t)
 		s = lerpf(BASE, s, t)
 	return int(clampf(s, 30.0, 236.0))
+
+
+## Seen (Mitte, halbe Breite, Tiefe): Bergsee im Bambuswald, Teiche im Dschungel, Oase in der Wüste
+const SEEN := [[690, 34, 16], [1060, 16, 8], [1190, 22, 10], [1290, 12, 6], [2560, 22, 9]]
+
+
+const UFER := 40             # so weit reicht die schräge Böschung am höheren Ufer
+
+
+static func bed_s(cx: int) -> int:
+	return Defs.mid("sand") if cx == 2560 else Defs.mid("erde")
+
+
+## Bis zu dieser Zeile ist hinter dem Gelände Himmel, darunter Höhlenwand. Über Seen reicht er bis zum Grund.
+static func himmel_bis(x: int, version: int = MAP_VERSION) -> int:
+	var s := surface_at(x, version)
+	if version != 3:
+		return s
+	for lk in SEEN:
+		var hw: int = lk[1]
+		if absi(x - int(lk[0])) < hw + UFER:
+			var wl := maxi(surface_at(int(lk[0]) - hw, version), surface_at(int(lk[0]) + hw, version)) + 2
+			if absi(x - int(lk[0])) > hw:
+				return maxi(s, int(wl - (absi(x - int(lk[0])) - hw) * 0.8))
+			return maxi(s, wl + int(int(lk[2]) * sin(PI * float(x - int(lk[0]) + hw) / (2.0 * hw))))
+	return s
 
 
 static func _plateau(x: float, c: float, half: float) -> float:
@@ -255,17 +293,25 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 				n1 = clampi(18 + int(5.0 * sin(x * 0.03)) - slope, 3, 24)
 				c2 = SS
 				n2 = 24 + int(6.0 * sin(x * 0.021))
-		if absi(x - (SPAWN_X - 10)) < 135:
-			n1 = maxi(n1, 24 + int(3.0 * sin(x * 0.09)))
+		# tiefer Boden am Start, läuft zu den Seiten sanft aus
+		var nah := clampf((190.0 - absf(x - (SPAWN_X - 10))) / 70.0, 0.0, 1.0)
+		if nah > 0.0:
+			n1 = maxi(n1, int(lerpf(n1, 24.0 + 3.0 * sin(x * 0.09), nah * nah * (3.0 - 2.0 * nah))))
+		# Unterkante der Deckschicht nicht wie mit dem Lineal
+		n1 += int((rough[(s + 30) * W + x] - 128) / 22.0) if n1 > 4 else 0
+		# an den Biomgrenzen laufen die Deckschichten dünn aus, statt senkrecht abzubrechen
+		for bi in range(1, BIOMES.size()):
+			var ab := absf(x + 14.0 * sin(x * 0.13) - float(BIOMES[bi][1]))
+			if ab < 46.0:
+				n2 = int(n2 * smoothstep(0.0, 46.0, ab))
+				n1 = mini(n1, 5 + int(ab * 0.45))
 		for y in range(s, H):
 			var i := y * W + x
 			if y < s + n1:
 				cells[i] = c1 | F
 			elif y < s + n1 + n2:
 				cells[i] = c2 | F
-			elif y > s + 40 and ridge[i] > 236:
-				cells[i] = 0
-			elif rough[i] + (y - 450) / 2 > 205:
+			elif rough[i] + (y - 450) / 2 > 205 + absi(ridge[i] - 128) / 8:
 				cells[i] = BA | F
 			else:
 				cells[i] = ST | F
@@ -308,7 +354,7 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 				right = j
 			if b[7] == a[7] + 1 and (down < 0 or absi(b[0] - a[0]) < absi(halls[down][0] - a[0])):
 				down = j
-		for j in [right, down]:
+		for j in [right, down if a[4] == "" else -1]:      # ein See liefe durch einen Gang nach unten aus
 			if j >= 0 and absi(halls[j][0] - a[0]) < 260:
 				_worm(cells, Vector2(a[0], a[1]), Vector2(halls[j][0], halls[j][1]), float(fix.randi_range(7, 9)), fix)
 	var mouths := [SPAWN_X + 80, 262, 420, 640, 860, 1080, 1250, 1880, 2060, 2420, 2650, 2960]
@@ -346,7 +392,7 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			cells[SEA_LEVEL * W + x] = IC | F
 
 	# --- Seen: Bergsee im Bambuswald, Teiche im Dschungel, Oase in der Wüste
-	for lk in [[690, 34, 16], [1060, 16, 8], [1190, 22, 10], [1290, 12, 6], [2560, 22, 9]]:
+	for lk in SEEN:
 		var cx: int = lk[0]
 		var hw: int = lk[1]
 		var depth: int = lk[2]
@@ -361,6 +407,19 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			for y in range(wl + basin, wl + basin + 4):
 				cells[y * W + x] = bed | F
 			surf[x] = wl
+		# Das höhere Ufer fällt schräg zum Wasser ab
+		for seite in [-1, 1]:
+			for k in range(1, UFER):
+				var x := cx + int(seite) * (hw + k)
+				var ab := int(wl - k * 0.8)
+				if ab <= surf[x]:
+					break
+				for y in range(surf[x], ab):
+					cells[y * W + x] = 0
+				for y in range(ab, ab + 4):
+					if cells[y * W + x] != 0:
+						cells[y * W + x] = bed_s(cx) | F
+				surf[x] = ab
 
 	# --- Vorkommen (Seed)
 	var rng := RandomNumberGenerator.new()
@@ -398,16 +457,18 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 	for x in range(4, W - 4):
 		var b := bio[x]
 		var hang := IC if b == 0 else HO
-		var hang_n := 15 if b != 5 else 40
+		var hang_n := 150 if hang == HO else 26
 		for y in range(surf[x] + 8, H - 14):
 			var i := y * W + x
 			if cells[i] != 0:
 				continue
 			var below := cells[i + W]
 			if below == (ST | F) or below == (BA | F):
-				if rough[(y % 64) * W + x] > 112:
+				# oben flache Polster aus Erde, an den Rändern dünn; tiefer bleibt der Fels blank
+				var dick := (rough[(y % 64) * W + x] - 104) / 14 if y < grenze(0, x) else 0
+				if dick > 0:
 					var floor_m := SN if b == 0 and y < surf[x] + 120 else (SA if b == 5 and y < surf[x] + 120 else E)
-					for k in range(1, 3 + rough[i] / 48):
+					for k in range(1, mini(dick, 6) + 1):
 						if cells[i + k * W] == (ST | F) or cells[i + k * W] == (BA | F):
 							cells[i + k * W] = floor_m | F
 				elif y > 340 and fix.randi() % 46 == 0:
@@ -447,6 +508,11 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			for x in range(maxi(4, cx - h[2]), mini(W - 4, cx + h[2])):
 				if cells[y * W + x] == 0:
 					cells[y * W + x] = liq
+
+	# --- Tropfsteine an den Decken der Hallen
+	for h in halls:
+		for n in fix.randi_range(3, 7):
+			_zapfen(cells, h[0] + fix.randi_range(-h[2], h[2]), h[1], fix.randi_range(5, 13), fix.randi_range(2, 4))
 
 	# --- Truhen: auf Sockeln in den Hallen, dazu verschlossene Basaltkammern
 	var chests: Array = []
@@ -519,6 +585,15 @@ static func generate(world: Node2D, seed_value: int) -> Dictionary:
 			var my := grenze(i, x)
 			for y in range(my - GRENZ_HALB, my + GRENZ_HALB + 1):
 				cells[y * W + x] = hart
+			# Zacken über und unter dem Band, nur im Gestein
+			var zu := clampi((rough[(60 + i * 90) * W + x] - 96) / 12, 0, 7)
+			var zo := clampi((rough[(20 + i * 90) * W + x] - 96) / 12, 0, 7)
+			for k in range(1, zu + 1):
+				if cells[(my + GRENZ_HALB + k) * W + x] >= F:
+					cells[(my + GRENZ_HALB + k) * W + x] = hart
+			for k in range(1, zo + 1):
+				if cells[(my - GRENZ_HALB - k) * W + x] >= F:
+					cells[(my - GRENZ_HALB - k) * W + x] = hart
 		# keine Truhe in der Grenze: Abgebaut ließe sie ein Loch. Sie rückt darüber.
 		for c in chests:
 			var cw := int(Defs.machines["truhe"].w)
@@ -681,12 +756,12 @@ static func _jungle_tree(cells: PackedByteArray, x: int, gy: int, fix: RandomNum
 		return
 	var top := gy - h
 	# Kronen
-	for c in [[0, 0, 20, 8], [-16, 5, 13, 6], [16, 4, 14, 6], [3, -7, 13, 6], [-7, -4, 9, 5]]:
+	for c in [[0, 0, 21, 10], [-17, 5, 13, 8], [17, 4, 14, 8], [4, -8, 14, 8], [-9, -5, 11, 7], [0, 8, 10, 5]]:
 		_ellipse(cells, x + c[0], top + c[1], c[2], c[3], UL, fix)
 	var mid := gy - h * 55 / 100
 	var ms := 1 if fix.randf() < 0.5 else -1
-	_ellipse(cells, x + ms * 10, mid, 11, 5, UL, fix)
-	_ellipse(cells, x - ms * 8, mid + h / 5, 8, 4, UL, fix)
+	_ellipse(cells, x + ms * 11, mid, 11, 6, UL, fix)
+	_ellipse(cells, x + ms * 15, mid - 3, 7, 5, UL, fix)
 	# Lianen
 	for n in fix.randi_range(2, 5):
 		var lx := x + fix.randi_range(-15, 15)
@@ -795,6 +870,33 @@ static func _hall(cells: PackedByteArray, rough: PackedByteArray, cx: int, cy: i
 				cells[y * W + x] = 0
 
 
+## Tropfstein: von (x, y) zur Decke suchen und einen Kegel nach unten hängen, wenn darunter genug Platz bleibt
+static func _zapfen(cells: PackedByteArray, x: int, y: int, l: int, hw: int) -> void:
+	if x < 12 or x > W - 12 or cells[y * W + x] != 0:
+		return
+	var o := y
+	while o > 4 and cells[o * W + x] == 0:
+		o -= 1
+	var stoff := cells[o * W + x]
+	if stoff < F or o < y - 60 or Defs.passable[stoff & 127]:
+		return
+	var u := y
+	while u < H - 14 and cells[u * W + x] == 0:
+		u += 1
+	l = mini(l, u - o - 20)
+	if l < 4:
+		return
+	for dx in range(-hw - 2, hw + 3):
+		var t := 1.0 - absf(dx) / (hw + 2.5)
+		var len := int(l * t * t * (1.6 - 0.6 * t))
+		var yy := o
+		while yy > 4 and cells[yy * W + x + dx] == 0 and yy > o - 8:
+			yy -= 1
+		for k in range(yy + 1, o + 1 + len):
+			if cells[k * W + x + dx] == 0:
+				cells[k * W + x + dx] = stoff
+
+
 ## Gang: gewundener Schlauch von a nach b
 static func _worm(cells: PackedByteArray, a: Vector2, b: Vector2, r: float, fix: RandomNumberGenerator) -> void:
 	var n := (b - a).orthogonal().normalized()
@@ -831,7 +933,10 @@ static func _tree(cells: PackedByteArray, x: int, gy: int, fix: RandomNumberGene
 	if h < 10:
 		return
 	var lean := fix.randf_range(-0.12, 0.12)
-	for c in [[0, 0, 9, 7], [-7, 5, 6, 5], [7, 4, 7, 5], [1, -6, 6, 5]]:
+	var g := fix.randf_range(0.95, 1.3)
+	for c in [[0, 0, 11, 8], [-9, 4, 7, 6], [9, 3, 8, 6], [2, -7, 8, 6], [-5, -5, 6, 5], [4, 7, 7, 4]]:
+		for q in [2, 3]:
+			c[q] = int(c[q] * g)
 		var cx: int = x + int(lean * h) + c[0]
 		var cy: int = gy - h + c[1]
 		for dy in range(-c[3], c[3] + 1):
@@ -872,20 +977,27 @@ static func _chest_place(cells: PackedByteArray, cx: int, cy: int, tier: int, fl
 
 
 static func _blob(cells: PackedByteArray, cx: int, cy: int, r: int, mat: int, replace: Dictionary, rng: RandomNumberGenerator) -> void:
+	# Nest wie eine Ader: schräg gestreckt, am Rand unregelmäßig
 	var ph := rng.randf() * TAU
-	var lobes := rng.randi_range(2, 4)
+	var ph2 := rng.randf() * TAU
+	var dreh := rng.randf_range(-0.7, 0.7)
+	var zug := rng.randf_range(1.15, 1.75)
+	var ca := cos(dreh)
+	var sa := sin(dreh)
 	var fixed := mat | F
 	if Defs.kind[mat] == Defs.LIQUID:
 		fixed = mat
 	for dy in range(-r, r + 1):
-		for dx in range(-r * 3 / 2, r * 3 / 2 + 1):
+		for dx in range(-r * 2, r * 2 + 1):
 			var x := cx + dx
 			var y := cy + dy
 			if x < 3 or x >= W - 3 or y < 1 or y >= H - 6:
 				continue
-			var ang := atan2(float(dy), float(dx) / 1.5)
-			var rr := float(r) * (0.72 + 0.28 * sin(ang * lobes + ph))
-			if Vector2(dx / 1.5, dy).length() > rr:
+			var u := (dx * ca + dy * sa) / zug
+			var v := (dy * ca - dx * sa) * zug / 1.5
+			var ang := atan2(v, u)
+			var rr := float(r) * (0.74 + 0.1 * sin(ang + ph) + 0.12 * sin(ang * 2.0 + ph2) + 0.07 * sin(ang * 5.0 + ph * 3.0))
+			if u * u + v * v > rr * rr:
 				continue
 			var i := y * W + x
 			var c := cells[i]
@@ -952,9 +1064,7 @@ static func planet(world: Node2D, version: int, seed_value: int) -> Dictionary:
 				cells[i] = (MS if mond else SN) | F
 			elif y < s + n1 + n2:
 				cells[i] = IC | F
-			elif y > s + 46 and ridge[i] > 234:
-				cells[i] = 0
-			elif rough[i] + (y - 360) / 2 > 205:
+			elif rough[i] + (y - 360) / 2 > 205 + absi(ridge[i] - 128) / 8:
 				cells[i] = BA | F
 			else:
 				cells[i] = (MG if mond else ST) | F

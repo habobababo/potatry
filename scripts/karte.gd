@@ -203,7 +203,7 @@ func _bedienen(ev: InputEvent) -> void:
 
 func _zeichne() -> void:
 	var w: Node2D = game.world
-	_feld.draw_rect(Rect2(Vector2.ZERO, _feld.size), Color("#1b1440"))
+	_feld.draw_rect(Rect2(Vector2.ZERO, _feld.size), Color("#191921"))
 	if _tex == null:
 		return
 	var r := _ausschnitt()
@@ -264,7 +264,7 @@ func _verborgen(an: Callable, font: Font) -> void:
 			pts.append(an.call(x, WorldGen.grenze(i, x) + WorldGen.GRENZ_HALB))
 		pts.append(an.call(game.world.W + 32, game.world.H))
 		pts.append(an.call(0, game.world.H))
-		_feld.draw_colored_polygon(pts, Color("#150f30"))
+		_feld.draw_colored_polygon(pts, Color("#14141c"))
 		var hacke := ""
 		for k in game.tool_list():
 			if int(Defs.tools[k].level) >= Defs.level[hart]:

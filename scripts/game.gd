@@ -125,6 +125,11 @@ func _ready() -> void:
 	world = WorldScript.new()
 	world.name = "World"
 	add_child(world)
+	var deko := preload("res://scripts/deko.gd").new()
+	deko.name = "Deko"
+	deko.game = self
+	add_child(deko)
+	world.deko = deko
 	machines = MachinesScript.new()
 	machines.name = "Machines"
 	machines.world = world
@@ -351,12 +356,16 @@ func _build_background() -> void:
 	surf.resize(world.W)
 	var gras := PackedByteArray()
 	gras.resize(world.W)
-	var biom := Image.create(world.W, 1, false, Image.FORMAT_RGBA8)
+	var biom := Image.create(world.W, 2, false, Image.FORMAT_RGBA8)
+	var himmel := PackedInt32Array()
+	himmel.resize(world.W)
 	for x in world.W:
 		surf[x] = WorldGen.surface_at(x, map_version)
 		var b: Dictionary = WorldGen.biome_look(x, map_version)
 		gras[x] = int(b.gras)
 		biom.set_pixel(x, 0, b.huegel)
+		biom.set_pixel(x, 1, WorldGen.biome_mix(x, map_version))
+		himmel[x] = WorldGen.himmel_bis(x, map_version)
 	world.set_surface(surf, gras)
 	var bw: int = world.W
 	var bh: int = world.H
@@ -372,7 +381,7 @@ func _build_background() -> void:
 			var o := (y * bw + x) * 3
 			buf[o] = rock[i]
 			buf[o + 1] = vein[i]
-			buf[o + 2] = surf[x] / 2
+			buf[o + 2] = himmel[x] / 2
 	if _bg:
 		_bg.queue_free()
 	_bg = Sprite2D.new()
@@ -383,7 +392,11 @@ func _build_background() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://grafik/hintergrund.gdshader")
 	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
-	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
+	for k in ["fels", "erde"]:
+		mat.set_shader_parameter("w_" + k, load("res://grafik/welt_%s.png" % k))
+	mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
+	mat.set_shader_parameter("licht", world.licht)
+	mat.set_shader_parameter("licht0", world.licht0)
 	mat.set_shader_parameter("planet", 1 if world.leicht else 2 if world.frost else 0)
 	mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
 	_bg.material = mat
@@ -2389,10 +2402,11 @@ func _update_daylight() -> void:
 	if local and not surf.is_empty():
 		var x := clampi(int(local.position.x / CELL), 0, surf.size() - 1)
 		_cave = move_toward(_cave, clampf((local.position.y / CELL - surf[x] - 14.0) / 45.0, 0.0, 1.0), 0.02)
-	daylight.color = sky.lerp(Color(0.4, 0.37, 0.54), _cave)
+	daylight.color = sky.lerp(Color(0.66, 0.63, 0.76), _cave)
 	world.set_ambient(daylight.color)
 	if _bg:
 		_bg.material.set_shader_parameter("umgebung", Vector3(daylight.color.r, daylight.color.g, daylight.color.b))
+		_bg.material.set_shader_parameter("tag", day_t)
 		_bg.material.set_shader_parameter("kamera", cam.get_screen_center_position())
 	dark = maxf(dark, _cave * 0.85)
 	for p in players.values():

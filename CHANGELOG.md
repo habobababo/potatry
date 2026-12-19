@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 – 19.12.2026
+
+Das Aussehen ist komplett überarbeitet. Regeln, Rezepte und Spielstände bleiben, wie sie sind.
+
+Gilt überall, auch in alten Welten:
+
+* **Gestein:** Fels, Erde und harte Schichten bestehen aus großen, unregelmäßigen Brocken statt aus einer kleinen
+  Wiederholkachel. Oben ist der Fels warm, in der Mitte kühl, ganz unten violett.
+* **Licht:** Höhlenränder fangen Licht, das Innere des Gesteins wird dunkel. Lava und Manakristalle werfen Schein auf die Umgebung.
+* **Himmel und Ferne:** Bauschwolken, Sonne und Mond ziehen, dahinter verschneite Berge und vier Reihen Wald passend zum
+  Biom. Über Seen ist kein schwarzer Balken mehr.
+* **Höhlen:** Die Rückwand ist dunkler als der Fels davor und hat ferne Hohlräume.
+* **Bewuchs:** Gras, Blumen, Farne, Pilze, Kakteen, Ranken, Tropfsteine, Eiszapfen und Kristalle je Biom und Tiefe. Reine
+  Zierde, nichts davon ist im Weg.
+* **Maschinen, Waffen und Werkzeuge:** Walnussholz, Stahl, Messing und Kupfer statt Pastellfarben.
+* **Oberfläche:** dunkler Schiefer statt Violett, gerenderte Symbole für Raster, Schere, Kopieren und sieben Materialien.
+  Meldungen stehen bei offenem Fenster oben und verdecken die Leiste nicht mehr.
+* **Hauptmenü:** zeigt jetzt dieselbe Landschaft wie das Spiel.
+
+Gilt für neue Welten:
+
+* Keine zerfransten Löcher und Erdreste mehr im Fels, Vorkommen liegen als schräge Nester statt als Kreuze.
+* Tropfsteine an den Höhlendecken, vollere Baumkronen, schräge Ufer, gezackte Ränder an Panzerfels und Runenfels.
+* An den Biomgrenzen laufen Sand, Schnee und Erde weich aus.
+
 ## 1.0.0 – 19.12.2026
 
 Gilt für **neue Welten**. Ältere Welten behalten ihre Regeln, Maschinen und Ziele.
