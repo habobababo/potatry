@@ -1,7 +1,8 @@
 extends Node2D
 ## Fabrik-Kern (Regelwerk 3, Welten ab 0.10): tiefe Adern, Appetit der Mutterpotato und Durchsatz.
 ## Adern: feste Punkte im Gestein, die ein Bohrer darüber dauerhaft und gleichmäßig anzapft.
-## Appetit: Die Mutterpotato will eine Menge pro Minute, eine Weile am Stück (data/progress.json → tiers.appetit/halten).
+## Menge: So viel muss bei der Mutterpotato insgesamt ankommen, dann steigt sie auf (data/progress.json → tiers.menge). Das Tempo ist egal.
+## Appetit: Teile pro Minute. Wer die geschaffte Stufe so weiterfüttert, bekommt schnellere Maschinen (tiers.appetit).
 ## Durchsatz gilt in jeder Welt, auch in alten.
 
 const WorldGen := preload("res://scripts/worldgen.gd")
@@ -16,7 +17,7 @@ const GROESSE := [4, 13, 17]          # halbe Breite armer, normaler und reicher
 const MAL_GROESSE := [0.5, 1.0, 2.0]   # so viel gibt jeder Bohrer darauf
 const ART := ["arme Ader", "Ader", "reiche Ader"]
 var adern: Array = []        # [x, y, Material-Key, Größe 0–2 (fehlt in alten Welten = 1)]
-var satt := 0.0              # Sekunden, die der Appetit schon gestillt ist
+var gefressen := {}          # Material-Key -> auf dieser Stufe schon geliefert (sinkt nie)
 var bonus := false           # letzte Stufe wird weiter versorgt: Maschinen laufen ein Viertel schneller
 var zufluss := {}            # mat_id -> Teile pro Minute an die Mutterpotato
 var raten := {}              # Maschinen-ID -> [Teile pro Minute, Auslastung 0..1 oder -1]
@@ -224,7 +225,7 @@ var herz := false
 
 
 ## Was das Erdherz verlangt, bevor es schlägt
-const HERZ_WILL := {"hartwurz": 30, "glutkern": 30, "runenschale": 30, "manalinse": 200, "treibstoff": 200}
+const HERZ_WILL := {"manakristall": 200, "gold": 200, "manalinse": 100, "treibstoff": 100}
 
 
 func herz_fehlt(m: Dictionary) -> Dictionary:
@@ -406,28 +407,47 @@ func appetit(t: int) -> Dictionary:
 	return game.stufe_daten(t).get("appetit", {})
 
 
-func halten() -> float:
-	return float(game.stufe_daten(game.tier).get("halten", 60)) if game.tier < game.stufen() else 0.0
+## Was auf Stufe t insgesamt ankommen muss: Material-Key -> Stück. In gemütlichen Welten die Hälfte.
+func menge(t: int) -> Dictionary:
+	if not neu() or t < 0 or t >= game.stufen():
+		return {}
+	var d: Dictionary = game.stufe_daten(t)
+	var out := {}
+	for k in d.get("menge", d.get("appetit", {})):
+		var n := int(d.get("menge", d.get("appetit", {}))[k])
+		out[k] = ceili(n * 0.5) if game.evo.gemuetlich else n
+	return out
+
+
+## Fortschritt der laufenden Stufe, 0 bis 1
+func anteil() -> float:
+	var m := menge(game.tier)
+	var s := 0.0
+	for k in m:
+		s += minf(1.0, float(gefressen.get(k, 0)) / float(m[k]))
+	return s / m.size() if not m.is_empty() else 0.0
 
 
 func geliefert(mat: int) -> void:
 	_jetzt[mat] = int(_jetzt.get(mat, 0)) + 1
 	_minus[mat] = int(_minus.get(mat, 0)) + 1
+	var key: String = Defs.mat_key(mat)
+	if menge(game.tier).has(key):
+		gefressen[key] = int(gefressen.get(key, 0)) + 1
 
 
-## Was bei der Mutterpotato gerade zählt (Regelwerk 5); alles andere kommt nur in ihren Vorrat: Lieferungen offener Quests, die laufende Forschung und ihren Appetit,
-## sobald die Stufe in einer Quest dran ist. Nie mehr als nötig.
-func _hunger(dank: bool) -> Array:
-	var l: Array = []
-	if game.quests.stufe_dran:
-		l.append(appetit(game.tier))
-	if dank:
-		l.append(appetit(game.tier - 1))
-	return l
+## Fehlt von diesem Material noch etwas für die laufende Stufe?
+func _fehlt(key: String) -> bool:
+	return int(gefressen.get(key, 0)) < int(menge(game.tier).get(key, 0))
 
 
+## Was bei der Mutterpotato gerade zählt (Regelwerk 5); alles andere kommt nur in ihren Vorrat: die Menge der laufenden Stufe,
+## Lieferungen offener Quests, die laufende Forschung und auf Wunsch der Appetit der letzten Stufe. Nie mehr als nötig.
 func wunschliste() -> Array:
 	var out := {}
+	for k in menge(game.tier):
+		if _fehlt(k):
+			out[Defs.mid(k)] = true
 	for id in game.quests.wuensche:
 		if int(game.delivered.get(id, 0)) < int(game.quests.wuensche[id]):
 			out[id] = true
@@ -436,8 +456,8 @@ func wunschliste() -> Array:
 		for id in cost:
 			if int(game.tech_prog.get(game.tech_active, {}).get(id, 0)) < int(cost[id]):
 				out[id] = true
-	for a in _hunger(game.machines.list.values().any(func(m): return m.beh == "ziel" and m.cfg.get("dank", false))):
-		for k in a:
+	if game.machines.list.values().any(func(m): return m.beh == "ziel" and m.cfg.get("dank", false)):
+		for k in appetit(game.tier - 1):
 			out[Defs.mid(k)] = true
 	return out.keys()
 
@@ -450,9 +470,9 @@ func will(m: Dictionary, mat: int) -> bool:
 	if game.tech_active != "" and int(game.tech_prog.get(game.tech_active, {}).get(mat, 0)) < int(Defs.tech_cost_ids(game.tech_active).get(mat, 0)):
 		return true
 	var key: String = Defs.mat_key(mat)
-	var soll := 0.0
-	for a in _hunger(m.cfg.get("dank", false)):
-		soll = maxf(soll, float(a.get(key, 0.0)))
+	if _fehlt(key):
+		return true
+	var soll := float(appetit(game.tier - 1).get(key, 0.0)) if m.cfg.get("dank", false) else 0.0
 	if soll > 0.0:
 		# so viel, wie im Messfenster fehlt. Die älteste Sekunde fällt beim nächsten Messen heraus und zählt nicht mit
 		var da := int(_jetzt.get(mat, 0))
@@ -503,30 +523,24 @@ func _sekunde() -> void:
 	bonus = _gestillt(appetit(game.tier - 1))
 	if bonus and not vorher:
 		game._broadcast_toast("Die Mutterpotato ist dankbar: Alle Maschinen laufen ein Viertel schneller.")
-	var a := appetit(game.tier)
-	if a.is_empty():
-		satt = 0.0
-	elif _gestillt(a):
-		satt += 1.0
-		if satt >= halten():
-			satt = 0.0
-			game.stufe_auf()
-	else:
-		satt = maxf(0.0, satt - 1.0)      # nie auf null: kurze Aussetzer kosten nur Zeit
+	var m := menge(game.tier)
+	if not m.is_empty() and m.keys().all(func(k): return not _fehlt(k)):
+		gefressen = {}
+		game.stufe_auf()
 	for peer in game.ready_peers:
-		game.rpc_id(peer, "rx_appetit", zufluss, satt, bonus)
+		game.rpc_id(peer, "rx_appetit", zufluss, gefressen, bonus)
 
 
 # ---------------------------------------------------------------- Speichern und Zeichnen
 
 func stand() -> Dictionary:
-	return {"herz": herz, "adern": adern, "satt": satt}
+	return {"herz": herz, "adern": adern, "gefressen": gefressen}
 
 
 func lade(d: Dictionary) -> void:
 	adern = Array(d.get("adern", []))
 	herz = bool(d.get("herz", false))
-	satt = float(d.get("satt", 0.0))
+	gefressen = d.get("gefressen", {}).duplicate()
 	raten = {}
 	bilanz = {}
 	_ring = []

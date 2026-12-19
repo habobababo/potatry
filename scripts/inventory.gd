@@ -24,6 +24,7 @@ var seite := 0
 var slots: Array = []           # Plätze des gewählten Reiters (zeigt in seiten)
 var sel := 0                    # markierter Platz (LB/RB, zuletzt benutzte Taste)
 var _loaded := false
+var _frei_stand := 0             # Prüfwert der freigeschalteten Maschinen beim letzten Mal
 var _marked := ""               # angeklickt, wartet auf einen Platz
 var _hover := ""                # unter der Maus
 var _bar_sig := ""
@@ -190,7 +191,10 @@ func _input(ev: InputEvent) -> void:
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return
-	if ev.is_action("inventar") or visible and k.physical_keycode == KEY_ESCAPE:
+	if ev.is_action("inventar") and not visible and hud.buch_offen():
+		hud.close_windows()          # Tab schlägt das Buch auch von einer anderen Seite aus zu
+		get_viewport().set_input_as_handled()
+	elif ev.is_action("inventar") or visible and k.physical_keycode == KEY_ESCAPE:
 		toggle()
 		get_viewport().set_input_as_handled()
 	elif visible and k.physical_keycode >= KEY_1 and k.physical_keycode < KEY_1 + SLOTS:
@@ -374,6 +378,36 @@ func _valid(e: String) -> bool:
 	return ACTIONS.has(e) or Defs.machines.has(e)
 
 
+## Neu freigeschaltete Bauteile landen von selbst auf dem ersten freien Platz. Was man wieder herunternimmt, bleibt unten.
+## Gemerkt wird je Welt und Spieler, welche schon bekannt sind.
+func _neue_teile() -> void:
+	if not game.evo.arme() or game.unlocked.hash() == _frei_stand:
+		return
+	_frei_stand = game.unlocked.hash()
+	var c := ConfigFile.new()
+	c.load(FILE)
+	var alle: Array = game.build_list().filter(func(k): return game.unlocked.has(k))
+	# Welten von früher: Was schon frei war, gilt als bekannt, damit die eigene Belegung bleibt
+	var bekannt: Array = c.get_value("bekannt", _section_key(), [] if game.quests.schaltet() else alle)
+	var neu: Array = alle.filter(func(k): return not bekannt.has(k))
+	c.set_value("bekannt", _section_key(), bekannt + neu)
+	c.save(FILE)
+	for k in neu:
+		if seiten.any(func(s): return s.has(k)):
+			continue
+		for s in seiten:
+			var n: int = s.find("")
+			if n >= 0:
+				s[n] = k
+				break
+	if neu.is_empty():
+		return
+	_bar_sig = ""
+	_save()
+	if neu.size() <= 4:
+		hud.toast_danach("Neu zum Bauen: %s" % ", ".join(neu.map(func(k): return str(Defs.machines[k].name))))
+
+
 # ---------------------------------------------------------------- Einträge beschreiben
 
 func _icon(e: String) -> Texture2D:
@@ -445,7 +479,8 @@ func _text(e: String) -> String:
 	if l != "":
 		s += " · " + l
 	if not game.unlocked.has(e):
-		s += "\n(noch gesperrt)"
+		var quest := str(game.quests.gesperrt_von().get(e, ""))
+		s += "\n(noch gesperrt%s)" % (", kommt mit der Quest „%s“" % Defs.quests[quest].name if quest != "" else "")
 	return s
 
 
@@ -496,26 +531,28 @@ func refresh() -> void:
 		return
 	if not _loaded:
 		_load()
+	_neue_teile()
 	_update_bar()
 	if visible:
 		_update_window()
 
 
 func _update_bar() -> void:
-	var sig := "%s|%s|%s|%s|%d|%s|%d|%s" % [hud.schlank, str(slots), visible, game.my_pick, sel, Defs.pad.active, seite, range(SEITEN).map(_leer)]
+	var dran: String = game.quests.schritt_maschine()
+	var sig := "%s|%s|%s|%s|%s|%d|%s|%d|%s" % [dran, hud.schlank, str(slots), visible, game.my_pick, sel, Defs.pad.active, seite, range(SEITEN).map(_leer)]
 	for e in slots:
 		sig += "|%s%s" % [_active(e), e == "" or _usable(e)]
 	if sig != _bar_sig:
 		_bar_sig = sig
 		_bar_counts.clear()
-		_update_reiter()
+		_update_reiter(dran)
 		for c in bar.get_children():
 			bar.remove_child(c)
 			c.queue_free()
 		if Defs.pad.active:
 			bar.add_child(_shoulder("LB"))
 		for i in SLOTS:
-			bar.add_child(_slot_button(i))
+			bar.add_child(_slot_button(i, dran))
 		if Defs.pad.active:
 			bar.add_child(_shoulder("RB"))
 	_update_counts(_bar_counts)
@@ -527,7 +564,7 @@ func _update_bar() -> void:
 	bar_hint.text = "Auf einen Platz ziehen oder anklicken und 1–9 drücken · Rechtsklick leert einen Platz" if visible else "Dieser Reiter ist leer – Tab öffnet das Inventar zum Belegen"
 
 
-func _update_reiter() -> void:
+func _update_reiter(dran: String) -> void:
 	for c in reiter.get_children():
 		reiter.remove_child(c)
 		c.queue_free()
@@ -542,6 +579,9 @@ func _update_reiter() -> void:
 		for st in ["normal", "hover", "pressed"]:
 			var on: bool = st == "pressed"
 			b.add_theme_stylebox_override(st, Style.box(Color(Style.MANA, 0.85) if on else Color(Style.STONE, 0.9 if st == "hover" else 0.6), Style.STONE, 0, 5, 1))
+		if dran != "" and n != seite and seiten[n].has(dran) and not slots.has(dran):
+			b.add_theme_color_override("font_color", Style.GOLD)       # hier liegt, was der nächste Schritt braucht
+			b.add_theme_stylebox_override("normal", Style.box(Color(Style.STONE, 0.9), Style.GOLD, 2, 5, 1))
 		if _leer(n) and n != seite:
 			b.modulate = Color(1, 1, 1, 0.5)
 		b.tooltip_text = "Reiter %d%s (Strg+%d)\n^ blättert durch die belegten Reiter" % [n + 1, " – leer" if _leer(n) else "", n + 1]
@@ -567,7 +607,7 @@ func _auf_reiter(n: int, data: Dictionary) -> void:
 	_changed()
 
 
-func _slot_button(i: int) -> Button:
+func _slot_button(i: int, dran: String) -> Button:
 	var e: String = slots[i]
 	var tip := "Platz %d – leer\nTab: Inventar öffnen und belegen" % (i + 1)
 	if e != "":
@@ -586,6 +626,16 @@ func _slot_button(i: int) -> Button:
 		mark.set_anchors_preset(Control.PRESET_FULL_RECT)
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(mark)
+	if e != "" and e == dran and not _active(e):
+		# verlangt der nächste Schritt: pulsiert
+		var schein := Panel.new()
+		schein.add_theme_stylebox_override("panel", Style.box(Color(Style.GOLD, 0.35), Style.GOLD, 2, 6, 0))
+		schein.set_anchors_preset(Control.PRESET_FULL_RECT)
+		schein.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(schein)
+		var tw := schein.create_tween().set_loops()
+		tw.tween_property(schein, "modulate:a", 0.15, 0.6)
+		tw.tween_property(schein, "modulate:a", 1.0, 0.6)
 	if e != "" and not _usable(e):
 		b.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0.35))
 	b.gui_input.connect(func(ev: InputEvent):
@@ -676,7 +726,7 @@ func _update_window() -> void:
 		_fill(_mat_grid, mats)
 		_mat_empty.visible = mats.is_empty()
 		for g in _build_grids:
-			var l: Array = game.build_list().filter(func(k): return str(Defs.machines[k].get("gruppe", "Weitere")) == g and _passt(k))
+			var l: Array = game.build_list().filter(func(k): return str(Defs.machines[k].get("gruppe", "Weitere")) == g and _passt(k) and (game.unlocked.has(k) or _suche.text.strip_edges() != ""))
 			_fill(_build_grids[g], l)
 			_build_grids[g].visible = not l.is_empty()
 			_build_grids[g].get_meta("titel").visible = not l.is_empty()
@@ -728,7 +778,7 @@ func _update_marks() -> void:
 	if shown != "":
 		_info.text = _text(shown)
 	else:
-		_info.text = "LB/RB wählt den Platz, A legt den markierten Eintrag dorthin und ersetzt, was da liegt." if Defs.pad.active else "Leiste belegen: etwas nach unten auf einen Platz ziehen, oder anklicken und 1–9 drücken.\nMaterial in die Welt ziehen = ablegen (bis 2000, mit Umschalt 100). Rechtsklick leert einen Platz."
+		_info.text = "LB/RB wählt den Platz, A legt den markierten Eintrag dorthin und ersetzt, was da liegt." if Defs.pad.active else "Leiste belegen: etwas nach unten auf einen Platz ziehen, oder anklicken und 1–9 drücken.\nMaterial in die Welt ziehen = ablegen (bis 2000, mit Umschalt 100). Rechtsklick leert einen Platz." + ("\nWeitere Bauteile kommen mit den Quests." if game.quests.schaltet() else "")
 
 
 func _count_label(b: Button) -> Label:

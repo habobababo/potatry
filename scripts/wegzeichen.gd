@@ -1,7 +1,7 @@
 extends Control
-## Eigene Wegpunkte, der Todesort und das angeheftete Quest-Ziel. Wegpunkte setzt man auf der Karte (Rechtsklick),
+## Eigene Wegpunkte, das angeheftete Quest-Ziel und der Weg zum nächsten Schritt. Wegpunkte setzt man auf der Karte (Rechtsklick),
 ## einen davon kann man verfolgen: Dann zeigt ein Pfeil am Bildschirmrand dorthin, samt Entfernung.
-## Nach dem Tod wird der Todesort von selbst verfolgt, bis man ihn erreicht.
+## Verfolgt man keinen, zeigt der Pfeil zum nächsten Schritt der Hauptquest.
 ##
 ## Alles gilt nur für den eigenen Spieler und liegt in user://wegpunkte.cfg je Welt, Planet und Spieler.
 
@@ -14,11 +14,10 @@ const FARBEN := ["#7fd4ff", "#8be07a", "#f0c46c", "#e88ae0", "#ff9f5a"]
 var game: Node2D
 var punkte: Array = []       # [{x, y, name, farbe}]
 var ziel := -1               # verfolgter Punkt (Index), -1 = keiner
-var tod := Vector2(-1, -1)   # Todesort in Zellen, (-1,-1) = keiner
-var tod_folgen := false
 var quest := ""              # angeheftete Nebenquest (oben rechts unter der Hauptquest)
 var _geladen := ""
-var _tod_ab := 0.0           # erst nach kurzer Zeit „erreicht“ prüfen (man wacht ja woanders auf)
+var _schritt := {}           # Ort des nächsten Schritts wie ein Wegpunkt, leer = keiner
+var _schritt_t := 0.0
 
 
 func _ready() -> void:
@@ -43,9 +42,6 @@ func _pruefe_laden() -> void:
 	var d: Dictionary = c.get_value("welt", k, {})
 	punkte = Array(d.get("punkte", [])).duplicate(true)
 	ziel = int(d.get("ziel", -1))
-	var t: Array = d.get("tod", [-1, -1])
-	tod = Vector2(float(t[0]), float(t[1]))
-	tod_folgen = bool(d.get("tod_folgen", false))
 	quest = str(d.get("quest", ""))
 	if ziel >= punkte.size():
 		ziel = -1
@@ -56,7 +52,7 @@ func speichere() -> void:
 		return
 	var c := ConfigFile.new()
 	c.load(FILE)
-	c.set_value("welt", _geladen, {"punkte": punkte, "ziel": ziel, "tod": [tod.x, tod.y], "tod_folgen": tod_folgen, "quest": quest})
+	c.set_value("welt", _geladen, {"punkte": punkte, "ziel": ziel, "quest": quest})
 	c.save(FILE)
 
 
@@ -83,15 +79,6 @@ func entferne(i: int) -> void:
 
 func folge(i: int) -> void:
 	ziel = -1 if ziel == i else i
-	if ziel >= 0:
-		tod_folgen = false
-	speichere()
-
-
-func folge_tod() -> void:
-	tod_folgen = not tod_folgen
-	if tod_folgen:
-		ziel = -1
 	speichere()
 
 
@@ -120,16 +107,6 @@ func _vorschlag(at: Vector2) -> String:
 	return name if name != "" else "Wegpunkt %d" % (punkte.size() + 1)
 
 
-## Host meldet: hier bist du gestorben
-func gestorben(at: Vector2) -> void:
-	_pruefe_laden()
-	tod = at
-	tod_folgen = true
-	ziel = -1
-	_tod_ab = 2.0
-	speichere()
-
-
 func naechster(at: Vector2, r: float) -> int:
 	var best := -1
 	var bd := r * r
@@ -147,21 +124,88 @@ func _process(dt: float) -> void:
 	if game == null or not game.initialized or game.local == null:
 		return
 	_pruefe_laden()
-	if _tod_ab > 0.0:
-		_tod_ab -= dt
-	elif tod.x >= 0.0 and (game.local.position / game.CELL).distance_to(tod) < 14.0:
-		tod = Vector2(-1, -1)
-		tod_folgen = false
-		speichere()
-		game.hud.toast("Todesort erreicht. Sammle mit E auf, was liegen geblieben ist.", 3.0)
+	_schritt_t -= dt
+	if _schritt_t <= 0.0:
+		_schritt_t = 1.0
+		_schritt = _suche_schritt()
 	queue_redraw()
 
 
 func ziel_jetzt() -> Dictionary:
-	if tod_folgen and tod.x >= 0.0:
-		return {"x": tod.x, "y": tod.y, "name": "Todesort", "farbe": "#ff6a5a"}
 	if ziel >= 0 and ziel < punkte.size():
 		return punkte[ziel]
+	return _schritt
+
+
+## Wo geht es beim nächsten Schritt der Hauptquest weiter? Leer, wenn es keinen festen Ort gibt.
+func _suche_schritt() -> Dictionary:
+	var s: Array = game.quests.schritt()
+	if s.is_empty() or not game.sterne.daheim():
+		return {}
+	var z: Dictionary = s[2]
+	match str(z.art):
+		"futter":
+			return _knolle()
+		"liefere":
+			return _maschine("ziel", "Mutterpotato")
+		"stufe":
+			return _maschine("ziel", "Mutterpotato")
+		"habe":
+			return _ader(str(z.mat)) if str(z.mat) != "erde" else {}       # Erde liegt überall
+		"truhen":
+			return _maschine("truhe", "Truhe")
+		"hacke", "waffen":
+			return _maschine("werkbank", "Werkbank")
+		"bett":
+			return _maschine("bett", "Bett")
+		"herz":
+			return _maschine("erdherz", "Erdherz")
+		"planet":
+			return _maschine("rakete", "Rakete")
+	return {}
+
+
+func _punkt(x: float, y: float, name_: String) -> Dictionary:
+	return {"x": x, "y": y, "name": name_, "farbe": "#ffd27a"}
+
+
+func _maschine(beh: String, name_: String) -> Dictionary:
+	var me: Vector2 = game.local.position / game.CELL
+	var best := {}
+	var bd := INF
+	for m in game.machines.list.values():
+		if m.beh != beh or beh == "truhe" and m.cfg.get("open", false):
+			continue
+		var d := me.distance_squared_to(Vector2(m.x + m.w * 0.5, m.y))
+		if d < bd:
+			bd = d
+			best = m
+	return _punkt(best.x + best.w * 0.5, best.y, name_) if not best.is_empty() else {}
+
+
+func _ader(mat: String) -> Dictionary:
+	var me: Vector2 = game.local.position / game.CELL
+	var best := {}
+	var bd := INF
+	for a in game.fabrik.adern:
+		var at := Vector2(float(a[0]), float(a[1]))
+		if str(a[2]) == mat and me.distance_squared_to(at) < bd:
+			bd = me.distance_squared_to(at)
+			best = _punkt(at.x, at.y, "%s-Ader" % Defs.mat_name(Defs.mid(mat)))
+	return best
+
+
+## Nächste Wildknolle auf der Oberfläche, von der Figur aus nach beiden Seiten gesucht
+func _knolle() -> Dictionary:
+	var kn := Defs.mid("knolle")
+	var x0 := int(game.local.position.x / game.CELL)
+	for d in range(0, 500, 2):
+		for x in [x0 + d, x0 - d]:
+			if x < 0 or x >= game.surf.size():
+				continue
+			for y in range(int(game.surf[x]) - 5, int(game.surf[x]) + 2):
+				if game.world.get_mat(x, y) == kn:
+					return _punkt(x, y, "Wildknollen")
 	return {}
 
 
@@ -169,7 +213,7 @@ func _draw() -> void:
 	if game == null or not game.initialized or game.local == null or game.hud.is_paused():
 		return
 	var z := ziel_jetzt()
-	if z.is_empty():
+	if z.is_empty() or z == _schritt and game.hud.pad_window() != null:
 		return
 	var welt: Vector2 = Vector2(z.x, z.y) * game.CELL
 	var xf: Transform2D = game.get_viewport().get_canvas_transform()

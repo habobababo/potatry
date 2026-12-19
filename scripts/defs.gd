@@ -3,7 +3,7 @@ extends Node
 ## Alles kommt aus res://data/*.json. Mods aus res://mods/<id>/ und user://mods/<id>/
 ## können Materialien, Maschinen und Rezepte ergänzen oder überschreiben (siehe MODDING.md).
 
-const VERSION := "1.6.2"
+const VERSION := "1.7.0"
 const EMPTY := 0
 const POWDER := 1
 const LIQUID := 2
@@ -370,14 +370,18 @@ func line_units(type: String, length: int) -> int:
 	return int(ceil(float(length) / maxf(1.0, float(d.get("cost_cells", 1)))))
 
 
-## Kosten einer Spitzhacke. cost6 gilt in Welten ab Regelwerk 6 (dort kommt ein Stoff vom Boss dazu)
-func tool_cost_ids(key: String, regeln: int = 0) -> Dictionary:
-	return {} if frei_bauen else _ids(tool_cost(key, regeln), 1)
+## Kosten einer Spitzhacke. Mit Beute vom Boss (cost6, ab Regelwerk 6) geht es billiger: Reicht have dafür, gilt dieser Preis.
+func tool_cost_ids(key: String, regeln: int = 0, have: Dictionary = {}) -> Dictionary:
+	if frei_bauen:
+		return {}
+	var boss := tool_cost_boss(key, regeln)
+	if not boss.is_empty() and boss.keys().all(func(k): return int(have.get(k, 0)) >= int(boss[k])):
+		return boss
+	return _ids(tools.get(key, {}).get("cost", {}), 1)
 
 
-func tool_cost(key: String, regeln: int) -> Dictionary:
-	var d: Dictionary = tools.get(key, {})
-	return d.cost6 if regeln >= 6 and d.has("cost6") else d.get("cost", {})
+func tool_cost_boss(key: String, regeln: int) -> Dictionary:
+	return _ids(tools.get(key, {}).get("cost6", {}), 1) if regeln >= 6 else {}
 
 
 ## Reichweite der Wurzelarme (Zellen) auf Mutterpotato-Stufe t
@@ -557,6 +561,7 @@ func taste_text(action: String) -> String:
 
 var ui_f := 1.0              # UI-Größe aus den Optionen (1.0 = wie bisher)
 var autosave := 120.0        # Sekunden zwischen zwei automatischen Speicherungen (0 = aus)
+var auto_sammeln := false    # loses Material neben der Figur kommt von selbst in die Tasche
 
 
 func lade_anzeige() -> void:
@@ -564,6 +569,7 @@ func lade_anzeige() -> void:
 	c.load(SETTINGS)
 	ui_f = clampf(float(c.get_value("anzeige", "ui_groesse", 1.0)), 0.6, 2.0)
 	autosave = maxf(0.0, float(c.get_value("spiel", "autosave", 120.0)))
+	auto_sammeln = bool(c.get_value("spiel", "auto_sammeln", false))
 
 
 func _pad_axis(action: String, axis: JoyAxis, v: float) -> void:

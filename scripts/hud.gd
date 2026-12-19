@@ -79,7 +79,7 @@ var _hp_row: HBoxContainer
 var _hp_bild: PanelContainer
 
 
-const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · auf Werkbank oder Truhe: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen · U: in Truhen einräumen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · C Fähigkeiten · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe\n(Standardbelegung – eigene Tasten unter Optionen im Hauptmenü)"
+const HELP_KEYS := "A/D laufen · Leertaste springen · Linksklick graben oder bauen · E benutzen, halten sammelt auf\nRechtsklick: Wurzel schießen · W/S hoch und runter · G Material ausschütten\n1–9 Leiste · 0 Spitzhacke · F Waffe · H essen · R drehen · X abreißen und kopieren · Strg+Z rückgängig\nTab öffnet das Buch: Bauen, Quests, Karte und mehr · Esc Pause · F1 Hilfe\n(Alle weiteren Tasten: Hauptmenü, Optionen)"
 const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste und Reiter durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX halten: Loses aufsammeln · X benutzen: Truhe, Werkbank, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste: Buch öffnen und blättern · Menü-Taste Pause"
 
 
@@ -111,7 +111,7 @@ func _ready() -> void:
 	goal_panel.offset_right = -10
 	goal_panel.offset_top = 10
 	goal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_goal_label = _rich(Vector2(260, 10))
+	_goal_label = _rich(Vector2(300, 10))
 	var goal_box := VBoxContainer.new()
 	goal_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goal_panel.add_child(goal_box)
@@ -348,6 +348,11 @@ func _ready() -> void:
 	root.add_child(fabrikansicht)
 	root.move_child(fabrikansicht, 0)
 
+	var klartext := preload("res://scripts/klartext.gd").new()
+	klartext.game = game
+	root.add_child(klartext)
+	root.move_child(klartext, 0)
+
 	# Hinweis über der Figur
 	var tipps := TippsScript.new()
 	tipps.game = game
@@ -456,6 +461,12 @@ func _ready() -> void:
 	_invite_box = VBoxContainer.new()
 	_invite_box.visible = false
 	pv.add_child(_invite_box)
+	var gm := CheckBox.new()
+	gm.name = "gemuetlich"
+	gm.text = "Gemütlich: nachts keine Tomaten, halbe Mengen"
+	gm.focus_mode = Control.FOCUS_NONE
+	gm.toggled.connect(func(an): game.setze_gemuetlich(an))
+	pv.add_child(gm)
 	pv.add_child(_button("Zum Hauptmenü", func(): game.quit_to_menu()))
 	pm.add_child(pv)
 	_pause.add_child(pm)
@@ -547,6 +558,14 @@ func toast(msg: String, dur: float = 4.0) -> void:
 	_toast.text = msg
 	_toast.reset_size()          # nach einer längeren Meldung wieder schrumpfen
 	_toast_t = dur
+
+
+## Meldung, die wartet, bis die laufende gelesen ist
+func toast_danach(msg: String) -> void:
+	_wartend.append(msg)
+
+
+var _wartend: Array = []
 
 
 func is_paused() -> bool:
@@ -643,9 +662,18 @@ func pad_first() -> Control:
 
 # ---------------------------------------------------------------- Das Buch: ein Satz Reiter über allen großen Fenstern
 
+## [Name, Aktion der Abkürzung, Fenster, umschalten, schon gebraucht?]
 func _seiten() -> Array:
-	return [["Quests", "J", questbuch, questbuch.toggle], ["Fähigkeiten", "C", heldfenster, heldfenster.toggle], ["Tasche und Bauen", "Tab", inventory, inventory.toggle],
-		["Forschung", "T", techtree, techtree.toggle], ["Karte", "M", karte, karte.toggle], ["Baupläne", "N", bauplan, bauplan.toggle], ["Lexikon", "K", lexikon, lexikon.toggle]]
+	var h: Dictionary = game.held.mein
+	return [["Bauen", "inventar", inventory, inventory.toggle, true], ["Quests", "quests", questbuch, questbuch.toggle, game.quests.neu()],
+		["Karte", "karte", karte, karte.toggle, true],
+		["Forschung", "forschung", techtree, techtree.toggle, game.tier >= 1 or game.tech_active != ""],
+		["Fähigkeiten", "faehigkeiten", heldfenster, heldfenster.toggle, int(h.get("punkte", 0)) > 0 or not h.get("raenge", {}).is_empty()],
+		["Baupläne", "bauplaene", bauplan, bauplan.toggle, game.tier >= 2], ["Lexikon", "lexikon", lexikon, lexikon.toggle, true]]
+
+
+func buch_offen() -> bool:
+	return _seiten().any(func(s): return s[2].visible)
 
 
 func _baue_reiter(root: Control) -> void:
@@ -660,7 +688,8 @@ func _baue_reiter(root: Control) -> void:
 	_reiter.add_child(hb)
 	for s in _seiten():
 		var b := Button.new()
-		b.text = "%s (%s)" % [s[0], s[1]]
+		b.text = s[0]
+		b.tooltip_text = "Abkürzung: %s" % Defs.taste_text(s[1])
 		b.toggle_mode = true
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
@@ -678,14 +707,22 @@ func _update_reiter() -> void:
 	for i in seiten.size():
 		_reiter_knoepfe[i].set_pressed_no_signal(seiten[i][2].visible)
 		offen = offen or seiten[i][2].visible
+		_seite_da[i] = _seite_da.get(i, false) or seiten[i][4]
+		_reiter_knoepfe[i].visible = _seite_da[i] or seiten[i][2].visible
 	_reiter.visible = offen
+
+
+var _seite_da := {}          # Seiten bleiben im Buch, wenn sie einmal da waren
 
 
 func blaettern(d: int) -> void:
 	var seiten := _seiten()
 	for i in seiten.size():
 		if seiten[i][2].visible:
-			seiten[posmod(i + d, seiten.size())][3].call()
+			var n := posmod(i + d, seiten.size())
+			while not _reiter_knoepfe[n].visible:
+				n = posmod(n + d, seiten.size())
+			seiten[n][3].call()
 			return
 
 
@@ -723,6 +760,10 @@ func toggle_pause() -> void:
 	var sv := _pause.find_child("save", true, false)
 	if sv:
 		sv.visible = game.is_host
+	var gm := _pause.find_child("gemuetlich", true, false) as CheckBox
+	if gm:
+		gm.visible = game.is_host
+		gm.set_pressed_no_signal(game.evo.gemuetlich)
 
 
 ## Hinweise passend zum Eingabegerät; beim ersten Griff zum Gamepad kurz die Belegung zeigen
@@ -793,6 +834,8 @@ func _process(dt: float) -> void:
 	_update_reiter()
 	_pruefe_schlank()
 	_update_maus_info()
+	if _toast_t <= 0.0 and not _wartend.is_empty():
+		toast(_wartend.pop_front())
 	_toast.visible = _toast_t > 0.0
 	if _toast_t > 0.0:
 		_toast_t -= dt
@@ -1007,93 +1050,93 @@ func _update_top() -> void:
 		_perk_label.add_theme_color_override("font_color", Color("#9ff0f4") if sh else Style.GOLD)
 
 
-## Oben rechts: was gerade dran ist
-func _quest_text(haupt: bool) -> String:
-	if not game.quests.neu():
-		return ""
-	var l: Array = game.quests.offene(haupt)
-	var t := ""
-	if not l.is_empty():
-		t = "[color=%s]%s[/color]  [color=#b9b4b8]%s[/color]\n%s\n\n" % ["#" + Style.GOLD.to_html(false), "Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
-	var k: String = wegzeichen.quest
-	if haupt and k != "" and Defs.quests.has(k) and game.quests.offen(k):
-		t += "[color=#9fd8ff]Angeheftet[/color]\n%s\n\n" % questbuch.text(k, true)
+## Ein Ziel als Satz mit dem, was dafür noch fehlt
+func _schritt_text(s: Array) -> String:
+	var z: Dictionary = s[2]
+	var n: int = game.quests.soll(z)
+	var t := "[b]%s[/b]" % game.quests.ziel_text(z)
+	if game.quests.mit_zahl(z):
+		t += "  %d / %d" % [game.quests.wert(s[0], s[1]), n]
+	if str(z.art) == "stufe":
+		t = "[b]Füttere die Mutterpotato[/b]" + _futter_text()
+	elif game.quests.schritt_maschine() != "" and s[0] == game.quests.offene(true)[0]:
+		var k: String = game.quests.schritt_maschine()
+		var brauch := Defs.cost_ids(k)
+		var vr: Dictionary = game.mein_vorrat()
+		if z.art != "baue":
+			t = "[b]Werkbank bauen[/b]"
+		if not game._has(vr, brauch):
+			t += "\n[color=#ffb08a]%s[/color]" % game.fehlt_text(vr, brauch)
 	return t
 
 
+## Was die laufende Stufe noch braucht
+func _futter_text() -> String:
+	var t := ""
+	var m: Dictionary = game.fabrik.menge(game.tier)
+	for k in m:
+		var id := Defs.mid(k)
+		var ist := mini(int(game.fabrik.gefressen.get(k, 0)), int(m[k]))
+		var da: bool = ist >= int(m[k])
+		t += "\n[color=#%s]■[/color] [color=%s]%s%s  %d / %d[/color]" % [_hex(id), "#7fd16b" if da else "#ffffff", "✓ " if da else "", Defs.mat_name(id), ist, int(m[k])]
+	return t
+
+
+## Oben rechts steht immer nur der eine nächste Schritt. Alles andere steht im Buch.
 func _update_goal() -> void:
 	_goal_panel.visible = not _cfg_panel.visible and not schlank
 	if schlank:
 		return
 	var t := ""
 	var evo: Node = game.evo
-	_evo_bar.visible = not evo.arme()
+	_evo_bar.visible = false
+	var s: Array = game.quests.schritt()
 	if not evo.arme():
 		var ab: int = evo.need(evo.stufe)
 		var ziel: int = evo.need(evo.stufe + 1)
+		_evo_bar.visible = true
 		_evo_bar.max_value = maxi(1, ziel - ab)
 		_evo_bar.value = evo.futter - ab
-		_goal_label.text = _quest_text(true) + "[b]%s[/b]\nWildknollen gefressen: %d / %d\n[color=#bbb]Dann wachsen: %s (%s)[/color]" % [evo.stufe_name(evo.stufe), evo.futter, ziel, evo.stufe_name(evo.stufe + 1), Defs.evolution[evo.stufe + 1].get("kann", "")]
-		return
-	if not game.sterne.daheim():
+		t = "[b]Wildknollen fressen[/b]  %d / %d\n[color=#bbb]Dann wachsen: %s (%s)[/color]" % [evo.futter, ziel, evo.stufe_name(evo.stufe + 1), Defs.evolution[evo.stufe + 1].get("kann", "")]
+	elif not game.sterne.daheim():
 		var o: String = game.sterne.ort
-		t = _quest_text(true) + "[b]%s[/b]\n%s\n[color=#bbb]Die Mutterpotato wartet daheim. Zurück geht es mit der Rakete.[/color]" % [game.sterne.name_von(o), game.sterne.PLANETEN[o].text]
-	elif game.tier < game.stufen():
-		var tr: Dictionary = game.stufe_daten(game.tier)
-		t = _quest_text(true) + "[b]Mutterpotato – Stufe %d: %s[/b]\n" % [game.tier + 1, tr.get("name", "")]
-		var goal: Dictionary = tr.get("goal", {})
-		var app: Dictionary = game.fabrik.appetit(game.tier)
-		game.quests.rechne()
-		if not app.is_empty() and not game.quests.stufe_dran:
-			app = {}
-			goal = {}
-			var will: Array = game.fabrik.wunschliste().map(func(id): return Defs.mat_name(id))
-			t += "Braucht gerade: %s\n" % (", ".join(will) if not will.is_empty() else "nichts")
-		if not app.is_empty():
-			goal = {}
-			for k in app:
-				var aid := Defs.mid(k)
-				var ist := roundi(float(game.fabrik.zufluss.get(aid, 0.0)))
-				t += "[color=#%s]■[/color] [color=%s]%s %s %d / %d pro Minute[/color]\n" % [_hex(aid), "#7fd16b" if ist >= int(app[k]) else "#ffffff", "✓" if ist >= int(app[k]) else "", Defs.mat_name(aid), ist, int(app[k])]
-			t += "Satt halten: %d / %d Sekunden\n" % [int(game.fabrik.satt), int(game.fabrik.halten())]
+		t = "[b]%s[/b]\n%s\n[color=#bbb]Zurück geht es mit der Rakete.[/color]" % [game.sterne.name_von(o), game.sterne.PLANETEN[o].text]
+		if not s.is_empty():
+			t = _schritt_text(s) + "\n\n" + t
+	elif not s.is_empty():
+		t = _schritt_text(s) + "\n[color=#c8c6cc]%s[/color]" % questbuch.erklaerung(s[0])
+		if str(s[2].art) == "stufe":
 			_evo_bar.visible = true
-			_evo_bar.max_value = game.fabrik.halten()
-			_evo_bar.value = game.fabrik.satt
-		for k in goal:
-			var id := Defs.mid(k)
-			var have := int(game.delivered.get(id, 0))
-			var need := int(goal[k])
-			var col := "#7fd16b" if have >= need else "#ffffff"
-			t += "[color=#%s]■[/color] [color=%s]%s %d / %d[/color]\n" % [_hex(id), col, Defs.mat_name(id), mini(have, need), need]
-		var names: Array = []
-		for k in tr.get("unlock", []):
-			names.append(Defs.machines[k].name)
-		if float(tr.get("range", 0)) > Defs.root_range(game.tier):
-			names.append("Wurzeln %d → %d Zellen" % [int(Defs.root_range(game.tier)), int(tr.range)])
-		if float(tr.get("hover", 0)) > Defs.hover_time(game.tier):
-			names.append("Schweben" if Defs.hover_time(game.tier) <= 0.0 else "länger schweben")
-		if tr.get("fernbau", false):
-			names.append("Pollen-Drohnen (Einfügen in der Ferne)")
-		if tr.get("siegel", false):
-			names.append("Versiegeln")
-		if tr.get("gleiten", false):
-			names.append("Blattkrone (gleiten)")
-		if not names.is_empty():
-			t += "[color=#bbb]Schaltet frei: %s[/color]" % ", ".join(names)
+			_evo_bar.max_value = 1.0
+			_evo_bar.value = game.fabrik.anteil()
+	elif game.tier < game.stufen():
+		# Welten ohne Quests
+		t = "[b]Mutterpotato – Stufe %d: %s[/b]" % [game.tier + 1, game.stufe_daten(game.tier).get("name", "")]
+		if game.fabrik.neu():
+			t += _futter_text()
+			_evo_bar.visible = true
+			_evo_bar.max_value = 1.0
+			_evo_bar.value = game.fabrik.anteil()
+		else:
+			var goal: Dictionary = game.stufe_daten(game.tier).get("goal", {})
+			for k in goal:
+				var id := Defs.mid(k)
+				t += "\n[color=#%s]■[/color] %s %d / %d" % [_hex(id), Defs.mat_name(id), mini(int(game.delivered.get(id, 0)), int(goal[k])), int(goal[k])]
 	else:
 		t = "[b]Die Mutterpotato ist erwacht![/b]\nAlle Stufen geschafft."
-	if game.fabrik.bonus:
-		t += "\n[color=#7fd16b]Dankbar: Maschinen 25 % schneller[/color]"
+	var q: String = wegzeichen.quest
+	if q != "" and Defs.quests.has(q) and game.quests.offen(q):
+		var n: Array = game.quests.schritt(q)
+		if not n.is_empty():
+			t += "\n\n[color=#9fd8ff]%s:[/color] %s" % [Defs.quests[q].name, _schritt_text(n)]
 	if game.tech_active != "" and Defs.tech.has(game.tech_active):
-		t += "\n\n[b]Forschung: %s[/b]" % Defs.tech[game.tech_active].name
 		var cost := Defs.tech_cost_ids(game.tech_active)
+		var offen: Array = []
 		for id in cost:
-			var have := mini(int(game.tech_prog.get(game.tech_active, {}).get(id, 0)), int(cost[id]))
-			t += "\n[color=#%s]■[/color] [color=%s]%s %d / %d[/color]" % [_hex(id), "#7fd16b" if have >= int(cost[id]) else "#ffffff", Defs.mat_name(id), have, cost[id]]
-		if not game.tech_queue.is_empty():
-			t += "\n[color=#9fd8ff]Danach: %s[/color]" % " → ".join(game.tech_queue.map(func(k): return str(Defs.tech.get(k, {}).get("name", k))))
-	elif game.tech_done.size() < Defs.tech.size():
-		t += "\n\n[color=#1fbecc]%s: Forschung wählen[/color]" % ("Im Buch" if Defs.pad.active else "T")
+			var fehlt := int(cost[id]) - int(game.tech_prog.get(game.tech_active, {}).get(id, 0))
+			if fehlt > 0:
+				offen.append("%d %s" % [fehlt, Defs.mat_name(id)])
+		t += "\n\n[color=#1fbecc]Forschung %s:[/color] noch %s" % [Defs.tech[game.tech_active].name, ", ".join(offen)]
 	_goal_label.text = t
 
 
@@ -1298,8 +1341,9 @@ func _update_craft() -> void:
 		ti.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 		tr.add_child(ti)
 		var tl := Label.new()
-		var tcost := Defs.tool_cost_ids(k, game.evo.regeln)
-		tl.text = "%s\n%s" % [td.name, td.desc6 if game.evo.regeln >= 6 and td.has("desc6") else td.get("desc", "")] + ("" if owned else "\nKosten: %s" % Defs.ids_text(tcost))
+		var tcost := Defs.tool_cost_ids(k, game.evo.regeln, game.mein_vorrat())
+		var boss := Defs.tool_cost_boss(k, game.evo.regeln)
+		tl.text = "%s\n%s" % [td.name, td.get("desc", "")] + ("" if owned else "\nKosten: %s" % Defs.ids_text(tcost)) + ("\nMit Beute vom Boss: %s" % Defs.ids_text(boss) if not owned and not boss.is_empty() and boss != tcost else "")
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tl.custom_minimum_size.x = 440
 		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1477,6 +1521,9 @@ func _build_invites() -> void:
 
 # ---------------------------------------------------------------- Maschinen-Einstellungen
 
+var _mehr_auf := false
+
+
 func close_config() -> void:
 	config_id = 0
 	_cfg_panel.visible = false
@@ -1487,7 +1534,10 @@ func open_config(id: int) -> void:
 	if m.is_empty():
 		return
 	lager.zu()
+	if id != config_id:
+		_mehr_auf = false
 	config_id = id
+	var mehr := VBoxContainer.new()      # Feinheiten, klappen erst mit „Mehr“ auf
 	for c in _cfg_box.get_children():
 		c.queue_free()
 	var d: Dictionary = Defs.machines[m.type]
@@ -1519,7 +1569,7 @@ func open_config(id: int) -> void:
 					dk.focus_mode = Control.FOCUS_NONE
 					dk.button_pressed = cfg.get("dank", false)
 					dk.toggled.connect(func(v): cfg.dank = v; _send_cfg(cfg, 0); _reopen())
-					_cfg_box.add_child(dk)
+					mehr.add_child(dk)
 		"band":
 			var top := HBoxContainer.new()
 			top.add_theme_constant_override("separation", 6)
@@ -1584,21 +1634,21 @@ func open_config(id: int) -> void:
 			_cfg_box.add_child(_button("Ausgabe-Seite wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
 		"trichter":
 			_cfg_box.add_child(_row("Nur annehmen:", _filter_option(cfg.get("filter", ""), false, func(v): cfg.filter = v; _send_cfg(cfg, 0))))
-			_cfg_box.add_child(_row("Abgabe alle … Ticks:", _spin(1, 30, int(cfg.get("interval", 2)), func(v): cfg.interval = int(v); _send_cfg(cfg, 0))))
+			mehr.add_child(_row("Abgabe alle … Ticks:", _spin(1, 30, int(cfg.get("interval", 2)), func(v): cfg.interval = int(v); _send_cfg(cfg, 0))))
 		"verteiler":
 			var mode := OptionButton.new()
 			mode.add_item("Reihum (nach Gewicht)")
 			mode.add_item("Überlauf (höchstes Gewicht zuerst)")
 			mode.selected = 1 if cfg.get("mode", "reihum") == "ueberlauf" else 0
 			mode.item_selected.connect(func(i): cfg.mode = "ueberlauf" if i == 1 else "reihum"; _send_cfg(cfg, 0))
-			_cfg_box.add_child(_row("Modus:", mode))
+			mehr.add_child(_row("Modus:", mode))
 			var hint := Label.new()
-			hint.text = "Filter: Alles · ein Material · Rest (alles, was keinen eigenen Ausgang hat).\nGewicht 0 = Ausgang aus. Reihum 2:1 = doppelt so viel."
+			hint.text = "Gewicht: 2 gegen 1 heißt doppelt so viel, 0 heißt aus."
 			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			hint.custom_minimum_size.x = 310
 			hint.add_theme_font_size_override("font_size", 12)
 			hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
-			_cfg_box.add_child(hint)
+			mehr.add_child(hint)
 			var outs: Array = cfg.get("outs", [["", 1], ["", 1], ["", 1]])
 			cfg.outs = outs
 			for o in 3:
@@ -1607,9 +1657,16 @@ func open_config(id: int) -> void:
 				l.text = ["◀ Links", "▼ Unten", "▶ Rechts"][o]
 				l.custom_minimum_size.x = 70
 				hb.add_child(l)
-				hb.add_child(_filter_option(outs[o][0], true, func(v): outs[o][0] = v; _send_cfg(cfg, 0)))
-				hb.add_child(_spin(0, 9, int(outs[o][1]), func(v): outs[o][1] = int(v); _send_cfg(cfg, 0)))
+				hb.add_child(_filter_option("*aus" if int(outs[o][1]) == 0 else outs[o][0], true, func(v):
+					if v == "*aus":
+						outs[o][1] = 0
+					else:
+						outs[o][0] = v
+						outs[o][1] = maxi(1, int(outs[o][1]))
+					_send_cfg(cfg, 0)
+					_reopen()))
 				_cfg_box.add_child(hb)
+				mehr.add_child(_row("Gewicht %s:" % l.text.substr(2), _spin(0, 9, int(outs[o][1]), func(v): outs[o][1] = int(v); _send_cfg(cfg, 0))))
 		"werfer":
 			var al := Label.new()
 			al.text = "Winkel: %d°" % int(cfg.angle)
@@ -1625,7 +1682,7 @@ func open_config(id: int) -> void:
 			pl.text = "Kraft: %d" % int(cfg.power)
 			_cfg_box.add_child(pl)
 			_cfg_box.add_child(_slider(1, 24, int(cfg.power), func(v): cfg.power = int(v); pl.text = "Kraft: %d" % int(v); _send_cfg(cfg, 0)))
-			_cfg_box.add_child(_row("Schuss alle … Ticks:", _spin(1, 30, int(cfg.get("interval", 3)), func(v): cfg.interval = int(v); _send_cfg(cfg, 0))))
+			mehr.add_child(_row("Schuss alle … Ticks:", _spin(1, 30, int(cfg.get("interval", 3)), func(v): cfg.interval = int(v); _send_cfg(cfg, 0))))
 			if game.antrieb.neu():
 				var zb := CheckBox.new()
 				zb.text = "Wache: zielt selbst auf Tomaten"
@@ -1633,8 +1690,8 @@ func open_config(id: int) -> void:
 				zb.focus_mode = Control.FOCUS_NONE
 				zb.button_pressed = cfg.get("ziel", false)
 				zb.toggled.connect(func(v): cfg.ziel = v; _send_cfg(cfg, 0))
-				_cfg_box.add_child(zb)
-			_cfg_box.add_child(_row("Streuung (0 = exakt):", _spin(0, 10, int(cfg.get("spread", 1)), func(v): cfg.spread = int(v); _send_cfg(cfg, 0))))
+				mehr.add_child(zb)
+			mehr.add_child(_row("Streuung (0 = exakt):", _spin(0, 10, int(cfg.get("spread", 1)), func(v): cfg.spread = int(v); _send_cfg(cfg, 0))))
 		"lager":
 			_cfg_box.add_child(_button("Inhalt öffnen", func(): lager.auf(id)))
 			var ein := CheckBox.new()
@@ -1664,7 +1721,7 @@ func open_config(id: int) -> void:
 			_cfg_box.add_child(row)
 		"faeller":
 			_cfg_box.add_child(_button("Ausgabe-Seite wechseln (jetzt %s)" % ("rechts" if m.dir > 0 else "links"), func(): _send_cfg({}, -m.dir); _reopen()))
-			_cfg_box.add_child(_row("Nur behalten:", _filter_option(cfg.get("filter", ""), false, func(v): cfg.filter = v; _send_cfg(cfg, 0))))
+			mehr.add_child(_row("Nur behalten:", _filter_option(cfg.get("filter", ""), false, func(v): cfg.filter = v; _send_cfg(cfg, 0))))
 		"sensor":
 			_cfg_box.add_child(_row("Zählt:", _filter_option(cfg.get("was", ""), false, func(v): cfg.was = v; _send_cfg(cfg, 0))))
 			var mo := OptionButton.new()
@@ -1691,7 +1748,7 @@ func open_config(id: int) -> void:
 				if na.text != str(cfg.get("name", "")) and config_id == id:
 					cfg.name = na.text
 					_send_cfg(cfg, 0))
-			_cfg_box.add_child(_row("Name:", na))
+			mehr.add_child(_row("Name:", na))
 			_cfg_box.add_child(_button("Lädt auf, umstellen auf Entladen" if cfg.get("auf", true) else "Entlädt, umstellen auf Beladen", func(): cfg.auf = not cfg.get("auf", true); _send_cfg(cfg, 0); _reopen()))
 			_cfg_box.add_child(_row("Nur:", _filter_option(cfg.get("filter", ""), false, func(v): cfg.filter = v; _send_cfg(cfg, 0))))
 			var zl: Array = game.zug.ziele(id)
@@ -1791,13 +1848,25 @@ func open_config(id: int) -> void:
 		so.selected = maxi(0, werte.find(int(cfg.get("sig", 0))))
 		so.focus_mode = Control.FOCUS_NONE
 		so.item_selected.connect(func(i): cfg.sig = werte[i]; _send_cfg(cfg, 0))
-		_cfg_box.add_child(_row("Funkfarbe:", so))
+		mehr.add_child(_row("Funkfarbe:", so))
 	if game.CFG_KEYS.has(m.beh):
 		var tip := Label.new()
 		tip.text = "V merkt Einstellungen, B überträgt sie auf andere."
 		tip.add_theme_font_size_override("font_size", 12)
 		tip.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
-		_cfg_box.add_child(tip)
+		mehr.add_child(tip)
+	if mehr.get_child_count() > 0:
+		mehr.visible = _mehr_auf
+		var mk := _button("Weniger" if _mehr_auf else "Mehr", func(): pass)
+		mk.pressed.connect(func():
+			_mehr_auf = not _mehr_auf
+			mehr.visible = _mehr_auf
+			mk.text = "Weniger" if _mehr_auf else "Mehr"
+			_cfg_panel.reset_size())
+		_cfg_box.add_child(mk)
+		_cfg_box.add_child(mehr)
+	else:
+		mehr.free()
 	_cfg_live = _rich(Vector2(310, 10))
 	_cfg_box.add_child(_cfg_live)
 	_cfg_box.add_child(_button("Schließen (Esc)", close_config))
@@ -1890,7 +1959,7 @@ func _update_cfg_live() -> void:
 	if not ra.is_empty():
 		t += "\n[color=#befffa]%d pro Minute%s[/color]" % [roundi(ra[0]), " · Auslastung %d %%" % roundi(ra[1] * 100.0) if ra[1] >= 0.0 else ""]
 	if m.beh == "ziel":
-		t = "[b]Vorrat: %d / %d[/b]\n" % [int(m.n), game.machines.buffer(m, 10000)] + ("Was sie gerade braucht, zählt als Lieferung. Alles andere kommt nur in den Vorrat." if game.quests.neu() else "Alles, was hineinfällt, zählt (oben rechts).")
+		t = "[b]Vorrat: %d / %d[/b]\n" % [int(m.n), game.machines.buffer(m, 10000)] + ("Was vom Band kommt und oben rechts steht, zählt als Lieferung. Alles andere kommt nur in den Vorrat." if game.quests.neu() else "Alles, was hineinfällt, zählt (oben rechts).")
 	_cfg_live.text = t
 
 
@@ -1930,7 +1999,9 @@ func _filter_option(current: String, with_rest: bool, cb: Callable) -> OptionBut
 	ob.add_item("Alles")
 	if with_rest:
 		ob.add_item("Rest")
-		keys.append("*rest")
+		ob.set_item_tooltip(1, "Alles, was keinen eigenen Ausgang hat")
+		ob.add_item("Nichts (Ausgang zu)")
+		keys.append_array(["*rest", "*aus"])
 	for id in Defs.item_ids():
 		ob.add_icon_item(Icons.mat(id), Defs.mat_name(id))
 		keys.append(Defs.mat_key(id))

@@ -48,7 +48,7 @@ func _draw() -> void:
 		var col := Color(Style.BASALT, 0.92)
 		if warn > 0:
 			col = ROT if warn != 4 else GELB
-			zeilen.append("✕ " + ["", "Kohle fehlt", "staut sich", "Loch leer", "voll", "nichts da", "Wasser fehlt", "Antrieb fehlt", "zu wenig Strom", "kein Ziel", "keine Ader", "kein Himmel", "kein Empfänger"][warn])
+			zeilen.append("✕ " + game.machines.WARN_KURZ[warn])
 		elif u >= 0.0:
 			zeilen.append("%d %%" % roundi(u * 100.0))
 			if m.beh == "prozessor":

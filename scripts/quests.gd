@@ -9,7 +9,6 @@ var game: Node2D
 var fertig := {}             # Quest -> true
 var stand := {}              # Quest -> [bester Wert je Ziel]
 var wuensche := {}          # mat_id -> so viel muss insgesamt geliefert werden (offene Quests)
-var stufe_dran := true      # eine offene Quest verlangt die nächste Stufe der Mutterpotato
 var _t := 0
 
 
@@ -57,10 +56,8 @@ func _da(k: String) -> bool:
 
 func rechne() -> void:
 	wuensche = {}
-	stufe_dran = true
 	if not neu():
 		return
-	stufe_dran = offene(true).is_empty()
 	for k in Defs.quests:
 		if not offen(k):
 			continue
@@ -68,8 +65,6 @@ func rechne() -> void:
 			if z.art == "liefere":
 				var id := Defs.mid(str(z.mat))
 				wuensche[id] = maxi(int(wuensche.get(id, 0)), soll(z))
-			elif z.art == "stufe" and soll(z) > int(game.tier):
-				stufe_dran = true
 
 
 func offene(haupt: bool) -> Array:
@@ -77,7 +72,55 @@ func offene(haupt: bool) -> Array:
 
 
 func soll(z: Dictionary) -> int:
-	return int(z.get("n", 1))
+	var n := int(z.get("n", 1))
+	return ceili(n * 0.5) if game.evo.gemuetlich and str(z.art) in ["futter", "habe", "liefere"] else n
+
+
+## Schalten Quests die Maschinen frei? (Regelwerk 7, sonst start_unlocked und die Stufen der Mutterpotato)
+func schaltet() -> bool:
+	return neu() and game.evo.regeln >= 7
+
+
+## Maschine -> Quest, mit der sie frei wird
+func gesperrt_von() -> Dictionary:
+	var out := {}
+	if schaltet():
+		for k in Defs.quests:
+			if _da(k):
+				for m in Defs.quests[k].get("frei", []):
+					out[str(m)] = k
+	return out
+
+
+## Ist die Quest dran oder schon geschafft? Dann sind ihre Maschinen frei.
+func erreicht(k: String) -> bool:
+	return fertig.has(k) or offen(k)
+
+
+## Der eine nächste Schritt einer Quest: das erste offene Ziel als [Quest, Nummer, Ziel], leer = keiner
+func schritt(k: String = "") -> Array:
+	if k == "":
+		var l: Array = offene(true) if neu() else []
+		if l.is_empty():
+			return []
+		k = l[0]
+	var ziele: Array = Defs.quests[k].get("ziele", [])
+	for i in ziele.size():
+		if wert(k, i) < soll(ziele[i]):
+			return [k, i, ziele[i]]
+	return []
+
+
+## Maschine, die der nächste Schritt verlangt ("" = keine); sie leuchtet in der Leiste
+func schritt_maschine() -> String:
+	var s := schritt()
+	if s.is_empty():
+		return ""
+	if s[2].art == "baue":
+		return str(s[2].maschine)
+	if s[2].art in ["hacke", "waffen"] and not game.machines.list.values().any(func(m): return m.beh == "werkbank"):
+		return "werkbank"
+	return ""
 
 
 func wert(k: String, i: int) -> int:
@@ -154,6 +197,8 @@ func tick() -> void:
 			neues = true
 	rechne()
 	if neues:
+		if schaltet():
+			game._recompute_unlocks()
 		for peer in game.ready_peers:
 			game.rpc_id(peer, "rx_quests", bild())
 

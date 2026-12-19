@@ -32,6 +32,7 @@ const SAVE_DIR := "user://saves/"
 const SAVE_EXT := ".potatry"
 const NET_EVERY := 3            # alle 3 Ticks = 20 Hz
 const DIG_RANGE := 90.0         # Zellen, so weit reicht das Bauen
+const NAH_R := 12               # so weit um die Figur sammelt die Option „von selbst aufsammeln“
 const AUF_R := 6                # Radius beim Aufsammeln (E halten)
 const DIG_R := 10               # größter Radius einer Spitzhacke
 const ROT_CHANCE := 24          # lose Baumreste: Chance 1/n je Durchgang (~10 s) zu verrotten → im Schnitt ~4 min
@@ -122,6 +123,7 @@ var my_pick := "holz"
 var _dig_cd := 0.0
 var _auf_cd := 0.0
 var sammelt := false       # E gehalten und loses Material in Reichweite
+var _geschuettet := -99999  # wann zuletzt ausgeschüttet wurde (ms), damit es nicht gleich wieder eingesammelt wird
 var _cave := 0.0           # 0 = oben, 1 = tief im Fels (Licht)
 var _line_start := Vector2i(-1, -1)
 var _lmb_release := false
@@ -427,7 +429,7 @@ func _new_world(s: int) -> void:
 	tech_queue = []
 	day_t = float(Defs.day.start)
 	nights = 0
-	evo.setze([6, 0, 0])
+	evo.setze([7, 0, 0, false, bool(Net.session.get("gemuetlich", false))])
 	lade_teile({})
 	mana.lade({})
 	sterne.lade({})
@@ -1404,6 +1406,22 @@ func sammel_ziel(to: Vector2) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
+## Option „von selbst aufsammeln“: Loses direkt neben der Figur. Was an Maschinen liegt oder gerade ausgeschüttet wird, bleibt liegen.
+func _sammel_nah() -> Vector2i:
+	if local.flags & 2:
+		_geschuettet = Time.get_ticks_msec()
+	if not Defs.auto_sammeln or Time.get_ticks_msec() - _geschuettet < 4000:
+		return Vector2i(-1, -1)
+	var c := Vector2i(local.position / CELL) - Vector2i(0, 3)
+	for q in _dig_offsets:
+		if q.length_squared() > NAH_R * NAH_R:
+			break
+		var z: Vector2i = c + q
+		if world.is_loose(z.x, z.y) and [Vector2i.ZERO, Vector2i(8, 0), Vector2i(-8, 0), Vector2i(0, 8)].all(func(o): return machines.at_cell(z.x + o.x, z.y + o.y).is_empty()):
+			return z
+	return Vector2i(-1, -1)
+
+
 ## F: Waffe ziehen, nochmal F: nächste Waffe
 func _cycle_weapon() -> void:
 	if my_weapons.is_empty():
@@ -1610,6 +1628,10 @@ func _handle_tools() -> void:
 	if not is_edit_tool(tool) and not get_viewport().gui_get_focus_owner() is LineEdit \
 			and (Input.is_action_pressed("benutzen") or Defs.pad.active and Defs.pad.held(JOY_BUTTON_X)):
 		auf = sammel_ziel(mp)
+		if auf.x < 0:
+			auf = _sammel_nah()
+	elif Defs.auto_sammeln and tool == "":
+		auf = _sammel_nah()
 	if auf.x >= 0:
 		sammelt = true
 		if _auf_cd <= 0.0:
@@ -2315,8 +2337,8 @@ func req_craft_tool(key: String) -> void:
 	var pname: String = peer_names[pid]
 	if int(Defs.tools[key].level) <= int(Defs.tools[picks[pname]].level):
 		return
-	var cost := Defs.tool_cost_ids(key, evo.regeln)
 	var bt := _beutel(pid)
+	var cost := Defs.tool_cost_ids(key, evo.regeln, bt.pool)
 	if not _has(bt.pool, cost):
 		_toast_to(pid, "%s: %s." % [Defs.tools[key].name, fehlt_text(bt.pool, cost)])
 		return
@@ -2853,9 +2875,9 @@ func _tick_day() -> void:
 		day_t -= 1.0
 	if is_night() and not was_night:
 		nights += 1
-		_broadcast_toast("Es wird Nacht. Hier draußen gibt es keine Tomaten." if not sterne.daheim() else "Nacht %d bricht herein – die Tomaten kommen! Bett im Haus = Nacht überspringen." % nights)
+		_broadcast_toast("Es wird Nacht. Hier draußen gibt es keine Tomaten." if not sterne.daheim() else "Es wird Nacht. Im Bett kannst du sie verschlafen." if evo.gemuetlich else "Nacht %d bricht herein – die Tomaten kommen! Bett im Haus = Nacht überspringen." % nights)
 	elif was_night and not is_night():
-		_broadcast_toast("Die Sonne geht auf. Die Tomaten faulen weg." if sterne.daheim() else "Die Sonne geht auf.")
+		_broadcast_toast("Die Sonne geht auf. Die Tomaten faulen weg." if sterne.daheim() and not evo.gemuetlich else "Die Sonne geht auf.")
 	if _frame % 30 == 0:
 		for peer in ready_peers:
 			rpc_id(peer, "rx_time", day_t, nights)
@@ -2876,6 +2898,18 @@ func _check_sleep() -> void:
 		rpc_id(peer, "rx_time", day_t, nights)
 	_broadcast_toast("Guten Morgen! Ihr habt die Nacht verschlafen.")
 	save_game(true)
+
+
+## Gemütlich an oder aus (Pausenmenü, nur Host)
+func setze_gemuetlich(an: bool) -> void:
+	if not is_host:
+		return
+	evo.gemuetlich = an
+	evo.gib_futter(0)
+	if an:
+		mobs.clear_all()
+	_progress_dirty = true
+	_broadcast_toast("Gemütlich: nachts keine Tomaten, halbe Mengen." if an else "Gemütlich ist aus.")
 
 
 func _tick_health() -> void:
@@ -2941,27 +2975,10 @@ func damage_player(pid: int, dmg: float, _from_x: float) -> void:
 	_die(pid)
 
 
-## Tod: ein Viertel des Inventars fällt an Ort und Stelle heraus, Neustart am Bett
+## Tod: zurück ans Bett (sonst an den Start). Verloren geht nichts.
 func _die(pid: int) -> void:
 	var pname: String = peer_names[pid]
 	var p: Node2D = players[pid]
-	var inv = _inv_for(pid)
-	var at: Vector2 = p.position / CELL
-	var spawned := 0
-	if inv != null:
-		for id in inv.keys():
-			var n := int(int(inv[id]) * 0.25)
-			if n <= 0:
-				continue
-			_pay(inv, {id: n})
-			for k in mini(n, 400 - spawned):
-				world.spawn_flying(at.x + randf_range(-3, 3), at.y - 6, randf_range(-1.2, 1.2), randf_range(-2.2, -0.6), id)
-			spawned = mini(400, spawned + n)
-		_mark_inv(pid)
-	if spawned > 0 and pid == 1:
-		rx_todesort(at)
-	elif spawned > 0 and ready_peers.has(pid):
-		rpc_id(pid, "rx_todesort", at)
 	var pos := Vector2(spawn) * CELL
 	if beds.has(pname):
 		var b: Vector2i = beds[pname]
@@ -2977,7 +2994,7 @@ func _die(pid: int) -> void:
 		p.position = pos
 		p.target = pos
 		rpc_id(pid, "rx_respawn", pos)
-	_broadcast_toast("%s wurde zermatscht! (¼ des Inventars liegt dort)" % pname)
+	_broadcast_toast("%s wurde zermatscht! Die Tasche ist noch da." % pname)
 
 
 func _update_daylight() -> void:
@@ -3130,7 +3147,7 @@ func deliver(mat: int) -> void:
 	delivered[mat] = int(delivered.get(mat, 0)) + 1
 	_research(mat)
 	_progress_dirty = true
-	if tier < stufen() and fabrik.appetit(tier).is_empty():
+	if tier < stufen() and fabrik.menge(tier).is_empty():
 		var goal: Dictionary = Defs.tiers[tier].get("goal", {})
 		for k in goal:
 			if int(delivered.get(Defs.mid(k), 0)) < int(goal[k]):
@@ -3140,7 +3157,8 @@ func deliver(mat: int) -> void:
 
 ## Nächste Stufe der Mutterpotato (Host)
 func stufe_auf() -> void:
-	var text: String = stufe_daten(tier).get("text", "Neue Stufe!")
+	var d := stufe_daten(tier)
+	var text: String = d.get("text7", d.get("text", "Neue Stufe!")) if quests.schaltet() else d.get("text", "Neue Stufe!")
 	tier += 1
 	_progress_dirty = true
 	_recompute_unlocks()
@@ -3180,6 +3198,13 @@ func _recompute_unlocks() -> void:
 	for i in mini(tier, stufen()):
 		for k in stufe_daten(i).get("unlock", []):
 			unlocked[k] = true
+	# Regelwerk 7: Was eine Quest bringt, kommt erst mit ihr
+	var per_quest: Dictionary = quests.gesperrt_von()
+	for k in per_quest:
+		if quests.erreicht(per_quest[k]):
+			unlocked[k] = true
+		else:
+			unlocked.erase(k)
 	if bosse.neu() and not bosse.freunde().is_empty():
 		unlocked["bossraum"] = true
 	_fx = {}
@@ -3467,11 +3492,6 @@ func rx_abflug(id: int, ziel: String, ticks: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func rx_todesort(at: Vector2) -> void:
-	hud.wegzeichen.gestorben(at)
-
-
-@rpc("authority", "call_remote", "reliable")
 func rx_geister(d: Array) -> void:
 	geister.empfange(d)
 
@@ -3479,6 +3499,8 @@ func rx_geister(d: Array) -> void:
 @rpc("authority", "call_remote", "reliable")
 func rx_quests(d: Dictionary) -> void:
 	quests.lade(d)
+	if quests.schaltet():
+		_recompute_unlocks()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -3701,9 +3723,9 @@ func rx_antrieb(netz: Array) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func rx_appetit(zufluss: Dictionary, satt: float, bonus: bool) -> void:
+func rx_appetit(zufluss: Dictionary, gefressen: Dictionary, bonus: bool) -> void:
 	fabrik.zufluss = zufluss
-	fabrik.satt = satt
+	fabrik.gefressen = gefressen
 	fabrik.bonus = bonus
 
 

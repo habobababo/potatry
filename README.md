@@ -19,8 +19,8 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | W / S | an den Wurzeln hochziehen / nachlassen · S auf einem Förderband = durchfallen |
 | G halten | ausgewähltes Material ausschütten |
 | Q / Shift + Mausrad | Material wechseln |
-| Tab | Inventar: Material, Maschinen, Waffen und Werkzeuge auf die Leiste ziehen (oder anklicken und 1–9 drücken) · Rechtsklick leert einen Platz |
-| 1–9 | Platz der Leiste benutzen (am Anfang leer) · 0 / Esc = zurück zur Spitzhacke |
+| Tab | Buch auf und zu, beginnt mit Bauen: Material, Maschinen, Waffen und Werkzeuge auf die Leiste ziehen (oder anklicken und 1–9 drücken) · Rechtsklick leert einen Platz |
+| 1–9 | Platz der Leiste benutzen (neue Bauteile landen von selbst darauf) · 0 / Esc = zurück zur Spitzhacke |
 | Strg + 1–9 / ^ | Reiter der Leiste wählen / zum nächsten belegten Reiter |
 | L | Bauraster ein und aus, dabei schrumpft das HUD |
 | Klicken und ziehen | **Förderband**, **Aufzug** und **Mauer** als Linie bauen |
@@ -126,7 +126,7 @@ Zum Testen: `-- --host --stufe=0|1|2` (neue Welt beginnt auf dieser Stufe).
 |---|---|---|
 | Holz (von Anfang an) | Erde, Sand, Holz, Wildknollen, alles Lose | – |
 | Eisen | Stein, Kohle, alle Erze, Manakristall | 8 Eisen, 20 Holz |
-| Stahl (Welten ab 1.0) | Basalt, Panzerfels | 30 Eisenplatten, 12 Zahnräder, 30 Holz |
+| Stahl (Welten ab 1.0) | Basalt, Panzerfels | 30 Eisenplatten, 12 Zahnräder, 30 Holz (oder 6 Hartwurz, 10 Platten) |
 | Mana | Basalt, Runenfels, größere Stücke | 25 Manakristall, 10 Gold, 20 Eisen |
 
 In Welten ab 1.0 trennen Panzerfels (etwa Zelle 322) und Runenfels (etwa 452) drei Schichten. Unterhalb haben Faulige mehr
@@ -146,17 +146,20 @@ besiegt sind, öffnet E sie. Besiegte Wächter kommen nicht wieder.
 
 Am Anfang reichen die Wurzeln 45 Zellen.
 
-In Welten ab 0.10 (Regelwerk 3) zählt der **Appetit**: Teile pro Minute, die eine Zeit lang gleichzeitig ankommen müssen
-(`appetit` und `halten` in `data/progress.json`). Bekommt sie auch den Appetit der vorigen Stufe weiter, laufen alle
-Maschinen 25 % schneller. Ältere Welten sammeln wie bisher die Summen aus `goal`.
+In Welten ab 0.10 (Regelwerk 3) zählt je Stufe eine **Menge** (`menge` in `data/progress.json`): So viel muss insgesamt auf
+Bändern ankommen, das Tempo ist egal und der Fortschritt sinkt nie. Wer unter „Mehr“ die letzte Stufe weiterfüttert (`appetit` in
+Teilen pro Minute), bekommt 25 % schnellere Maschinen. Ältere Welten sammeln wie bisher die Summen aus `goal`.
 Welten ab 0.11 (Regelwerk 4) nehmen die Werte aus `ab11` der jeweiligen Stufe.
+
+In Welten ab Regelwerk 7 schalten die Quests die Maschinen frei (`frei` in `data/quests.json`), nicht mehr die Stufen.
+
+**Gemütlich** (beim Erstellen oder im Pausenmenü): nachts keine Tomaten, halbe Mengen bei Mutterpotato und Quests.
 
 **Vorrat:** Alles, was hineinfließt, landet in ihrem Vorrat (10000 Teile, `buffer` in `data/machines.json`). E öffnet ihn wie
 eine Lagertruhe, der Balken über ihr zeigt den Füllstand. Ist er voll, wird Weiteres vernichtet, damit die Bänder nicht stocken.
 
-In Welten ab 1.0 (Regelwerk 5) zählt als Lieferung nur, was eine offene Quest, die laufende Forschung oder der Appetit der
-gerade verlangten Stufe braucht, und höchstens diese Menge (`will` in `scripts/fabrik.gd`), auch bei vollem Vorrat. Von Hand
-Eingelagertes zählt nicht. Den Dank der vorigen Stufe schaltet man bei ihr mit E unter „Einstellungen“ ein.
+In Welten ab 1.0 (Regelwerk 5) zählt als Lieferung nur, was die laufende Stufe, eine offene Quest oder die laufende Forschung
+braucht, und höchstens diese Menge (`will` in `scripts/fabrik.gd`), auch bei vollem Vorrat. Von Hand Eingelagertes zählt nicht.
 
 ## Quests
 
@@ -184,7 +187,7 @@ und hüpfen auf die Spieler zu: **Kirschtomaten** (klein, schnell), **Tomaten** 
 Ketchup fallen.
 
 * **Leben:** 100. Nach 6 Sekunden ohne Treffer kommt es langsam zurück, Essen (H) heilt sofort.
-  Wer stirbt, wacht am eigenen Bett (sonst am Start) wieder auf; ein Viertel des Inventars bleibt an der Stelle liegen.
+  Wer stirbt, wacht am eigenen Bett (sonst am Start) wieder auf und behält die ganze Tasche.
 * **Haus + Bett:** Das Bett muss in einem geschlossenen Raum stehen – Wände, Dach und Boden aus irgendetwas Festem
   (Mauer, Gelände, Maschinen, Türen), Innenraum bis etwa 7000 Zellen. Eine Höhle zählt auch. Ist der Raum offen,
   zeigt ein rotes Kreuz, wo das Loch ist. Tomaten springen gut 13 Zellen hoch – höhere Wände halten sie draußen.
@@ -304,7 +307,9 @@ Aufbau:
 | `scripts/builder.gd` | Abriss, Kopieren/Einfügen, Rückgängig |
 | `scripts/evolution.gd` | Stufen der Kartoffel, Regelwerk der Welt, Fressen, Erde wegdrücken |
 | `scripts/tipps.gd` | Hinweise über der Figur |
-| `scripts/fabrik.gd` | tiefe Adern, Durchsatzmessung, Appetit der Mutterpotato |
+| `scripts/fabrik.gd` | tiefe Adern, Durchsatzmessung, Mengen und Appetit der Mutterpotato |
+| `scripts/klartext.gd` | Schilder wie „Kohle fehlt“ an stehenden Maschinen |
+| `scripts/wegzeichen.gd` | Wegpunkte und Pfeil zum nächsten Schritt |
 | `scripts/fabrikansicht.gd` | Fabrikansicht (Alt) |
 | `scripts/antrieb.gd` | Wind- und Wasserrad, Baumfarm, zielende Werfer, Blattkrone |
 | `scripts/karte.gd` | Karte (M) |

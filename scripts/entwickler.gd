@@ -149,7 +149,7 @@ func springe(evo: int, t: int) -> void:
 		game.evo.futter = game.evo.need(evo)
 	game.evo.setze_frei(true)
 	game.tier = clampi(t, 0, game.stufen())
-	game.fabrik.satt = 0.0
+	game.fabrik.gefressen = {}
 	# Ziele der alten Regeln zählen Lieferungen: sonst stiege die nächste Lieferung gleich wieder auf
 	for i in range(game.tier, game.stufen()):
 		if game.fabrik.appetit(i).is_empty():

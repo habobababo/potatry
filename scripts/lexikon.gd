@@ -382,7 +382,7 @@ func _material(id: int) -> void:
 		_zeile(["Baustoff für:"] + bau.map(func(t): return "k:" + str(t)))
 	var dinge: Array = []
 	for k in game.tool_list():
-		if Defs.tool_cost(k, game.evo.regeln).has(key):
+		if Defs.tools[k].get("cost", {}).has(key) or Defs.tool_cost_boss(k, game.evo.regeln).has(Defs.mid(key)):
 			dinge.append(Defs.tools[k].name)
 	for k in Defs.weapon_order:
 		if Defs.weapons[k].get("cost", {}).has(key):
@@ -399,9 +399,9 @@ func _material(id: int) -> void:
 	if not forschung.is_empty():
 		_text("Forschung (T): " + ", ".join(forschung.map(func(k): return Defs.tech[k].name)))
 	for i in game.stufen():
-		var a: Dictionary = game.fabrik.appetit(i) if game.fabrik.neu() else game.stufe_daten(i).get("goal", {})
+		var a: Dictionary = game.fabrik.menge(i) if game.fabrik.neu() else game.stufe_daten(i).get("goal", {})
 		if a.has(key):
-			_zeile([Icons.machine("mutterknolle"), "Mutterpotato, Stufe %d (%s): %d%s%s" % [i + 1, game.stufe_daten(i).name, int(a[key]), " pro Minute" if game.fabrik.neu() else " insgesamt", ", geschafft" if i < game.tier else ""]])
+			_zeile([Icons.machine("mutterknolle"), "Mutterpotato, Stufe %d (%s): %d%s" % [i + 1, game.stufe_daten(i).name, int(a[key]), ", geschafft" if i < game.tier else ""]])
 	if _seite.get_child_count() > start:
 		var t := _titel("Dafür brauchst du es")
 		_seite.move_child(t, start)
@@ -456,6 +456,9 @@ func _vorlage(key: String) -> void:
 
 
 func _gesperrt(key: String) -> String:
+	var quest := str(game.quests.gesperrt_von().get(key, ""))
+	if quest != "":
+		return "Noch gesperrt: frei mit der Quest „%s“." % Defs.quests[quest].name
 	for i in game.stufen():
 		if key in game.stufe_daten(i).get("unlock", []):
 			return "Noch gesperrt: frei ab Stufe %d der Mutterpotato (%s)." % [i + 1, game.stufe_daten(i).name]

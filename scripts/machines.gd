@@ -474,6 +474,10 @@ func _tick_lager(m: Dictionary) -> void:
 const WARN_TEXT := ["", "Kohle fehlt", "Verstopft – die Ausgabe ist blockiert", "Bohrloch leer – hier gibt es nichts mehr", "Voll", "Keine Flüssigkeit darunter", "Wasser fehlt", "Antrieb fehlt: Dampfkessel, Rad oder Strommast in die Nähe bauen", "Zu wenig Strom: mehr Generatoren oder Antrieb bauen", "Kein Bahnhof nimmt die Ladung: Stützen, Filter und Platz prüfen", "Keine Manakristall-Ader darunter", "Kein freier Himmel über der Rampe", "Kein Empfänger in dieser Farbe", "Eingefroren: Das ganze Netz muss in der Nähe von Ofen, Kessel, Manaherd oder Heizung liegen", "Die Strecke ist voll: Am Ziel holt niemand ab"]
 
 
+## Dasselbe in zwei, drei Wörtern für die Schilder an den Maschinen
+const WARN_KURZ := ["", "Kohle fehlt", "Ausgang verstopft", "Loch leer", "Voll", "Nichts zu pumpen", "Wasser fehlt", "Antrieb fehlt", "Zu wenig Strom", "Kein Ziel", "Keine Ader", "Kein Himmel", "Kein Empfänger", "Eingefroren", "Strecke voll"]
+
+
 ## Was fehlt der Maschine? 0 = nichts, sonst Nummer in WARN_TEXT
 func _trouble(m: Dictionary) -> int:
 	var stuck: bool = world.tick - int(m.get("mv", 0)) > 110

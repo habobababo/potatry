@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.7.0 – 19.12.2026
+
+Das Spiel ist deutlich einfacher geworden, vor allem am Anfang.
+
+* **Bauteile kommen nach und nach:** Neue Welten beginnen mit Förderband, Mauer und Werkbank. Jede Quest bringt danach ein
+  bis drei neue Teile. Gesperrte Teile sind im Baufenster ausgeblendet, die Suche findet sie und nennt die Quest.
+  Bestehende Welten behalten alles, was schon frei war.
+* **Mengen statt Tempo:** Die Mutterpotato will auf jeder Stufe eine feste Menge, zum Beispiel 200 Eisen. Der Balken sinkt
+  nie. Es zählt alles, was auf Bändern ankommt, auch schon während anderer Quests. Gilt auch in bestehenden Welten.
+* **Ein nächster Schritt:** Oben rechts steht nur noch, was gerade dran ist, und was dafür fehlt. Ein Pfeil zeigt hin, und
+  das passende Bauteil leuchtet in der Leiste. Eigene Wegpunkte gehen vor.
+* **Neue Bauteile liegen gleich auf der Leiste**, auf dem ersten freien Platz.
+* **Ein Buch für alles:** Tab öffnet und schließt es. Forschung, Fähigkeiten und Baupläne erscheinen darin erst, wenn du sie
+  brauchst. Die bisherigen Tasten gehen weiter.
+* **Einstellungen in zwei Stufen:** Maschinen zeigen zuerst nur das Wichtigste. Gewicht, Takt, Streuung, Funkfarbe und
+  Ähnliches stehen unter „Mehr“. Ausgänge des Verteilers lassen sich direkt schließen.
+* **Klartext an Maschinen:** Steht eine Maschine, steht der Grund daran, etwa „Kohle fehlt“ oder „Ausgang verstopft“.
+* **Bosse sind freiwillig:** Sie sind jetzt Nebenquests. Alle Spitzhacken gibt es auch ohne sie, mit Beute vom Boss aber viel
+  billiger. Das Erdherz verlangt statt Bossbeute Manakristalle, Gold, Manalinsen und Treibstoff.
+* **Kein Verlust beim Tod:** Du wachst am Bett oder am Start auf und behältst die ganze Tasche, in jeder Welt.
+* **Gemütlich:** Beim Erstellen einer Welt oder im Pausenmenü wählbar. Nachts kommen keine Tomaten, die Mutterpotato und die
+  Quests verlangen die Hälfte.
+* **Von selbst aufsammeln (Optionen):** Loses Material neben der Figur wandert in die Tasche, solange du die Spitzhacke
+  hältst. Was an Maschinen liegt, bleibt liegen. Ab Werk aus.
+* **Behoben:** Die Fabrikansicht (Alt) kam mit eingefrorenen Pumpen und vollen Frachtstrecken nicht zurecht.
+
 ## 1.6.2 – 19.12.2026
 
 * **Freie Sicht beim Bauen:** Mit dem Bauraster (L) verschwinden Ziel, Tasche, Uhr, Figur und Hinweise, und die Leiste wird

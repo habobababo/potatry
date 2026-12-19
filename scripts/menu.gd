@@ -13,6 +13,7 @@ var _back := ""                # Seite für Zurück/Esc ("" = keine)
 var _use_save := false
 var _world_name := ""
 var _seed_text := ""
+var _gemuetlich := false
 var _save := ""
 var _via := "steam"            # Hosten über "steam" oder "enet"
 var _code := ""
@@ -613,6 +614,14 @@ func _page_options() -> void:
 		_store("spiel", "autosave", stufen[i][0])
 		Defs.lade_anzeige())
 	ar.add_child(ao)
+	var sa := CheckBox.new()
+	sa.text = "Loses Material neben der Figur von selbst aufsammeln"
+	sa.tooltip_text = "Nur mit der Spitzhacke in der Hand. Was an Maschinen liegt, bleibt liegen. E halten geht weiterhin."
+	sa.button_pressed = Defs.auto_sammeln
+	sa.toggled.connect(func(on):
+		_store("spiel", "auto_sammeln", on)
+		Defs.lade_anzeige())
+	_content.add_child(sa)
 	var au := CheckBox.new()
 	au.text = "Beim Start nach Updates suchen"
 	au.button_pressed = bool(_cfg.get_value("update", "auto_check", true))
@@ -787,6 +796,12 @@ func _world_picker() -> void:
 	else:
 		_edit(_content, "Weltname (optional)", _world_name, func(t): _world_name = t)
 		_edit(_content, "Seed (leer = zufällig)", _seed_text, func(t): _seed_text = t)
+		var g := CheckBox.new()
+		g.text = "Gemütlich: nachts keine Tomaten, halbe Mengen"
+		g.tooltip_text = "Für alle, die in Ruhe bauen wollen. Truhen werden trotzdem bewacht. Im Pausenmenü jederzeit umschaltbar."
+		g.button_pressed = _gemuetlich
+		g.toggled.connect(func(an): _gemuetlich = an)
+		_content.add_child(g)
 
 
 ## Karte einer gespeicherten Welt: Vorschaubild, Name, Zeitalter, Tag und Spielzeit
@@ -960,6 +975,7 @@ func _los(how: String) -> void:
 		var s := _seed_text.strip_edges()
 		if s != "":
 			Net.session.seed = int(s) if s.is_valid_int() else absi(s.hash()) % 999999 + 1
+		Net.session.gemuetlich = _gemuetlich
 		Net.session.save_name = _world_name.strip_edges().validate_filename()
 	match how:
 		"offline":

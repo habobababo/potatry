@@ -235,9 +235,6 @@ func _greif() -> float:
 func _klick(pos: Vector2) -> void:
 	var wz: Control = hud.wegzeichen
 	var at := _zelle(pos)
-	if wz.tod.x >= 0.0 and at.distance_to(wz.tod) <= _greif():
-		wz.folge_tod()
-		return
 	var i: int = wz.naechster(at, _greif())
 	if i >= 0:
 		wz.folge(i)
@@ -314,13 +311,10 @@ func _wegpunkte(an: Callable, font: Font) -> void:
 		_feld.draw_circle(p + Vector2(0, -8), 4.5, col)
 		_feld.draw_line(p + Vector2(0, -3), p, col, 2.0)
 		_text(font, p + Vector2(-80, -17), str(q.name), 160, 12)
-	if wz.tod.x >= 0.0:
-		var p: Vector2 = an.call(wz.tod.x, wz.tod.y)
-		if wz.tod_folgen:
-			_feld.draw_circle(p, 11.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006), Color("#ff6a5a", 0.45))
-		_feld.draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), Color("#ff6a5a"), 3.0)
-		_feld.draw_line(p + Vector2(-5, 5), p + Vector2(5, -5), Color("#ff6a5a"), 3.0)
-		_text(font, p + Vector2(-80, -12), "Todesort", 160, 12)
+	var s: Dictionary = wz._schritt
+	if not s.is_empty() and wz.ziel < 0:
+		var p: Vector2 = an.call(s.x, s.y)
+		_feld.draw_arc(p, 14.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006), 0.0, TAU, 32, Color(str(s.farbe)), 2.5, true)
 
 
 ## Schichten, für die die eigene Spitzhacke nicht reicht, bleiben auf der Karte dunkel

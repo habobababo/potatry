@@ -154,8 +154,13 @@ func _karte(k: String, q: Dictionary, fertig: bool) -> Control:
 	return p
 
 
-## Ganze Quest als Text. kurz = für die Ecke oben rechts
-func text(k: String, kurz: bool = false) -> String:
+func erklaerung(k: String) -> String:
+	var q: Dictionary = Defs.quests[k]
+	return str(q.get("text_gemuetlich", q.get("text", "")) if game.evo.gemuetlich else q.get("text", ""))
+
+
+## Ganze Quest als Text
+func text(k: String) -> String:
 	var q: Dictionary = Defs.quests[k]
 	var t := "[b]%s[/b]\n" % q.name
 	var ziele: Array = q.get("ziele", [])
@@ -163,7 +168,9 @@ func text(k: String, kurz: bool = false) -> String:
 		var ist: int = game.quests.wert(k, i)
 		var n: int = game.quests.soll(ziele[i])
 		t += "[color=%s]%s %s%s[/color]\n" % ["#7fd16b" if ist >= n else "#ffffff", "✓" if ist >= n else "•", game.quests.ziel_text(ziele[i]), "  %d / %d" % [ist, n] if game.quests.mit_zahl(ziele[i]) and ist < n else ""]
-	t += "[color=#c8c6cc]%s[/color]" % q.get("text", "")
-	if not kurz and q.has("lohn"):
+	t += "[color=#c8c6cc]%s[/color]" % erklaerung(k)
+	if game.quests.schaltet() and q.has("frei"):
+		t += "\n[color=#9fd8ff]Neu zum Bauen: %s[/color]" % ", ".join(q.frei.map(func(m): return str(Defs.machines.get(m, {}).get("name", m))))
+	if q.has("lohn"):
 		t += "\n[color=#%s]Belohnung: %s[/color]" % [Style.GOLD.to_html(false), Defs.ids_text(Defs._ids(q.lohn, 1))]
 	return t

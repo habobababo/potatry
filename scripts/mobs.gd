@@ -47,7 +47,7 @@ func def(m: Dictionary) -> Dictionary:
 # ---------------------------------------------------------------- Host: Ablauf
 
 func tick() -> void:
-	if game.is_night() and game.sterne.daheim():
+	if game.is_night() and game.sterne.daheim() and not game.evo.gemuetlich:
 		_spawn_t -= 1
 		if _spawn_t <= 0:
 			var n: int = maxi(1, game.players.size())

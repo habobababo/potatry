@@ -15,6 +15,7 @@ var regeln := 2
 var stufe := 0
 var futter := 0              # gefressene Wildknollen (Zellen)
 var frei := false            # Entwickler: Bauen kostet nichts (entwickler.gd)
+var gemuetlich := false      # keine Tomaten in der Nacht, die Mutterpotato und die Quests verlangen die Hälfte
 var _t := 0
 var _ram_at := {}            # Spieler-ID -> Tick
 var _hit_at := {}            # Gegner-ID -> Tick
@@ -29,7 +30,7 @@ func springt() -> bool:
 
 
 func need(s: int) -> int:
-	return int(Defs.evolution[s].get("need", 0)) if s < Defs.evolution.size() else 0
+	return int(Defs.evolution[s].get("need", 0)) / (2 if gemuetlich else 1) if s < Defs.evolution.size() else 0
 
 
 func stufe_name(s: int) -> String:
@@ -37,7 +38,7 @@ func stufe_name(s: int) -> String:
 
 
 func stand() -> Array:
-	return [regeln, stufe, futter, frei]
+	return [regeln, stufe, futter, frei, gemuetlich]
 
 
 func setze(a: Array) -> void:
@@ -45,6 +46,7 @@ func setze(a: Array) -> void:
 	stufe = int(a[1])
 	futter = int(a[2])
 	setze_frei(a.size() > 3 and bool(a[3]))
+	gemuetlich = a.size() > 4 and bool(a[4])
 
 
 func setze_frei(an: bool) -> void:
