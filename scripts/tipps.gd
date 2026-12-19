@@ -113,7 +113,7 @@ func _process(dt: float) -> void:
 	if _jetzt == "":
 		return
 	_seit += dt
-	visible = _seit > 0.6 and not game.hud.fabrikansicht.visible   # läge sonst über den Schildern
+	visible = _seit > 0.6 and not hud.schlank and not game.hud.fabrikansicht.visible   # läge sonst über den Schildern
 	modulate.a = clampf((_seit - 0.6) * 4.0, 0.0, 1.0)
 	reset_size()
 	var at: Vector2 = game.local.get_global_transform_with_canvas() * Vector2(0, -32)

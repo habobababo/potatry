@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2 – 19.12.2026
+
+* **Freie Sicht beim Bauen:** Mit dem Bauraster (L) verschwinden Ziel, Tasche, Uhr, Figur und Hinweise, und die Leiste wird
+  klein. Kosten stehen in einer Zeile. Leben erscheint nur, wenn du verletzt bist, die Uhr nur abends und nachts. Öffnest du
+  ein Fenster wie das Inventar, ist alles wieder da.
+
 ## 1.6.1 – 19.12.2026
 
 * **Loses Material stört beim Bauen nicht mehr:** Maschinen, Bänder, Rohre, Mauern, Setzlinge und Baupläne lassen sich

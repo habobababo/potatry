@@ -260,6 +260,9 @@ func _ready() -> void:
 			_test_boss = a.substr(7)
 		if a == "--schau":
 			_test_schau = true
+		if a.begins_with("--raster="):
+			raster.an = true       # --raster=band: Bauansicht mit diesem Werkzeug (für Bildschirmfotos)
+			_test_tool = a.substr(9)
 		if a == "--ohne-hud":
 			hud.visible = false
 		if a.begins_with("--pos="):
@@ -565,6 +568,7 @@ var _test_boss := ""        # --boss=ruebrecht | kuerbrand | zwiebold | raum
 var _test_schau := false          # --schau: alle Maschinen und Gegner über dem Start aufbauen
 var _test_vorlagen: RefCounted = null   # --vorlagen: alle Vorlagen bauen und prüfen (scripts/vorlagentest.gd)
 var _test_figuren := false        # --figuren: alle Figuren nebeneinander zeigen
+var _test_tool := ""
 var _test_pos := Vector2(-1, -1)   # --pos=X,Y (Zellen): Spieler für Bildschirmfotos dorthin setzen
 var _shot_frame := 0
 
@@ -849,6 +853,9 @@ func _process(dt: float) -> void:
 	world.render_dirty()
 	_update_daylight()
 	if local:
+		if _test_tool != "" and _frame >= 20:
+			set_tool(_test_tool)
+			_test_tool = ""
 		if _test_pos.x >= 0.0:
 			local.position = _test_pos * CELL
 			local.vel = Vector2.ZERO

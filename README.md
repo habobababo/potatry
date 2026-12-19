@@ -22,7 +22,7 @@ Engine: **Godot 4.8** (GDScript, Compatibility-Renderer).
 | Tab | Inventar: Material, Maschinen, Waffen und Werkzeuge auf die Leiste ziehen (oder anklicken und 1–9 drücken) · Rechtsklick leert einen Platz |
 | 1–9 | Platz der Leiste benutzen (am Anfang leer) · 0 / Esc = zurück zur Spitzhacke |
 | Strg + 1–9 / ^ | Reiter der Leiste wählen / zum nächsten belegten Reiter |
-| L | Bauraster ein und aus |
+| L | Bauraster ein und aus, dabei schrumpft das HUD |
 | Klicken und ziehen | **Förderband**, **Aufzug** und **Mauer** als Linie bauen |
 | Mittelklick | Pipette: Maschine unter der Maus samt Einstellungen zum Bauen wählen |
 | V / B | Einstellungen einer Maschine merken / auf gleiche übertragen (B halten und darüberfahren) |

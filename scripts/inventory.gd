@@ -10,7 +10,7 @@ const SEITEN := 9
 const FILE := "user://leiste.cfg"
 const ACTIONS := {
 	"*hacke": ["Spitzhacke", "0 / Esc", "", "Abbauen."],
-	"*raster": ["Bauraster", "L", "raster", "Blendet ein Raster ein. Solange es an ist, rastet beim Bauen alles ein."],
+	"*raster": ["Bauraster", "L", "raster", "Blendet ein Raster ein. Solange es an ist, rastet beim Bauen alles ein, und die Anzeigen machen Platz."],
 	"*bearbeiten": ["Bearbeiten", "X", "ausschneiden", "Menü zum Ausschneiden, Kopieren, Einfügen und Abreißen."],
 }
 
@@ -502,7 +502,7 @@ func refresh() -> void:
 
 
 func _update_bar() -> void:
-	var sig := "%s|%s|%s|%d|%s|%d|%s" % [str(slots), visible, game.my_pick, sel, Defs.pad.active, seite, range(SEITEN).map(_leer)]
+	var sig := "%s|%s|%s|%s|%d|%s|%d|%s" % [hud.schlank, str(slots), visible, game.my_pick, sel, Defs.pad.active, seite, range(SEITEN).map(_leer)]
 	for e in slots:
 		sig += "|%s%s" % [_active(e), e == "" or _usable(e)]
 	if sig != _bar_sig:
@@ -519,7 +519,8 @@ func _update_bar() -> void:
 		if Defs.pad.active:
 			bar.add_child(_shoulder("RB"))
 	_update_counts(_bar_counts)
-	bar_hint.visible = visible or slots.all(func(e): return e == "")
+	reiter.visible = not hud.schlank
+	bar_hint.visible = not hud.schlank and (visible or slots.all(func(e): return e == ""))
 	if Defs.pad.active:
 		bar_hint.text = "LB/RB Platz wählen · A belegen · X leeren · B schließen" if visible else "Dieser Reiter ist leer – Y öffnet das Baumenü zum Belegen"
 		return
@@ -572,6 +573,9 @@ func _slot_button(i: int) -> Button:
 	if e != "":
 		tip = _text(e)
 	var b: Button = hud._hot_button(str(i + 1), _icon(e) if e != "" else null, tip, _active(e), func(): _slot_clicked(i))
+	if hud.schlank:
+		b.custom_minimum_size = Vector2(32, 32)
+		b.add_theme_constant_override("icon_max_width", 24)
 	if e.begins_with("mat:"):
 		_bar_counts.append([_count_label(b), Defs.mid(e.substr(4))])
 	if i == sel:

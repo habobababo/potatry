@@ -72,6 +72,11 @@ var _bau_label: RichTextLabel
 var fabrikansicht: Control
 var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
 var _evo_bar: ProgressBar
+var schlank := false           # Bauraster an (L): fast kein HUD, kleine Leiste
+var _inv_panel: PanelContainer
+var _hb_panel: PanelContainer
+var _hp_row: HBoxContainer
+var _hp_bild: PanelContainer
 
 
 const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · auf Werkbank oder Truhe: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen · U: in Truhen einräumen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · C Fähigkeiten · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe\n(Standardbelegung – eigene Tasten unter Optionen im Hauptmenü)"
@@ -96,6 +101,7 @@ func _ready() -> void:
 	inv_panel.add_child(_inv_label)
 	root.add_child(inv_panel)
 	_arm_panels.append(inv_panel)
+	_inv_panel = inv_panel
 
 	# Ziel oben rechts
 	_goal_panel = _panel(Vector2(0, 10))
@@ -143,6 +149,7 @@ func _ready() -> void:
 	hb_box.add_child(bar)
 	root.add_child(hb_panel)
 	_arm_panels.append(hb_panel)
+	_hb_panel = hb_panel
 
 	_bau_panel = PanelContainer.new()
 	_bau_panel.add_theme_stylebox_override("panel", _style(0.85))
@@ -213,6 +220,8 @@ func _ready() -> void:
 	med.add_theme_stylebox_override("panel", Style.kasten("platz_normal"))
 	med.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	med.add_child(_portrait)
+	_hp_row = hp_row
+	_hp_bild = med
 	hp_row.add_child(med)
 	# darunter Mana und Erfahrung, links daneben die Stufe
 	var balken := VBoxContainer.new()
@@ -746,7 +755,7 @@ func blocks_mouse() -> bool:
 ## Schildchen neben der Maus: welches Material dort lose liegt, fließt oder auf dem Band fährt
 func _update_maus_info() -> void:
 	var z: Array = []
-	if game.initialized and game.local != null and not blocks_mouse() and not (Defs.pad.active and Defs.pad.stick_aim):
+	if game.initialized and game.local != null and not (schlank and Defs.machines.has(game.tool)) and not blocks_mouse() and not (Defs.pad.active and Defs.pad.stick_aim):
 		z = game.maus_material()
 	_maus_info.visible = not z.is_empty()
 	if z.is_empty():
@@ -759,15 +768,37 @@ func _update_maus_info() -> void:
 	_maus_info.position = Vector2(minf(p.x, view.x - _maus_info.size.x - 4), minf(p.y, view.y - _maus_info.size.y - 4))
 
 
+## Bauraster an: Ziel, Tasche, Uhr und Figur verschwinden, die Leiste wird klein. Fenster zeigen wieder alles.
+func _pruefe_schlank() -> void:
+	var s: bool = game.initialized and game.raster.an and game.evo.arme() and not _reiter.visible
+	if s == schlank:
+		return
+	schlank = s
+	_refresh = 0.0             # sofort umschalten
+	_hb_panel.modulate.a = 0.75 if s else 1.0
+	_hb_panel.offset_top = -4 if s else -10
+	_hb_panel.offset_bottom = _hb_panel.offset_top
+	for p in [_bau_panel, _build_panel]:
+		p.offset_top = -62 if s else -130
+		p.offset_bottom = p.offset_top
+	_bau_label.autowrap_mode = TextServer.AUTOWRAP_OFF if s else TextServer.AUTOWRAP_WORD_SMART
+	_bau_label.custom_minimum_size.x = 10 if s else 440
+	_hp_bild.visible = not s
+	_stufe_label.visible = not s
+	_xp_bar.visible = not s
+	wegzeichen.visible = not s
+
+
 func _process(dt: float) -> void:
-	_update_maus_info()
 	_update_reiter()
+	_pruefe_schlank()
+	_update_maus_info()
 	_toast.visible = _toast_t > 0.0
 	if _toast_t > 0.0:
 		_toast_t -= dt
 		_toast.modulate.a = clampf(_toast_t, 0.0, 1.0)
 		# bei offenem Fenster direkt unter den Reitern, damit Leiste und Fenster frei bleiben
-		_toast.position.y = 76.0 if _reiter.visible else 136.0
+		_toast.position.y = 76.0 if _reiter.visible else 60.0 if schlank else 136.0
 	if _help_t > 0.0:
 		_help_t -= dt
 		if _help_t <= 0.0:
@@ -786,8 +817,8 @@ func _process(dt: float) -> void:
 	_pruefe_zeitalter()
 	var arme: bool = game.evo.arme()
 	for p in _arm_panels:
-		p.visible = arme
-	_perk_label.visible = arme
+		p.visible = arme and not (schlank and p == _inv_panel)
+	_perk_label.visible = arme and not schlank
 	_update_inv()
 	_update_bau()
 	_update_goal()
@@ -838,10 +869,15 @@ func _update_inv() -> void:
 func _update_bau() -> void:
 	var r := _bau_label
 	var zeigt: bool = game.evo.arme() and pad_window() == null and (game.tool == "*waffe" and Defs.weapons.has(game.weapon) or Defs.machines.has(game.tool))
+	if schlank and game.tool == "*waffe":
+		zeigt = false
 	_bau_panel.visible = zeigt
 	if not zeigt:
 		return
 	r.clear()
+	if schlank:
+		_bau_kurz(r)
+		return
 	if game.tool == "*waffe" and Defs.weapons.has(game.weapon):
 		var w: Dictionary = Defs.weapons[game.weapon]
 		r.add_image(Icons.weapon(game.weapon), 24, 24)
@@ -920,6 +956,28 @@ func _update_bau() -> void:
 			r.add_text(("Winkel %d° (Steuerkreuz links)" if Defs.pad.active else "Winkel %d° (R / Strg+Rad)") % game.build_angle)
 
 
+## Eine Zeile statt der Karte: was man baut, was es kostet und was fehlt
+func _bau_kurz(r: RichTextLabel) -> void:
+	var g: Dictionary = game.machines.ghost
+	var brauch: Dictionary = g.get("cost", {}) if g.has("plan") else Defs.cost_ids(game.tool)
+	var vr: Dictionary = game.mein_vorrat()
+	r.add_text(str(Defs.machines[game.tool].name))
+	for id in brauch:
+		var fehlt := int(brauch[id]) - int(vr.get(id, 0))
+		r.add_text("  ")
+		r.add_image(Icons.mat(id), 16, 16)
+		r.push_color(Color("#ff8a7a") if fehlt > 0 else Color.WHITE)
+		r.add_text(" %d" % int(brauch[id]) + (" (fehlen %d)" % fehlt if fehlt > 0 else ""))
+		r.pop()
+	if Defs.machines[game.tool].behavior == "werfer":
+		r.add_text("  %d°" % game.build_angle)
+	# fehlendes Material steht schon rot bei den Kosten
+	if str(g.get("why", "")) != "" and game._has(vr, brauch):
+		r.push_color(Color("#ff8a7a"))
+		r.add_text("  " + str(g.why))
+		r.pop()
+
+
 func _update_top() -> void:
 	var night: bool = game.is_night()
 	var icon := "☾" if night else "☀"
@@ -930,12 +988,14 @@ func _update_top() -> void:
 	elif game.can_sleep():
 		t += "  ·  Bald wird es dunkel"
 	_clock.text = t
+	_clock.visible = not schlank or night or game.can_sleep()      # vor der Nacht wird auch beim Bauen gewarnt
 	_clock.add_theme_color_override("font_color", Color("#c9d4ff") if night else Color("#fff3c4"))
 	if game.local:
 		_hp_bar.max_value = game.max_hp()
 		_hp_bar.value = game.local.hp
 		_hp_label.text = "%d / %d" % [int(ceil(game.local.hp)), int(game.max_hp())]
 		_update_held()
+		_hp_row.visible = not schlank or game.local.hp < game.max_hp()
 		if game.local.figur != _figur_shown:
 			_figur_shown = game.local.figur
 			var d: Dictionary = Defs.charaktere.get(_figur_shown, {})
@@ -962,7 +1022,9 @@ func _quest_text(haupt: bool) -> String:
 
 
 func _update_goal() -> void:
-	_goal_panel.visible = not _cfg_panel.visible
+	_goal_panel.visible = not _cfg_panel.visible and not schlank
+	if schlank:
+		return
 	var t := ""
 	var evo: Node = game.evo
 	_evo_bar.visible = not evo.arme()
@@ -1902,7 +1964,7 @@ func _update_held() -> void:
 	var h: Node = game.held
 	var m: Dictionary = h.mein
 	var frei: bool = h.mein_frei()
-	_mana_bar.get_parent().visible = frei
+	_mana_bar.get_parent().visible = frei and not schlank
 	if frei:
 		_mana_bar.max_value = maxf(1.0, float(m.get("mana_max", 1)))
 		_mana_bar.value = float(m.get("mana", 0))
@@ -1915,6 +1977,6 @@ func _update_held() -> void:
 	_stufe_label.text = str(int(m.get("stufe", 1))) + ("+" if pkt > 0 else "")
 	_stufe_label.tooltip_text = "Stufe %d%s · C öffnet die Fähigkeiten" % [int(m.get("stufe", 1)), " · %d freie Punkte" % pkt if pkt > 0 else ""]
 	var bs: Array = h.meine_buffs()
-	_buff_label.visible = not bs.is_empty()
+	_buff_label.visible = not bs.is_empty() and not schlank
 	if not bs.is_empty():
 		_buff_label.text = "  ".join(bs.map(func(b): return "%s %d s" % [b[0], ceili(b[1])]))
