@@ -515,15 +515,14 @@ func _draw() -> void:
 
 	# Wurzelbeine
 	for s in [-1.0, 1.0]:
-		var hip := c + Vector2(s * 2.2, 5.6)
+		var hip := c + Vector2(s * 2.3, 4.6)
 		var ph := _walk + (PI if s > 0 else 0.0)
 		var foot := Vector2(s * 2.6, 0.0)
 		if moving:
 			foot = Vector2(s * 1.4 + cos(ph) * 3.2, -maxf(0.0, sin(ph)) * 2.2)
 		if not roots.is_empty() or flags & 4:
 			foot = Vector2(s * 2.4 - clampf(_speed_x * 0.02, -3, 3), 1.0 + sin(_t * 5.0 + s) * 0.8)
-		_root_line(PackedVector2Array([hip, (hip + foot) * 0.5 + Vector2(s * 0.9, 0.4), foot]), 1.9, 1.0)
-		draw_line(foot, foot + Vector2(facing * 1.6, 0.0), root_col, 0.9)
+		_glied(hip, (hip + foot) * 0.5 + Vector2(s * 1.3, 0.2), foot + Vector2(0, -0.6), 1.5, 1.0, [Vector2(-1.5, 0.1), Vector2(0.2, 0.3), Vector2(1.7, 0.1)], foot + Vector2(0, -0.5))
 
 	# Mana unter den Füßen beim Schweben
 	if flags & 4:
@@ -726,11 +725,24 @@ func _hold(tex: Texture2D, shoulder: Vector2, dir: Vector2, swing: float, grip: 
 
 ## kurzer Wurzelarm mit drei Fingerchen
 func _arm(from: Vector2, hand: Vector2) -> void:
-	var mid := (from + hand) * 0.5 + Vector2(0, 1.4)
-	_root_line(PackedVector2Array([from, mid, hand]), 1.9, 1.1)
+	var mid := (from + hand) * 0.5 + Vector2(0, 2.0)
 	var d := (hand - mid).normalized()
-	for k in [-0.7, 0.0, 0.7]:
-		draw_line(hand, hand + d.rotated(k) * 1.8, root_col, 0.7)
+	_glied(from, mid, hand, 1.35, 0.85, [d.rotated(-0.75) * 1.7, d * 1.9, d.rotated(0.75) * 1.7], hand)
+
+
+## rundes, zur Spitze dünneres Glied entlang eines Bogens, am Ende drei Zehen oder Finger
+func _glied(a: Vector2, m: Vector2, b: Vector2, r0: float, r1: float, enden: Array, an: Vector2) -> void:
+	for lage in 3:
+		var col: Color = [root_dark, root_col, root_col.lightened(0.22)][lage]
+		var dick: float = [0.42, 0.0, -0.62][lage]
+		var weg: Vector2 = Vector2(-0.22, -0.28) if lage == 2 else Vector2.ZERO
+		if lage < 2:
+			for e in enden:
+				for k in 3:
+					draw_circle(an + e * (k + 1) / 3.0, 0.62 - 0.1 * k + dick, col)
+		for k in 11:
+			var f := k / 10.0
+			draw_circle(a.lerp(m, f).lerp(m.lerp(b, f), f) + weg, maxf(lerpf(r0, r1, f) + dick, 0.2), col)
 
 
 ## ausgefahrene Wurzel bis zum Griff: schlängelt sich heraus und strafft sich, krallt sich mit Trieben fest
@@ -793,6 +805,14 @@ func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
 	elif eyes_closed or fmod(_t + peer_id % 3, 3.7) < 0.12:
 		face = "zu"
 	var tex := Icons.art("figur_%s_%s" % [bild, face])
+	# als Knolle noch ohne Spross: eigenes Bild, bei Mods ohne dieses Bild das obere Stück weglassen
+	var ab := 0.0
+	if game != null and not game.evo.springt():
+		var kn := Icons.art("figur_%s_knolle_%s" % [bild, face])
+		if kn:
+			tex = kn
+		else:
+			ab = 0.293
 	if tex == null:
 		_draw_body_old(c, facing, eyes_closed)
 		return
@@ -803,8 +823,6 @@ func _draw_body(c: Vector2, facing: float, eyes_closed: bool) -> void:
 	if facing < 0.0:
 		draw_set_transform_matrix(_xf * Transform2D(Vector2(-1, 0), Vector2(0, 1), Vector2(2.0 * c.x, 0)))
 	var rect := Rect2(c.x - 11.0, c.y - 13.0, 22.0, 22.0)
-	# als Knolle noch ohne Spross: oberes Stück des Bildes weglassen
-	var ab := 0.293 if game != null and not game.evo.springt() else 0.0
 	_teil(tex, rect, ab, Color(1.0, 1.0 - 0.45 * hurt, 1.0 - 0.5 * hurt))
 	var glanz := Icons.art("figur_%s_glanz" % bild)
 	if glanz:

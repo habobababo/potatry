@@ -4,31 +4,31 @@
 	"charaktere": {
 		"rissling": {
 			"name": "Rissling", "text": "Die erste Knolle, die das Mana geweckt hat. Ihre Schale ist voller leuchtender Risse.",
-			"bild": "rissling", "wurzel": "#b5854f",
+			"bild": "rissling", "wurzel": "#a06c3c",
 			"perk": {"art": "entladung", "name": "Manaentladung", "text": "Wirst du getroffen, platzt Mana aus deinen Rissen: Gegner in der Nähe nehmen Schaden und fliegen zurück (alle 4 s).",
 				"radius": 22, "schaden": 9, "stoss": 2.2, "abklingzeit": 4}
 		},
 		"goldi": {
 			"name": "Goldi", "text": "Frisch angeschnitten und immer guter Laune. Wo Goldi kämpft, wird gegessen.",
-			"bild": "goldi", "wurzel": "#c79a5a",
+			"bild": "goldi", "wurzel": "#c99642",
 			"perk": {"art": "naehrend", "name": "Nahrhaft", "text": "Jeder Gegner, den du besiegst, heilt dich und alle Mitspieler in der Nähe.",
 				"heilung": 6, "radius": 70}
 		},
 		"wurzelbert": {
 			"name": "Wurzelbert", "text": "Alt, knorrig und mit einem Bart aus Wurzeln. Was er packt, lässt er nicht mehr los.",
-			"bild": "wurzelbert", "wurzel": "#9a6a3e",
+			"bild": "wurzelbert", "wurzel": "#80482f",
 			"perk": {"art": "wurzelgriff", "name": "Wurzelgriff", "text": "Nahkampftreffer fesseln Gegner mit Wurzeln (große nur halb so lang). Gefesselte nehmen von allen mehr Schaden.",
 				"dauer": 1.5, "bonus": 0.25}
 		},
 		"schaelbert": {
 			"name": "Schälbert", "text": "Tüftler mit Schutzbrille, der sich die Schale selbst abgezogen hat, um schneller zu sein.",
-			"bild": "schaelbert", "wurzel": "#8d6a9c",
+			"bild": "schaelbert", "wurzel": "#5f4588",
 			"perk": {"art": "schaelschuss", "name": "Schälschuss", "text": "Deine Schüsse durchschlagen einen Gegner und treffen den nächsten. Jeder dritte Schuss kostet keine Munition.",
 				"durchschlag": 1, "sparen": 0.35}
 		},
 		"basalt": {
 			"name": "Basalt", "text": "Ist zu lange neben der Mutterpotato gelegen und halb zu Stein geworden. Langsam im Denken, hart im Nehmen.",
-			"bild": "basalt", "wurzel": "#6a5d7c",
+			"bild": "basalt", "wurzel": "#836a54",
 			"perk": {"art": "panzer", "name": "Basaltpanzer", "text": "Du nimmst weniger Schaden. Nach einer Weile ohne Treffer wächst ein Kristallschild, der einen Treffer ganz abfängt.",
 				"schutz": 0.2, "schild_nach": 10}
 		}

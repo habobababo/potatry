@@ -1,6 +1,8 @@
 """Große, kachelbare Flächen fürs Gelände (1024 x 1024 = 256 Zellen) und die Waldkulissen am Horizont.
 Licht kommt von oben links und ist schon eingerechnet. R = Helligkeit (0.5 = unverändert), G = Akzent, B = Fuge (dunkel).
-blender -b -P welt.py -- [fels erde platten horizont]"""
+fels ist seit 19.12.2026 nur noch die alte Fassung: welt_fels*.png kommen aus fels_scan.py.
+erde liefert nur noch die Kiesel: danach immer fels_scan.py -- ORDNER erde laufen lassen.
+blender -b -P welt.py -- [erde platten horizont fels]"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, bpy
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "grafik")
@@ -152,5 +154,5 @@ def horizont():
         ges[b * HH:(b + 1) * HH, :, 0] = li; ges[b * HH:(b + 1) * HH, :, 3] = al
     sichern("welt_horizont", ges[..., 0], ges[..., 0], ges[..., 0], ges[..., 3], HW, HH * B)
 
-was = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["fels", "erde", "platten", "horizont"]
+was = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["erde", "platten", "horizont"]
 for w in was: globals()[w]()

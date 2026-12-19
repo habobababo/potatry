@@ -10,6 +10,9 @@ uniform sampler2D relief : filter_nearest;   // R = Körnung 0-3, B >= 128 nahe 
 uniform sampler2D farben : filter_nearest;   // 128 x 16: Zeilen 0-13 Töne, 14 Akzent, 15 Info (Muster*16, Leuchten, Art, 255 - 64*Merkmale)
 uniform sampler2D muster : filter_nearest;   // 512 x 512, 16 Kacheln zu 128 (= 32 Zellen)
 uniform sampler2D w_fels : filter_linear_mipmap, repeat_enable;
+uniform sampler2D w_fels2 : filter_linear_mipmap, repeat_enable;   // mittlere Tiefe
+uniform sampler2D w_fels3 : filter_linear_mipmap, repeat_enable;   // ganz unten
+uniform sampler2D w_laub : filter_linear_mipmap, repeat_enable;    // Blätter, 128 Zellen je Kachel
 uniform sampler2D w_erde : filter_linear_mipmap, repeat_enable;
 uniform sampler2D w_platten : filter_linear_mipmap, repeat_enable;
 uniform sampler2D licht0 : filter_linear, repeat_disable;   // Lichtkarte scharf
@@ -78,6 +81,17 @@ vec3 schicht(float y) {
 	return mix(t, vec3(0.96, 0.82, 1.03), smoothstep(0.68, 0.73, wob / h));
 }
 
+// Fels je Schicht: oben kantig, in der Mitte schräg geschichtet, unten dunkel und rau (Grenzen wie in schicht())
+vec4 felsbild(vec2 gp, float y) {
+	if (planet > 0) return texture(w_fels, gp);
+	float h = y / float(H), a = smoothstep(0.47, 0.53, h), b = smoothstep(0.68, 0.73, h);
+	if (a <= 0.0) return texture(w_fels, gp);
+	if (b >= 1.0) return texture(w_fels3, gp);
+	vec4 d = texture(w_fels2, gp);
+	if (a < 1.0) d = mix(texture(w_fels, gp), d, a);
+	return b > 0.0 ? mix(d, texture(w_fels3, gp), b) : d;
+}
+
 void fragment() {
 	vec2 welt = vec2(float(W), float(H));
 	vec2 p0 = UV * welt;                              // Zellen, stufenlos
@@ -87,7 +101,7 @@ void fragment() {
 	vec2 wob = vec2(vn(p0 * 0.75) + 0.5 * vn(p0 * 1.9 + 9.0), vn(p0 * 0.75 + 31.0) + 0.5 * vn(p0 * 1.9 + 43.0)) - 0.75;
 	float laubig = smoothstep(0.02, 0.2, l0.g);
 	int mitte = zelle(ivec2(floor(p0)));
-	float stark = mix((mitte >= 128 || mitte == 0) ? 0.75 : 0.0, 2.3, laubig);
+	float stark = mix((mitte >= 128 || mitte == 0) ? 0.75 : 0.0, 1.7, laubig);
 	vec2 p = p0 + wob * stark;
 	if (p.y > welt.y - 2.0) p = p0;
 	ivec2 c = ivec2(floor(p));
@@ -153,13 +167,11 @@ void fragment() {
 		if (laub) {
 			// Laub: Büschel mit Licht von oben links, innen und unten satt und dunkel
 			float h1 = texture(licht, luv + vec2(-7.0, -10.0) / welt).g, h2 = texture(licht, luv + vec2(4.0, 8.0) / welt).g;
-			float hell = clamp(0.46 + (h2 - h1) * 1.15, 0.0, 1.0);
-			vec4 d = mus(5, tp * 0.62 + wob * 3.0);
-			vec4 d2 = mus(5, tp * 0.33 + vec2(37.0, 11.0));
-			hell = clamp(hell + (d2.r - 0.5) * 1.5 + (d.r - 0.5) * 1.7 - 0.04, 0.0, 1.0);
-			vec3 dunkel = base * vec3(0.3, 0.42, 0.5), licht_f = min(base * vec3(1.3, 1.22, 0.95) + vec3(0.06, 0.06, 0.0), vec3(1.0));
-			col = mix(dunkel, base * 0.88, smoothstep(0.08, 0.46, hell));
-			col = mix(col, licht_f, smoothstep(0.5, 0.95, hell));
+			float hell = 0.5 + clamp((h2 - h1) * 0.95, -0.34, 0.3);
+			hell = clamp(hell + (texture(w_laub, p0 / 128.0).r - 0.5) * 1.15, 0.0, 1.0);
+			vec3 dunkel = base * vec3(0.34, 0.47, 0.5), licht_f = min(base * vec3(1.3, 1.22, 0.95) + vec3(0.06, 0.06, 0.0), vec3(1.0));
+			col = mix(dunkel, base * 0.88, smoothstep(0.02, 0.55, hell));
+			col = mix(col, licht_f, smoothstep(0.5, 1.0, hell));
 			col *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.3, dist));
 		} else if (pflanze) {
 			// Stämme und Halme: Rinde, rund beleuchtet
@@ -171,8 +183,8 @@ void fragment() {
 			col *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.22, dist));
 		} else {
 			if (fest && (stein || erde)) {
-				vec4 d = k == 9 ? texture(w_platten, gp) : (erde ? texture(w_erde, gp) : texture(w_fels, gp));
 				float gross = vn(p0 / 46.0) * 0.6 + vn(p0 / 17.0 + 7.0) * 0.4 - 0.5;
+				vec4 d = k == 9 ? texture(w_platten, gp) : (erde ? texture(w_erde, gp) : felsbild(gp, p0.y + gross * 26.0));
 				if (stein) {
 					col *= k == 9 ? vec3(1.0) : schicht(p0.y + gross * 26.0);
 					col *= 1.0 + gross * 0.34;
@@ -181,6 +193,42 @@ void fragment() {
 				col *= 1.0 + (d.r - 0.5) * (k == 9 ? 1.6 : (erde ? 1.4 : 1.25));
 				col = mix(col, col * vec3(0.36, 0.34, 0.5), d.b * (erde ? 0.6 : 0.5));
 				if (erde) col = mix(col, vec3(0.66, 0.6, 0.6) * (0.55 + d.r * 0.8), d.g * 0.8);
+				if (k != 9) {
+					// Krümel und Splitter: ein paar Zellen weit liegt das eine im anderen
+					vec2 str = vec2(vn(p0 * 0.62 + 11.0) + 0.5 * vn(p0 * 1.7), vn(p0 * 0.62 + 71.0) + 0.5 * vn(p0 * 1.7 + 33.0)) - 0.75;
+					int u = zelle(ivec2(floor(p0 + str * 9.0)));
+					if (u >= 128 && u != 255 && (u & 127) != m) {
+						int ku = musk(u); bool eu = ku == 0 || ku == 11;
+						if (eu != erde && (eu || ku == 2 || ku == 3)) {
+							vec3 cu = texelFetch(farben, ivec2(u & 127, 7), 0).rgb * schicht(p0.y) * (0.82 + 0.36 * vn(p0 * 1.3 + 3.0));
+							col = mix(col, cu * (0.75 + d.r * 0.5), eu ? 0.48 : 0.4);
+						}
+					}
+				}
+				if (k != 9 && best < 0.96) {
+					// Grenze zu anderem gewachsenen Boden: beide Materialien greifen körnig ineinander
+					int v2 = 0; float w2 = 0.0, teil = 0.0;
+					for (int n = 0; n < 16; n++) {
+						int u = vv[n]; float w = wx[n % 4] * wy[n / 4];
+						if (u >= 128 && u != 255 && (u & 127) != m && voll(u) > 0.5 && w > w2) { w2 = w; v2 = u; }
+					}
+					int k2 = musk(v2);
+					bool erde2 = k2 == 0 || k2 == 11;
+					if (v2 != 0 && (erde2 || k2 == 2 || k2 == 3) && (int((1.0 - info(v2 & 127).a) * 4.0 + 0.5) & 1) == 0) {
+						for (int n = 0; n < 16; n++) if (vv[n] >= 128 && vv[n] != 255 && (vv[n] & 127) == (v2 & 127)) teil += wx[n % 4] * wy[n / 4];
+						vec2 gp2 = (p0 + wob * 0.4) / (erde2 ? 256.0 : 205.0) + 0.018 * vec2(sin(p0.y * 0.023 + p0.x * 0.007), sin(p0.x * 0.019));
+						vec4 e2 = erde2 ? texture(w_erde, gp2) : felsbild(gp2, p0.y + gross * 26.0);
+						vec3 c2 = texelFetch(farben, ivec2(v2 & 127, 7), 0).rgb;
+						if (erde2) c2 *= (1.0 + gross * 0.3) * mix(vec3(1.0), schicht(p0.y), 0.7);
+						else { c2 *= schicht(p0.y + gross * 26.0) * (1.0 + gross * 0.34); c2 = mix(c2, c2 * vec3(1.1, 1.0, 0.88), smoothstep(0.1, 0.4, gross)); }
+						c2 *= 1.0 + (e2.r - 0.5) * (erde2 ? 1.4 : 1.25);
+						float korn = (vn(p0 * 0.9 + 5.0) - 0.5) * 0.5 + (vn(p0 * 2.7) - 0.5) * 0.5;
+						float an = teil / max(teil + best, 0.001);
+						an = smoothstep(0.24, 0.76, an + (m < (v2 & 127) ? korn : -korn));
+						col = mix(col, c2, an);
+						if (erde != erde2) col *= 1.0 - 0.2 * (1.0 - abs(an * 2.0 - 1.0));   // leichter Schatten zwischen Erde und Fels
+					}
+				}
 				if ((merk & 2) == 2) {
 					d.g = max(d.g, max(texture(w_platten, gp + vec2(0.41, 0.0)).g, texture(w_platten, gp + vec2(0.73, 0.0)).g) * (1.0 - d.b));
 					// Runen atmen langsam

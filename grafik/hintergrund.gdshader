@@ -8,6 +8,7 @@ uniform sampler2D biom : filter_nearest;     // W x 2: Zeile 0 = Farbe der Hüge
 uniform sampler2D horizont : filter_linear, repeat_enable;
 uniform sampler2D w_fels : filter_linear_mipmap, repeat_enable;
 uniform sampler2D w_erde : filter_linear_mipmap, repeat_enable;
+uniform sampler2D w_berge : filter_linear_mipmap, repeat_enable;   // R Licht, G Schnee, A Deckung (fern.py)
 uniform sampler2D licht : filter_linear, repeat_disable;
 uniform sampler2D licht0 : filter_linear, repeat_disable, hint_default_transparent;   // scharf: 1 = ganz von Fels verdeckt
 uniform vec2 kamera = vec2(1024.0, 240.0);   // Bildmitte in Spielpixeln
@@ -34,16 +35,6 @@ vec3 waldfarbe(int b) {
 }
 float huegel(float x, float seed, float base, float amp) {
 	return base + amp * (0.5 * sin(x * 0.0045 + seed) + 0.3 * sin(x * 0.011 + seed * 2.1) + 0.2 * sin(x * 0.023 + seed * 0.7));
-}
-// Gebirge: gefaltetes Rauschen gibt Grate
-float berg(float x) {
-	float s = 0.0, a = 0.55, f = 0.0042;
-	for (int i = 0; i < 4; i++) { s += a * (1.0 - abs(2.0 * vnoise(vec2(x * f, float(i) * 9.0 + 2.0)) - 1.0)); f *= 2.1; a *= 0.45; }
-	return s;
-}
-float grat(vec2 p) {
-	float a = 1.0 - abs(2.0 * vnoise(vec2(p.x * 0.05, p.y * 0.03)) - 1.0);
-	return a * 0.65 + 0.35 * (1.0 - abs(2.0 * vnoise(vec2(p.x * 0.14 + 7.0, p.y * 0.09)) - 1.0));
 }
 vec4 kulisse(int b, float x, float y) {
 	// y = Höhe über dem Hügel in Streifentexeln (0 = Boden)
@@ -75,6 +66,7 @@ void fragment() {
 	vec2 groesse = vec2(textureSize(hinten, 0));
 	vec2 px = UV * groesse * CELL;                   // Spielpixel
 	vec2 cp = px / CELL;
+	float berglod = max(0.0, log2(max(2.6 * length(dFdx(px)), 0.01)));
 	ivec2 ci = ivec2(clamp(cp, vec2(0.0), groesse - 1.0));
 	bool verdeckt = textureLod(licht0, cp / groesse, 0.0).r > 0.999;
 	float surf = texelFetch(hinten, ci, 0).b * 255.0 * 2.0;                  // Unterkante des Himmels in Zellen
@@ -190,20 +182,14 @@ void fragment() {
 		// ferne Berge
 		float vy = px.y + (kamera.y - 240.0) * 0.3;
 		float bx = px.x - kamera.x * 0.82 + 900.0;
-		float bh = 214.0 - 96.0 * berg(bx);
-		float be = vy - bh;
-		if (be > -1.0) {
-			// Flanken: schräg laufende Grate, auf der einen Seite Licht, auf der anderen Schatten
-			vec2 fl2 = vec2(bx + (vnoise(vec2(bx * 0.02, 4.0)) - 0.5) * be * 1.1, be);
-			float g1 = grat(fl2) - grat(fl2 + vec2(3.0, 1.2));
-			vec3 bc = planet == 1 ? vec3(0.24, 0.2, 0.28) : mix(vec3(0.43, 0.54, 0.77), dunst, 0.34);
-			float hang = clamp(g1 * 1.5, -0.16, 0.16);
-			bc *= 1.0 + hang;
-			float grenze = 6.0 + (172.0 - bh) * 0.34 + (grat(vec2(fl2.x * 1.9 + 40.0, be * 0.5)) - 0.55) * 34.0;
-			float schnee = smoothstep(1.2, -1.2, be - grenze) * smoothstep(182.0, 160.0, bh);
-			if (planet != 1) bc = mix(bc, vec3(0.9, 0.94, 1.0) * (1.0 + hang * 0.6), schnee * 0.78);
-			bc = mix(bc, dunst, smoothstep(10.0, 110.0, be) * (planet == 1 ? 0.2 : 0.75));
-			col = mix(col, bc, smoothstep(-1.0, 0.4, be)); leucht *= 1.0 - smoothstep(-1.0, 0.4, be);
+		float bv = (vy - 117.0) / 112.0;                 // 0 = Oberkante des Streifens welt_berge.png, 1 = Unterkante
+		if (bv > 0.0) {
+			vec4 bg = textureLod(w_berge, vec2(bx / 1575.0, clamp(bv, 0.003, 0.995)), berglod);
+			vec3 bc = planet == 1 ? vec3(0.24, 0.2, 0.28) : mix(vec3(0.36, 0.46, 0.7), dunst, 0.26);
+			bc *= 0.5 + bg.r * 0.92;
+			if (planet != 1) bc = mix(bc, mix(vec3(0.7, 0.79, 0.95), vec3(0.99, 0.99, 1.0), smoothstep(0.25, 0.72, bg.r)), bg.g * 0.92);
+			bc = mix(bc, dunst, (planet == 1 ? 0.2 : 0.8) * smoothstep(0.25, 1.05, bv) + (planet == 1 ? 0.0 : 0.1));
+			col = mix(col, bc, bg.a); leucht *= 1.0 - bg.a;
 		}
 		}
 		col = col * (1.0 - wald.a) + wald.rgb; leucht *= 1.0 - wald.a;

@@ -132,7 +132,7 @@ func _build_sprites() -> void:
 	mat.set_shader_parameter("relief", _relief_tex)
 	mat.set_shader_parameter("farben", ImageTexture.create_from_image(Defs.lut))
 	mat.set_shader_parameter("muster", preload("res://grafik/gelaende_muster.png"))
-	for k in ["fels", "erde", "platten"]:
+	for k in ["fels", "fels2", "fels3", "erde", "platten", "laub"]:
 		mat.set_shader_parameter("w_" + k, load("res://grafik/welt_%s.png" % k))
 	_build_licht(mat)
 	mat.set_shader_parameter("W", W)

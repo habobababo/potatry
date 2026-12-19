@@ -615,6 +615,7 @@ class _Deco extends Control:
 		mat.set_shader_parameter("hinten", ImageTexture.create_from_image(hinten))
 		mat.set_shader_parameter("biom", ImageTexture.create_from_image(biom))
 		mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
+		mat.set_shader_parameter("w_berge", load("res://grafik/welt_berge.png"))
 		mat.set_shader_parameter("tag", 0.2)
 		_kulisse = TextureRect.new()
 		_kulisse.texture = ImageTexture.create_from_image(hinten)

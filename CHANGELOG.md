@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 – 19.12.2026
+
+Neue Figuren, neue Mutterpotato und eine natürlichere Welt. Regeln, Rezepte und Spielstände bleiben, wie sie sind.
+
+* **Neuer Fels:** Das Rissmuster ist weg. Jede Tiefe hat jetzt ihr eigenes Gestein: oben kantig, in der Mitte schräg
+  geschichtet, ganz unten dunkel und rau. Grundlage sind freie Materialscans (CC0) von ambientCG.com.
+* **Neue Erde:** Krümelig statt knittrig, ebenfalls aus einem freien Scan. Die eingestreuten Kiesel sind geblieben.
+* **Weiche Übergänge:** Erde und Fels bröckeln ineinander, statt an einer harten Kante zu enden.
+* **Neue Berge:** Am Horizont steht jetzt ein richtiges Gebirge mit Graten, Schatten und Schnee, auch im Hauptmenü.
+* **Neues Laub:** Die Baumkronen bestehen aus einzelnen Blättern und haben weichere Schatten.
+* **Neue Figuren:** Rissling, Goldi, Wurzelbert, Schälbert und Basalt sind echte Knollen mit eigener Form und Ausrüstung
+  statt glatter Eier. Arme und Beine sind kräftiger. Die Fähigkeiten bleiben gleich.
+* **Neue Mutterpotato:** Eine alte, verwurzelte Knolle mit Garten auf dem Kopf. Beim Mana-Erwachen wachsen ihr Kristalle.
+
 ## 1.1.1 – 19.12.2026
 
 * **Kleinerer Download:** In 1.1.0 waren versehentlich Vorschaubilder mit eingepackt. Das Update ist jetzt rund 12 MB

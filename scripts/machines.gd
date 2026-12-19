@@ -1847,7 +1847,9 @@ func _draw_mutter_art(r: Rect2, t: float) -> bool:
 	var tier: int = game.tier if game else 0
 	var asleep: bool = tier == 0 and game and game.delivered.is_empty()
 	var blink := fmod(t, 4.0) < 0.12
-	var tex := _art("mutter_schlaf" if asleep or blink else "mutter_wach")
+	# ab dem Mana-Erwachen mit Kristallen und Adern am ganzen Körper
+	var mana: bool = tier >= (5 if game and game.evo.regeln >= 4 else 4)
+	var tex := _art("mutter_tief" if asleep else ("mutter_mana" + ("_zu" if blink else "") if mana else ("mutter_schlaf" if blink else "mutter_wach")))
 	if tex == null:
 		return false
 	var q := Rect2(r.position.x - 6.0, r.end.y - 46.0, 68.0, 48.0)
@@ -1856,13 +1858,15 @@ func _draw_mutter_art(r: Rect2, t: float) -> bool:
 		var tr := _art("trieb_%d" % clampi(tier / 2, 0, 2))
 		if tr == null:
 			break
-		var bx := 28.0 - (tier * 3.5) + k * 7.0
-		var bz := 19.5 + 19.0 * sqrt(maxf(0.0, 1.0 - pow((bx - 28.0) / 25.5, 2.0))) - 1.5
+		# alle Triebe wachsen aus dem Garten auf dem Kopf
+		var dx := (k - tier * 0.5) * minf(6.0, 20.0 / maxf(tier, 1.0))
+		var bx := 28.0 + dx
+		var bz := 34.0 - dx * dx * 0.02
 		var sway := sin(t * 1.6 + k * 1.3) * 0.08
 		_part(tr, Vector2(r.position.x + bx, r.end.y - bz), Rect2(-10, -3, 20, 20), sway + (k - tier * 0.5) * 0.12, Vector2(1 if k % 2 == 0 else -1, 1))
 	draw_texture_rect(tex, q, false)
-	var gl := _art("mutter_glanz")
-	if gl:
+	var gl := _art("mutter_mana_glanz" if mana else "mutter_glanz")
+	if gl and not asleep:
 		var beat := 0.6 + 0.4 * sin(t * 2.4)
 		var col := Color("#1fbecc").lerp(Color("#befffa"), beat * (0.25 + 0.15 * tier))
 		draw_texture_rect(gl, q, false, Color(col, clampf(0.35 + 0.12 * tier, 0.0, 0.95) * (0.7 + 0.3 * beat)))

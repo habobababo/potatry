@@ -392,7 +392,7 @@ func _build_background() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://grafik/hintergrund.gdshader")
 	mat.set_shader_parameter("hinten", ImageTexture.create_from_image(Image.create_from_data(bw, bh, false, Image.FORMAT_RGB8, buf)))
-	for k in ["fels", "erde"]:
+	for k in ["fels", "erde", "berge"]:
 		mat.set_shader_parameter("w_" + k, load("res://grafik/welt_%s.png" % k))
 	mat.set_shader_parameter("horizont", preload("res://grafik/welt_horizont.png"))
 	mat.set_shader_parameter("licht", world.licht)

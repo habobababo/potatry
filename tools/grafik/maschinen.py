@@ -368,46 +368,6 @@ def truhe_offen():
     box(0, 7.2, 16, 8.1, metal("#6f6256"), -2.6, 1.6, .2)
 
 
-def mutter(face):
-    """Mutterpotato im Stil der Figuren: große goldene Knolle mit Manawirbeln, Maße 56 x 44"""
-    s = N("mhaut", .45, .45); X, Y, Z = s.xyz()
-    col = s.mix(s.mr(Z, 2, 26), "#e8a043", "#ffcc5c"); col = s.mix(s.mr(Z, 22, 38), col, "#ffe79a")
-    n = s.noise(.15, 3); col = s.mix(s.mul(s.mr(n, .4, .7), .2), col, "#ffe79a"); v = s.voro(.45); col = s.mix(s.mul(s.inv(s.mr(v, .05, .1)), .45), col, "#f0aa48")
-    s.col(col); s.b.inputs["Coat Weight"].default_value = .3; me_m = s.m
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=56, radius=1); o = bpy.context.object; C = Vector((28, 0, 19.5))
-    for v in o.data.vertices:
-        d = v.co.copy(); v.co = Vector((d.x * 25.5, d.y * 12, d.z * 19)) + C
-    for f in o.data.polygons: f.use_smooth = True
-    o.data.materials.append(me_m)
-    bvh = BVHTree.FromPolygons([v.co.copy() for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons])
-    def sf(x, z, off=0): q = bvh.ray_cast(Vector((x, -60, z)), Vector((0, 1, 0))); return q[0] + q[1] * off
-    eye = plain("#2a1b2c", .12, .7); hl = plain("#ffffff", .15, .2); er = 3.6
-    for sx in (-1, 1):
-        x = 28 + sx * 6.2; z = 21.0; p = sf(x, z)
-        if face == "wach":
-            ball((p.x, p.y + .6, p.z), er, eye, (1, .42, 1.25)); ball((p.x - .32 * er, p.y - .6, p.z + .45 * er), .36 * er, hl, (1, .3, 1)); ball((p.x + .32 * er, p.y - .5, p.z - .45 * er), .16 * er, hl, (1, .3, 1))
-        else:
-            curve([sf(x - 2.8, z - .8, .1), sf(x, z + 1.4, .1), sf(x + 2.8, z - .8, .1)], [.45, .62, .45], eye)
-        ball(sf(x + sx * 5.6, z - 4.6, -.5), 2.4, plain("#ff9a8a", .7, .2), (1.15, .22, .7))
-    lm = plain("#6a3a1e", .5)
-    curve([sf(x, z, .1) for x, z in ((24.6, 14.8), (28, 13.2), (31.4, 14.8))], [.4, .55, .4], lm)
-    sm = N("wirbel", .3); sm.col("#7feaf2"); sm.mana(1.0); sm = sm.m
-    for cx, cz, dirn in ((13.5, 26, 1), (43, 12, -1), (16, 9.5, -1)):
-        sw = [(cx + dirn * math.cos(t) * (.6 + t * .55), cz + math.sin(t) * (.6 + t * .55)) for t in [i * .35 for i in range(22)]]
-        curve([sf(x, z, .05) for x, z in sw], [.3 + .25 * min(1, i / 6) for i in range(22)], sm)
-    for x, z, r in ((40, 30, .7), (42.5, 28, .45), (10, 16, .55)): ball(sf(x, z, .2), r, sm, (1, .4, 1))
-    st = plain("#c87a3a", .5)   # kleine Wurzelfüße
-    for x0, dx in ((12, -3), (44, 3)): ball((x0 + dx, -2, 1.6), 2.6, st, (1.4, 1, .7))
-def basaltsaeulen():
-    """weicher Grashügel mit runden Kieseln statt Basaltsäulen"""
-    g = N("huegel", .7, .2); X, Y, Z = g.xyz(); g.col(g.mix(g.mr(Z, -2, 6), "#5fb04a", "#9be06a")); g.b.inputs["Sheen Weight"].default_value = .6
-    for x, w, h in ((1, 9, 8), (55, 9, 9), (7, 6, 4.5), (49, 6, 5)): ball((x, 3, 0), w, g.m, (1, .6, h / w))
-    for x, z, r, c in ((3, 6.5, 2.6, "#b9b6c4"), (54, 7.5, 3.0, "#c6c9d2"), (8.5, 3.2, 1.6, "#cdbdb4"), (48, 3.6, 1.8, "#b9b6c4")):
-        ball((x, -1.5, z), r, stone(c), (1.2, 1, .85))
-    fl = plain("#ffffff", .6); fc = plain("#ffd84a", .5)
-    for x, z in ((5.5, 7.6), (51, 8.2), (10.5, 4.2)):
-        for i in range(5): a = i * math.tau / 5; ball((x + math.cos(a) * .55, -4.5, z + math.sin(a) * .55), .45, fl, (1, .3, 1))
-        ball((x, -4.8, z), .3, fc)
 def trieb(i):
     """Spross der Mutterpotato, Fuß bei 0/0"""
     if i == 2: lm = leafmat("#2f8a8a", "#7fe0d0", "#e6fffb", .8); st = plain("#3f8f86", .5)
@@ -443,11 +403,6 @@ def main(only):
         if want("aufzug"):
             reset(); aufzug(i); lights(22, (3, 4)); save(grade(shot(0, 0, 6, 8, 16, 64)), "bau_aufzug_%d" % i)
             reset(); eimer(i); lights(22, (3, 1)); save(outline(grade(shot(0, -1, 6, 3, 16, 48)), 2), "bau_eimer_%d" % i)
-    if want("mutter"):
-        B = (-6, -2, 62, 46)
-        for face in ("schlaf", "wach"):
-            reset(); mutter(face); basaltsaeulen(); lights(60, (28, 20)); save(outline(grade(shot(*B, 8, 48)), 4), "bau_mutter_" + face)
-        dark_world(); mana_light(1.0); g = shot(*B, 8, 16); out = np.ones_like(g); out[..., 3] = np.clip(g[..., :3].max(-1) * 1.5, 0, 1) * (g[..., 3] > .5); save(out, "bau_mutter_glanz")
 
 
 if __name__ == "__main__": main(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
