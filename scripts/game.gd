@@ -2467,13 +2467,7 @@ func req_drop(mat: int, n: int, at: Vector2) -> void:
 	var reach: float = maxf(p.root_range(), 60.0)
 	if at.distance_to(from) > reach:
 		at = from + (at - from).normalized() * reach
-	# Zellen, in denen (oder über denen) ein Spieler steht, bleiben frei – sonst steckt man im Haufen
-	# und wird nach oben herausgeschoben, in der Höhle dann durch die Decke
-	var body := []
-	for q in players:
-		var pp: Vector2 = players[q].position
-		body.append(Rect2i(int(floor((pp.x - 4.0) / CELL)) - 2, int(floor((pp.y - 15.0) / CELL)) - 40,
-			int(ceil(8.0 / CELL)) + 5, 40 + int(ceil(15.0 / CELL)) + 1))
+	var body := koerper()
 	var start := Vector2i(int(at.x / CELL), int(at.y / CELL))
 	if not world.inside(start.x, start.y) or world.cells[start.y * world.W + start.x] != 0 or _in_body(body, start):
 		var side := 1.0 if at.x >= p.position.x else -1.0
@@ -2504,6 +2498,17 @@ func req_drop(mat: int, n: int, at: Vector2) -> void:
 	_mark_inv(pid)
 
 
+## Zellen, in denen (oder über denen) ein Spieler steht, bleiben beim Ablegen frei – sonst steckt man im Haufen
+## und wird nach oben herausgeschoben, in der Höhle dann durch die Decke
+func koerper() -> Array:
+	var body := []
+	for q in players:
+		var pp: Vector2 = players[q].position
+		body.append(Rect2i(int(floor((pp.x - 4.0) / CELL)) - 2, int(floor((pp.y - 15.0) / CELL)) - 40,
+			int(ceil(8.0 / CELL)) + 5, 40 + int(ceil(15.0 / CELL)) + 1))
+	return body
+
+
 func _in_body(body: Array, c: Vector2i) -> bool:
 	for r in body:
 		if r.has_point(c):
@@ -2528,7 +2533,9 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictiona
 	_abrechnen(bt)
 	if str(Defs.machines[type].behavior) == "setzling":
 		var sd: Dictionary = Defs.machines[type]
+		var loses: PackedByteArray = world.raeume(x, y, int(sd.w), int(sd.h))
 		antrieb.pflanze(x + int(sd.w) / 2, y + int(sd.h))
+		world.lege_ab(loses, machines.zellen(x, y, int(sd.w), int(sd.h)))
 		return
 	var m: Dictionary = machines.create(type, x, y, dir, angle)
 	if not cfg.is_empty():
@@ -2574,9 +2581,12 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int, 
 	else:
 		var mat: int = builder._zelle(type)
 		var idx := PackedInt32Array()
+		var loses := PackedByteArray()
 		for c in plan.cells:
+			loses.append_array(world.raeume(c.x, c.y, 1, 1))
 			world.set_cell(c.x, c.y, mat)
 			idx.append(c.y * world.W + c.x)
+		world.lege_ab(loses, idx)
 		builder.record(peer_names[pid], {"adde" if d.get("gewachsen", false) else "addw": idx})
 	_pay(bt.pool, cost)
 	_abrechnen(bt)

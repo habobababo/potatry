@@ -269,7 +269,7 @@ func is_solid(x: int, y: int) -> bool:
 	return c != 0 and _kind[c & 127] != Defs.LIQUID
 
 
-## Für Spieler: Türen sind offen, und einzelne Krümel aus 1–2 Zellen halten niemanden auf
+## Für Spieler: Türen sind offen, einzelne Krümel aus 1–2 Zellen und fallendes Material halten niemanden auf
 func is_solid_player(x: int, y: int) -> bool:
 	if not _psolid(x, y):
 		return false
@@ -278,7 +278,7 @@ func is_solid_player(x: int, y: int) -> bool:
 	var c := cells[y * W + x]
 	if c == _MACH or _kind[c & 127] == Defs.STATIC:
 		return true
-	return not _is_speck(x, y)
+	return not _is_speck(x, y) and not rieselt(x, y)
 
 
 func _psolid(x: int, y: int) -> bool:
@@ -377,6 +377,75 @@ func is_loose(x: int, y: int) -> bool:
 		return false
 	var c := cells[y * W + x]
 	return c != 0 and c < FIXED and c != _MACH and _kind[c] == Defs.POWDER
+
+
+## Platz zum Bauen? Loses Material zählt nicht, es wird beim Bauen zur Seite geschoben (raeume, lege_ab)
+func bau_frei(i: int) -> bool:
+	var c := cells[i]
+	return c == 0 or c < FIXED and c != _MACH and _kind[c] == Defs.POWDER
+
+
+## Fällt oder rutscht das lose Material an dieser Stelle gerade? Nur aus den Zellen abgeleitet (gleiche Regeln
+## wie _powder), damit es auch bei Mitspielern stimmt, die keine Simulation rechnen.
+func rieselt(x: int, y: int) -> bool:
+	if x < 2 or x >= W - 2:
+		return false
+	for yy in range(y, mini(y + 48, H - 1)):
+		var i := yy * W + x
+		if not is_loose(x, yy):
+			# unter der losen Säule: Luft oder leichtere Flüssigkeit
+			var c := cells[i]
+			return c == 0 or c < FIXED and _kind[c] == Defs.LIQUID and _dens[cells[i - W]] > _dens[c]
+		var b := i + W
+		if cells[b] == 0 or cells[b + 1] == 0 and cells[i + 1] == 0 or cells[b - 1] == 0 and cells[i - 1] == 0:
+			return true
+	return false
+
+
+## Nimmt loses Material aus einem Rechteck und gibt es zurück (danach mit lege_ab daneben ablegen)
+func raeume(x: int, y: int, w: int, h: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	for yy in range(maxi(y, 0), mini(y + h, H)):
+		for xx in range(maxi(x, 0), mini(x + w, W)):
+			if is_loose(xx, yy):
+				out.append(cells[yy * W + xx])
+				set_cell(xx, yy, 0)
+	return out
+
+
+## Legt Material in die nächsten freien Zellen rund um die verbauten Zellen. Es wandert dabei nur durch Luft,
+## Loses und Flüssigkeit, nie durch Fels oder Maschinen.
+func lege_ab(mats: PackedByteArray, verbaut: PackedInt32Array) -> void:
+	if mats.is_empty() or verbaut.is_empty():
+		return
+	var body: Array = machines.game.koerper()
+	var todo := verbaut.duplicate()
+	var seen := {}
+	for i in verbaut:
+		seen[i] = true
+	var n := 0
+	var head := 0
+	while head < todo.size() and head < 40000 and n < mats.size():
+		var i := todo[head]
+		if head >= verbaut.size() and cells[i] == 0 and not machines.game._in_body(body, Vector2i(i % W, i / W)):
+			set_cell(i % W, i / W, mats[n])
+			n += 1
+		head += 1
+		for q in [i - W, i - 1, i + 1, i + W]:
+			if seen.has(q):
+				continue
+			seen[q] = true
+			var x: int = q % W
+			var y: int = q / W
+			if x >= 2 and x < W - 2 and y >= 1 and y < H - 2 and (bau_frei(q) or is_liquid(x, y)):
+				todo.append(q)
+	# ringsum alles dicht: senkrecht darüber in die nächste Luft, damit nichts verloren geht
+	var o := verbaut[0] - W
+	while n < mats.size() and o >= W:
+		if cells[o] == 0:
+			set_cell(o % W, o / W, mats[n])
+			n += 1
+		o -= W
 
 
 ## Gewachsener Baum (Holz, Laub, Bambus, Kaktus …) an dieser Stelle?

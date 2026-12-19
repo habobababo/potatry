@@ -294,17 +294,20 @@ func _place_walls(inv: Dictionary, cells: PackedInt32Array, art: String = "wand"
 	var out := PackedInt32Array()
 	var wall := _zelle(art)
 	var one := Defs.cost_ids(art, 1)
+	var loses := PackedByteArray()      # lag im Weg, weicht zur Seite
 	for i in cells:
 		if i < world.W or i >= world.W * (world.H - 1):
 			continue
-		if world.cells[i] != 0 and not world.is_liquid(i % world.W, i / world.W):
+		if not world.bau_frei(i) and not world.is_liquid(i % world.W, i / world.W):
 			continue
 		if not game._has(inv, one):
 			break
 		game._pay(inv, one)
+		loses.append_array(world.raeume(i % world.W, i / world.W, 1, 1))
 		world.cells[i] = wall
 		world._touch(i)
 		out.append(i)
+	world.lege_ab(loses, out)
 	return out
 
 
@@ -379,7 +382,7 @@ func paste(pname: String, inv: Dictionary, items: Array, walls: PackedInt32Array
 			gesetzt[i] = true
 		var rest := PackedInt32Array()
 		for i in cells:
-			if not gesetzt.has(i) and (world.cells[i] == 0 or world.is_liquid(i % world.W, i / world.W)):
+			if not gesetzt.has(i) and (world.bau_frei(i) or world.is_liquid(i % world.W, i / world.W)):
 				rest.append(i)
 		game.geister.neue_waende(pname, rest)
 		c.geistw = rest

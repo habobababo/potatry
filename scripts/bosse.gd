@@ -560,7 +560,7 @@ func platz_frei(x: int, y: int, w: int) -> bool:
 		return false
 	for yy in range(y - KOPF, y):
 		for xx in range(x, x + w):
-			if game.world.is_wall(xx, yy):
+			if game.world.is_wall(xx, yy) and not game.world.is_loose(xx, yy):
 				return false
 	return true
 

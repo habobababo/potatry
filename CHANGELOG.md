@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+* **Loses Material stört beim Bauen nicht mehr:** Maschinen, Bänder, Rohre, Mauern, Setzlinge und Baupläne lassen sich
+  direkt in loses Material setzen. Es wird zur Seite geschoben, nichts geht verloren.
+* **Durch fallendes Material laufen:** Was gerade fällt oder rutscht, hält dich nicht mehr auf. Liegt es still, ist es
+  wieder fester Boden.
 * **Neue Bilder:** Die Ladebilder der Manazeit und der Sternenzeit sowie das Menübild der Sternenzeit sind jetzt in voller
   Auflösung. Das Logo im Hauptmenü ist schärfer.
 

@@ -156,9 +156,9 @@ func _baue() -> void:
 				for i in done:
 					waende.erase(i)
 					art.erase(i)
-				# besetzte Zellen (nicht leer, nicht flüssig) sind erledigt
+				# besetzte Zellen (nicht leer, nicht lose, nicht flüssig) sind erledigt
 				for i in cells:
-					if waende.has(i) and game.world.cells[i] != 0 and not game.world.is_liquid(i % W, i / W):
+					if waende.has(i) and not game.world.bau_frei(i) and not game.world.is_liquid(i % W, i / W):
 						waende.erase(i)
 						art.erase(i)
 				if not done.is_empty():

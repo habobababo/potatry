@@ -493,6 +493,17 @@ func _blocked(p: Vector2) -> bool:
 	return false
 
 
+const RIESEL := 60.0 * CELL   # so schnell fällt loses Material (1 Zelle je Tick)
+
+## Fällt unter der ganzen Figur gerade loses Material? (Ein schmaler Strahl bremst niemanden.)
+func _boden_rieselt() -> bool:
+	var y := int(floor((position.y + 1.0) / CELL))
+	for x in range(int(floor((position.x - HALF_W) / CELL)), int(floor((position.x + HALF_W - 0.01) / CELL)) + 1):
+		if not world.is_loose(x, y) or not world.rieselt(x, y):
+			return false
+	return true
+
+
 func _move(dt: float) -> void:
 	# falls im Boden steckend: zur nächsten freien Stelle schieben (erst oben, dann seitlich, dann unten),
 	# nicht blind nach oben – in Höhlen ginge das sonst durch die Decke
@@ -533,6 +544,9 @@ func _move(dt: float) -> void:
 			else:
 				vel.x = -vel.x * 0.25 if not roots.is_empty() else 0.0
 			break
+	var riesel := RIESEL * (0.25 if world.leicht else 1.0)
+	if vel.y > riesel and _boden_rieselt():
+		vel.y = riesel             # rutscht der Boden weg, sinkt man mit ihm statt durch ihn hindurch
 	var dy := vel.y * dt
 	steps = int(ceil(absf(dy) / 1.5))
 	var was_ground := on_ground

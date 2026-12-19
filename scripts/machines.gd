@@ -80,7 +80,7 @@ func can_place(type: String, x: int, y: int, w: int = 0, hh: int = 0) -> bool:
 		return false
 	for yy in range(y, y + h):
 		for xx in range(x, x + w):
-			if world.cells[yy * world.W + xx] != 0:
+			if not world.bau_frei(yy * world.W + xx):
 				return false
 	if str(d.behavior) in ["rakete", "rampe"] and not game.sterne.daheim():
 		return false
@@ -105,8 +105,19 @@ func create(type: String, x: int, y: int, dir: int, angle: int, w: int = 0, h: i
 		# Filterband: diese Stoffe fallen durch (durch = false: nur sie fahren weiter)
 		m.cfg = {"stoffe": ["", "", ""], "durch": true}
 	next_id += 1
+	# loses Material im Weg weicht zur Seite
+	var loses: PackedByteArray = world.raeume(m.x, m.y, m.w, m.h)
 	add_existing(m)
+	world.lege_ab(loses, zellen(m.x, m.y, m.w, m.h))
 	return m
+
+
+func zellen(x: int, y: int, w: int, h: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for yy in range(y, y + h):
+		for xx in range(x, x + w):
+			out.append(yy * world.W + xx)
+	return out
 
 
 func add_existing(m: Dictionary) -> void:
@@ -837,7 +848,7 @@ func line_plan(type: String, x0: int, y0: int, x1: int, y1: int, dir: int) -> Di
 			for xx in range(o.x, o.x + Raster.B):
 				if xx < 2 or yy < 1 or xx >= world.W - 2 or yy >= world.H - 2:
 					continue
-				if world.cells[yy * world.W + xx] == 0 or world.is_liquid(xx, yy):
+				if world.bau_frei(yy * world.W + xx) or world.is_liquid(xx, yy):
 					cells.append(Vector2i(xx, yy))
 	var letzter := a + schritt * Raster.B * (zahl - 1)
 	plan.cells = cells
@@ -865,7 +876,7 @@ func _free_col(x: int, y: int, h: int) -> bool:
 	if x < 2 or y < 1 or x >= world.W - 2 or y + h >= world.H - 2:
 		return false
 	for yy in range(y, y + h):
-		if world.cells[yy * world.W + x] != 0:
+		if not world.bau_frei(yy * world.W + x):
 			return false
 	return true
 
@@ -874,7 +885,7 @@ func _free_row(x: int, y: int, w: int) -> bool:
 	if x < 2 or y < 1 or x + w >= world.W - 2 or y >= world.H - 2:
 		return false
 	for xx in range(x, x + w):
-		if world.cells[y * world.W + xx] != 0:
+		if not world.bau_frei(y * world.W + xx):
 			return false
 	return true
 
