@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 1.3.0 – 19.12.2026
 
 * **Oberfläche, die mitwächst:** Fenster, Leisten und Knöpfe sind komplett neu und ändern sich mit der Mutterpotato: erst
   geflochtene Wurzeln mit Blüten und Pilzen, dann Holz und Eisen, Kupfer, Strom, leuchtende Manakristalle und am Ende
