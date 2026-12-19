@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 – 19.12.2026
+
+* **Kleinerer Download:** In 1.1.0 waren versehentlich Vorschaubilder mit eingepackt. Das Update ist jetzt rund 12 MB
+  groß statt 24 MB. Am Spiel selbst ändert sich nichts, das neue Aussehen kam mit 1.1.0.
+
 ## 1.1.0 – 19.12.2026
 
 Das Aussehen ist komplett überarbeitet. Regeln, Rezepte und Spielstände bleiben, wie sie sind.
