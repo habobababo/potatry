@@ -2,6 +2,32 @@
 
 ## Unveröffentlicht
 
+* **Truhen per Rechtsklick:** Rechtsklick auf eine Truhe oder Lagertruhe in deiner Nähe öffnet sie, wie E. Weiter weg
+  schießt der Rechtsklick wie bisher eine Wurzel.
+* **Bauen aus Truhen in der Nähe:** Bauen, Einfügen, Werkbank und Brauen nehmen Material auch aus Lagertruhen, offenen
+  Truhen und dem Vorrat der Mutterpotato in deiner Nähe. Erst kommt die Tasche dran, dann die Truhen. Die Bauinfo zeigt,
+  wie viel davon in Truhen liegt.
+* **Was fehlt, steht da:** Statt „zu wenig Material“ heißt es jetzt etwa „fehlt: 12 Eisen, 4 Holz“, in der Bauinfo rot
+  mit der fehlenden Menge, an der Werkbank und beim Brauen im Tooltip.
+* **Geisterbau:** Reicht beim Einfügen eines Bauplans oder einer Vorlage das Material nicht, bleiben die übrigen Teile als
+  durchsichtige Platzhalter stehen. Sie bauen sich von selbst, sobald du mit genug Material in der Nähe bist. Das
+  Abriss-Werkzeug räumt sie weg, Strg+Z direkt nach dem Einfügen auch.
+* **Forschung vormerken:** Rechtsklick im Forschungsbaum (T) merkt bis zu drei Forschungen vor. Ist die laufende fertig,
+  kommt die nächste von selbst dran. Oben rechts steht, was danach kommt.
+* **Todesort:** Fällt beim Tod etwas aus der Tasche, zeigt ein Pfeil am Bildschirmrand den Weg dorthin, samt Entfernung.
+  Auf der Karte ist die Stelle mit einem roten Kreuz markiert. Wer dort ankommt, sieht den Pfeil verschwinden.
+* **Wegpunkte:** Rechtsklick auf der Karte (M) setzt einen Wegpunkt, der nach der nächsten Ader benannt wird, zum
+  Beispiel „Kupfer-Ader“. Ein Klick auf einen Punkt verfolgt ihn mit dem Pfeil am Rand, Rechtsklick auf einen Punkt
+  entfernt ihn. Wegpunkte gelten nur für dich und je Welt und Planet.
+* **Quest anheften:** Offene Nebenquests im Questbuch (J) haben einen Knopf „Anheften“. Die Quest steht dann oben rechts
+  unter der Hauptquest.
+* **Einräumen (U):** Alles aus der Tasche, was schon in einer Lagertruhe oder offenen Truhe in der Nähe liegt, wandert
+  dorthin. Material, das auf deiner Leiste liegt, bleibt in der Tasche.
+* **Mutterpotato fast voll:** Bei 90 % gibt es eine Warnung, bevor etwas verloren geht. Die Meldung „voll“ sagt jetzt
+  auch, wie viele Teile seitdem vernichtet wurden.
+* **Optionen:** Alle wichtigen Tasten lassen sich frei belegen (liegt eine Taste schon woanders, tauschen die beiden), dazu
+  UI-Größe (60–200 %) und wie oft automatisch gespeichert wird (aus, 1, 2, 5 oder 10 Minuten).
+
 ## 1.5.1 – 19.12.2026
 
 * **Neues Menübild:** Das Hauptmenü im vierten Zeitalter hat ein neues Hintergrundbild.

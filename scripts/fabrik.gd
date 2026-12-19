@@ -30,6 +30,8 @@ var _plus := {}
 var _minus := {}
 var _t := 0
 var _voll_seit := -99999     # wann zuletzt gemeldet wurde, dass der Vorrat voll ist
+var _fast_voll := false      # 90 % schon gemeldet (wird unter 80 % wieder scharf)
+var _weg := 0                # seit der letzten Meldung vernichtete Teile
 
 
 func _ready() -> void:
@@ -462,9 +464,21 @@ func will(m: Dictionary, mat: int) -> bool:
 
 ## Ihr Vorrat ist voll und etwas ging verloren: höchstens alle zehn Minuten melden, der Balken zeigt es ohnehin
 func vernichtet() -> void:
+	_weg += 1
 	if _t - _voll_seit > 36000:
+		var vorher := _voll_seit > -99999
 		_voll_seit = _t
-		game._broadcast_toast("Der Vorrat der Mutterpotato ist voll. Was jetzt noch ankommt, wird vernichtet.")
+		game._broadcast_toast("Der Vorrat der Mutterpotato ist voll. Was jetzt noch ankommt, wird vernichtet." + (" Seit der letzten Meldung: %d Teile." % _weg if vorher else "") + " Zieh mit E etwas heraus oder leite Bänder in Lagertruhen um.")
+		_weg = 0
+
+
+## Füllstand der Mutterpotato beobachten: bei 90 % einmal warnen, bevor etwas verloren geht
+func fuellung(n: int, cap: int) -> void:
+	if not _fast_voll and n >= cap * 9 / 10:
+		_fast_voll = true
+		game._broadcast_toast("Der Vorrat der Mutterpotato ist fast voll (%d / %d). Ist er voll, wird Weiteres vernichtet." % [n, cap])
+	elif _fast_voll and n < cap * 8 / 10:
+		_fast_voll = false
 
 
 func _gestillt(a: Dictionary) -> bool:

@@ -160,8 +160,8 @@ func fertig() -> void:
 	# das Spiel rechnet in echten Bildpunkten; das ausblendende Ladebild behält seine Größe
 	var w := get_window()
 	var f := w.content_scale_factor
-	w.content_scale_factor = 1.0
-	scale = Vector2(f, f)
+	w.content_scale_factor = Defs.ui_f        # Oberfläche im Spiel: so groß wie in den Optionen gewählt
+	scale = Vector2(f, f) / Defs.ui_f
 	_wurzel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_wurzel.size = Vector2(w.size) / f
 	if _an:
@@ -179,7 +179,7 @@ func weg() -> void:
 func _skaliere() -> void:
 	var w := get_window()
 	var s := Vector2(w.size)
-	w.content_scale_factor = clampf(minf(s.x / 1600.0, s.y / 900.0), 0.7, 3.0)
+	w.content_scale_factor = clampf(minf(s.x / 1600.0, s.y / 900.0), 0.7, 3.0) * Defs.ui_f
 
 
 func _naechster_tipp() -> void:

@@ -25,6 +25,7 @@ const QuestScript := preload("res://scripts/quests.gd")
 const RasterScript := preload("res://scripts/raster.gd")
 const BosseScript := preload("res://scripts/bosse.gd")
 const HeldScript := preload("res://scripts/held.gd")
+const GeisterScript := preload("res://scripts/geister.gd")
 
 const CELL := 2
 const SAVE_DIR := "user://saves/"
@@ -57,6 +58,7 @@ var sterne: Node2D         # Rakete, fremde Planeten, Frachtrampen
 var raster: Node2D         # Bauraster
 var bosse: Node2D          # Bosse und Bossräume
 var held: Node             # Stufen, Erfahrung, Mana, Fähigkeiten, Tränke
+var geister: Node2D        # Geisterbau: Teile, die auf Material warten
 var quests: Node           # Haupt- und Nebenquests
 var evo: Node              # Evolution und Regelwerk der Welt
 var daylight: CanvasModulate
@@ -104,6 +106,8 @@ var unlocked := {}
 var tech_done := {}        # Forschung -> true
 var tech_active := ""      # woran gerade geforscht wird
 var tech_prog := {}        # Forschung -> {mat_id: geliefert}
+var tech_queue: Array = []  # Forschungen, die danach von selbst drankommen (höchstens TECH_QUEUE_MAX)
+const TECH_QUEUE_MAX := 3
 var _fx := {}              # zusammengerechnete Wirkungen (siehe data/tech.json)
 var tool := ""             # "" = Spitzhacke, "*waffe", "*ausschneiden", "*kopieren", "*einfuegen", "*abriss", sonst Maschinen-Key
 var build_dir := 1
@@ -147,6 +151,10 @@ func _ready() -> void:
 	machines.game = self
 	world.machines = machines
 	add_child(machines)
+	geister = GeisterScript.new()
+	geister.name = "Geister"
+	geister.game = self
+	add_child(geister)
 	mobs = MobsScript.new()
 	mobs.name = "Mobs"
 	mobs.world = world
@@ -216,7 +224,7 @@ func _ready() -> void:
 	players_node.name = "Players"
 	add_child(players_node)
 	cam = Camera2D.new()
-	cam.zoom = Vector2(zoom, zoom)
+	cam.zoom = Vector2(zoom, zoom) / Defs.ui_f
 	cam.limit_left = 0
 	cam.limit_top = 0
 	_apply_world_size(world.W, world.H)
@@ -241,7 +249,7 @@ func _ready() -> void:
 			_quit_after = int(a.substr(13))
 		if a.begins_with("--zoom="):
 			zoom = float(a.substr(7))
-			cam.zoom = Vector2(zoom, zoom)
+			cam.zoom = Vector2(zoom, zoom) / Defs.ui_f
 		if a.begins_with("--stufe="):
 			_test_stufe = int(a.substr(8))
 		if a.begins_with("--figur="):
@@ -413,6 +421,7 @@ func _new_world(s: int) -> void:
 	tech_done = {}
 	tech_active = ""
 	tech_prog = {}
+	tech_queue = []
 	day_t = float(Defs.day.start)
 	nights = 0
 	evo.setze([6, 0, 0])
@@ -581,6 +590,7 @@ func _physics_process(_dt: float) -> void:
 		sterne.tick()
 		bosse.tick()
 		quests.tick()
+		geister.tick()
 		held.tick()
 		var t2 := Time.get_ticks_usec()
 		world.step_flying()
@@ -664,7 +674,7 @@ func _smoke_step(us: int) -> void:
 	if _frame == 540:
 		hud.open_config(3)
 		zoom = 3.0
-		cam.zoom = Vector2(zoom, zoom)
+		cam.zoom = Vector2(zoom, zoom) / Defs.ui_f
 	if _frame == 250:
 		var w2: Dictionary = machines.list.values()[-1]
 		print("SMOKE werfer2 type=%s n=%d fly=%d" % [w2.type, w2.n, world.fm.size()])
@@ -870,7 +880,7 @@ func _process(dt: float) -> void:
 		Defs.pad.cross = get_viewport().get_canvas_transform() * aim_pos()
 	if is_host:
 		_autosave += dt
-		if _autosave >= AUTOSAVE_SEC:
+		if Defs.autosave > 0.0 and _autosave >= Defs.autosave:
 			_autosave = 0.0
 			save_game(true)
 
@@ -912,7 +922,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 				build_angle = posmod(build_angle + (5 if up else -5), 360)
 			else:
 				zoom = clampf(zoom * (1.15 if up else 1.0 / 1.15), 1.0, 6.0)
-				cam.zoom = Vector2(zoom, zoom)
+				cam.zoom = Vector2(zoom, zoom) / Defs.ui_f
 	elif ev is InputEventKey and ev.pressed and not ev.echo:
 		var k := ev as InputEventKey
 		if not evo.arme():
@@ -948,6 +958,8 @@ func _unhandled_input(ev: InputEvent) -> void:
 			hud.inventory.naechste_seite(-1 if k.shift_pressed else 1)
 		elif ev.is_action("raster"):
 			raster.schalte()
+		elif ev.is_action("einraeumen"):
+			_send("req_einraeumen", [hud.inventory.leisten_material()])
 		elif ev.is_action("waffe"):
 			_cycle_weapon()
 		elif ev.is_action("cfg_nehmen"):
@@ -1000,6 +1012,14 @@ func _darf_werken(pid: int) -> bool:
 		return true
 	_toast_to(pid, "Dafür musst du an einer Werkbank stehen.")
 	return false
+
+
+## Truhe oder Lagertruhe in Reichweite? Sonst schießt der Rechtsklick wie gewohnt eine Wurzel.
+func _kiste_nah(m: Dictionary) -> bool:
+	if not m.get("beh", "") in ["truhe", "lager"]:
+		return false
+	var r := OPEN_RANGE if m.beh == "truhe" and not m.cfg.get("open", false) else STORE_RANGE
+	return local.position.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) <= r * CELL
 
 
 func use_machine(m: Dictionary) -> void:
@@ -1103,7 +1123,7 @@ func _pad_button(b: int) -> void:
 			_send("req_eat", [])
 		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN:
 			zoom = clampf(zoom * (1.15 if b == JOY_BUTTON_DPAD_UP else 1.0 / 1.15), 1.0, 6.0)
-			cam.zoom = Vector2(zoom, zoom)
+			cam.zoom = Vector2(zoom, zoom) / Defs.ui_f
 		JOY_BUTTON_BACK:
 			hud.inventory.toggle()
 		JOY_BUTTON_START:
@@ -1281,6 +1301,45 @@ func req_store(id: int, how: String, mat: int, anzahl: int = 0) -> void:
 	m.n = int(m.n) + (moved if into else -moved)
 	_machine_dirty[id] = true
 	_mark_inv(pid)
+
+
+## Einräumen (U): Was schon in einer Lagertruhe oder offenen Truhe in der Nähe liegt, wandert aus der Tasche dazu.
+## behalten: Material-IDs, die in der Tasche bleiben (auf der Leiste). Die Mutterpotato bleibt außen vor.
+@rpc("any_peer", "call_remote", "reliable")
+func req_einraeumen(behalten: Array) -> void:
+	if not is_host or not evo.arme():
+		return
+	var pid := _sid()
+	var inv = _inv_for(pid)
+	var p: Node2D = players.get(pid)
+	if inv == null or p == null:
+		return
+	var moved := 0
+	var kisten := 0
+	for m in vorrats_quellen(p.position):
+		if m.beh == "ziel":
+			continue
+		var room: int = machines.buffer(m, 3000) - int(m.n)
+		var hier := 0
+		for k in m.buf.keys():
+			if room - hier <= 0:
+				break
+			if behalten.has(k) or int(inv.get(k, 0)) <= 0:
+				continue
+			var n := mini(int(inv[k]), room - hier)
+			m.buf[k] = int(m.buf[k]) + n
+			_pay(inv, {k: n})
+			hier += n
+		if hier > 0:
+			m.n = int(m.n) + hier
+			_machine_dirty[m.id] = true
+			moved += hier
+			kisten += 1
+	if moved == 0:
+		_toast_to(pid, "Nichts zum Einräumen: Keine Truhe in der Nähe hat schon etwas von dem, was du trägst.")
+		return
+	_mark_inv(pid)
+	_toast_to(pid, "%d Teile in %d %s eingeräumt." % [moved, kisten, "Truhe" if kisten == 1 else "Truhen"])
 
 
 ## Verhalten der gewählten Maschine, "" wenn gerade nichts gebaut wird
@@ -1520,9 +1579,11 @@ func _handle_tools() -> void:
 	if hud.blocks_mouse():
 		machines.ghost = {}
 		return
-	# Rechtsklick auf eine Werkbank öffnet sie, sonst Wurzelarme: beides geht mit jedem Werkzeug
+	# Rechtsklick auf eine Werkbank, Truhe oder Lagertruhe öffnet sie, sonst Wurzelarme: beides geht mit jedem Werkzeug
 	if _rmb_edge and hover.get("beh", "") == "werkbank" and _bank_nah(hover, local.position):
 		use_machine(hover)
+	elif _rmb_edge and _kiste_nah(hover):
+		use_machine(hover)             # Truhe oder Lagertruhe: Rechtsklick öffnet sie
 	elif _rmb_edge and hover.get("beh", "") == "band" and hover.get("cfg", {}).has("stoffe"):
 		hud.open_config(hover.id)      # Filterband: Rechtsklick öffnet die Filter
 	elif _rmb_edge:
@@ -1596,7 +1657,7 @@ func _handle_tools() -> void:
 			if machines.can_place(tool, gx, gy + v):
 				gy += v
 				break
-	var ok: bool = in_range and machines.can_place(tool, gx, gy) and _can_afford(my_inv, tool)
+	var ok: bool = in_range and machines.can_place(tool, gx, gy) and _can_afford(mein_vorrat(), tool)
 	machines.ghost = {"type": tool, "x": gx, "y": gy, "dir": build_dir, "angle": build_angle, "ok": ok}
 	if _lmb_edge and ok:
 		var cfg := {}
@@ -1641,12 +1702,12 @@ func _handle_line(d: Dictionary, mc: Vector2i) -> void:
 	var plan: Dictionary = machines.line_plan(tool, start.x, start.y, end.x, end.y, dir)
 	var cost := Defs.cost_ids(tool, plan.len)
 	var near := local.position.distance_to(Vector2(start) * CELL) <= (DIG_RANGE + 30) * CELL
-	var ok: bool = plan.ok and near and _has(my_inv, cost)
+	var ok: bool = plan.ok and near and _has(mein_vorrat(), cost)
 	var why: String = plan.why
 	if not near:
 		why = "zu weit weg"
-	elif plan.ok and not _has(my_inv, cost):
-		why = "zu wenig Material"
+	elif plan.ok and not _has(mein_vorrat(), cost):
+		why = fehlt_text(mein_vorrat(), cost)
 	elif plan.ok and not joints.is_empty():
 		why = ""
 	machines.ghost = {"type": tool, "plan": plan, "ok": ok, "want_end": end, "cost": cost, "why": why, "joints": joints}
@@ -1674,6 +1735,110 @@ func _pay(inv: Dictionary, c: Dictionary) -> void:
 		inv[id] = int(inv.get(id, 0)) - c[id]
 		if inv[id] <= 0:
 			inv.erase(id)
+
+
+# ---------------------------------------------------------------- Vorrat in der Nähe (Tasche + Truhen)
+
+## Truhen, deren Inhalt beim Bauen, Herstellen und Brauen mitzählt: Lagertruhen, offene Truhen und der Vorrat der
+## Mutterpotato in Reichweite. Versiegelte Werke bleiben zu.
+func vorrats_quellen(pos: Vector2) -> Array:
+	var out: Array = []
+	for m in machines.list.values():
+		var b := str(m.get("beh", ""))
+		if not b in ["lager", "ziel", "truhe"] or int(m.get("n", 0)) <= 0 or int(m.get("sg", 0)) > 0:
+			continue
+		if b == "truhe" and not m.cfg.get("open", false):
+			continue
+		if pos.distance_to(Vector2(m.x + m.w * 0.5, m.y + m.h) * CELL) <= STORE_RANGE * CELL:
+			out.append(m)
+	return out
+
+
+## Tasche und Truhen zusammengezählt: {mat_id: anzahl}
+func vorrat(inv: Dictionary, quellen: Array) -> Dictionary:
+	var pool := inv.duplicate()
+	for m in quellen:
+		for k in m.buf:
+			pool[k] = int(pool.get(k, 0)) + int(m.buf[k])
+	return pool
+
+
+var _nah_cache := {}
+var _nah_frame := -1000
+
+
+## Eigener Vorrat (Tasche + Truhen in der Nähe) für Bauvorschau und Fenster, alle 10 Bilder neu gezählt
+func mein_vorrat() -> Dictionary:
+	if local == null:
+		return my_inv
+	if _frame - _nah_frame >= 10 or _frame < _nah_frame:
+		_nah_frame = _frame
+		_nah_cache = vorrat(my_inv, vorrats_quellen(local.position))
+	return _nah_cache
+
+
+## Wie viel davon liegt in Truhen statt in der Tasche?
+func aus_truhen(c: Dictionary) -> int:
+	var n := 0
+	for id in c:
+		n += maxi(0, mini(int(c[id]), int(mein_vorrat().get(id, 0))) - int(my_inv.get(id, 0)))
+	return n
+
+
+## Was fehlt noch? Leer, wenn alles da ist. Text wie „fehlt: 12 Eisen, 4 Holz“ über fehlt_text().
+func fehlt(have: Dictionary, c: Dictionary) -> Dictionary:
+	var out := {}
+	for id in c:
+		var n := int(c[id]) - int(have.get(id, 0))
+		if n > 0:
+			out[id] = n
+	return out
+
+
+func fehlt_text(have: Dictionary, c: Dictionary) -> String:
+	var f := fehlt(have, c)
+	return "" if f.is_empty() else "fehlt: " + Defs.ids_text(f)
+
+
+## Host: Beutel für eine Bezahlung. Bezahlt wird aus b.pool wie aus einer Tasche, danach rechnet _abrechnen(b) ab:
+## erst die Tasche, dann die Truhen in der Nähe. Nur für Dinge, die nichts abreißen (sonst zählte ein Truheninhalt doppelt).
+func _beutel(pid: int) -> Dictionary:
+	var inv = _inv_for(pid)
+	if inv == null:
+		return {}
+	var p: Node2D = players.get(pid)
+	var q: Array = vorrats_quellen(p.position) if p != null else []
+	var pool := vorrat(inv, q)
+	return {"inv": inv, "quellen": q, "pool": pool, "vorher": pool.duplicate(), "pid": pid}
+
+
+func _abrechnen(b: Dictionary) -> void:
+	var inv: Dictionary = b.inv
+	var keys := {}
+	for k in b.vorher:
+		keys[k] = true
+	for k in b.pool:
+		keys[k] = true
+	for k in keys:
+		var weg := int(b.vorher.get(k, 0)) - int(b.pool.get(k, 0))
+		if weg < 0:
+			inv[k] = int(inv.get(k, 0)) - weg          # Dazugekommenes landet in der Tasche
+			continue
+		var t := mini(weg, int(inv.get(k, 0)))
+		if t > 0:
+			_pay(inv, {k: t})
+			weg -= t
+		for m in b.quellen:
+			if weg <= 0:
+				break
+			var n := mini(weg, int(m.buf.get(k, 0)))
+			if n <= 0:
+				continue
+			_pay(m.buf, {k: n})
+			m.n = maxi(0, int(m.n) - n)
+			_machine_dirty[m.id] = true
+			weg -= n
+	_mark_inv(b.pid)
 
 
 ## Anfrage an den Host – im Host-Fall direkt ausführen
@@ -1869,7 +2034,7 @@ func init_daten(pid: int, reise: bool = false) -> Dictionary:
 		"names": peer_names, "day_t": day_t, "nights": nights,
 		"weapons": weapons_owned[pname], "hp": hp[pname], "bed": beds.get(pname, null),
 		"pick": picks[pname], "map": map_version, "w": world.W, "h": world.H,
-		"tech": [tech_done, tech_active, tech_prog], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(), "sterne": sterne.bild(), "quests": quests.bild(), "bosse": bosse.stand(),
+		"tech": [tech_done, tech_active, tech_prog, tech_queue], "evo": evo.stand(), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.bild(), "sterne": sterne.bild(), "quests": quests.bild(), "bosse": bosse.stand(),
 	}
 	if reise:
 		data.pos = players[pid].position
@@ -2144,12 +2309,13 @@ func req_craft_tool(key: String) -> void:
 	if int(Defs.tools[key].level) <= int(Defs.tools[picks[pname]].level):
 		return
 	var cost := Defs.tool_cost_ids(key, evo.regeln)
-	if not _has(inv, cost):
-		_toast_to(pid, "Zu wenig Material für %s." % Defs.tools[key].name)
+	var bt := _beutel(pid)
+	if not _has(bt.pool, cost):
+		_toast_to(pid, "%s: %s." % [Defs.tools[key].name, fehlt_text(bt.pool, cost)])
 		return
-	_pay(inv, cost)
+	_pay(bt.pool, cost)
+	_abrechnen(bt)
 	picks[pname] = key
-	_mark_inv(pid)
 	_send_weapons(pid)
 	_broadcast_toast("%s hat jetzt die %s!" % [pname, Defs.tools[key].name])
 
@@ -2223,6 +2389,8 @@ func req_demolish(rect: Rect2i, filter: String) -> void:
 		return
 	if builder.demolish(peer_names[pid], inv, rect, filter) > 0:
 		_mark_inv(pid)
+	if geister.weg_im(rect) > 0:
+		_toast_to(pid, "Geisterbau entfernt.")
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -2233,8 +2401,9 @@ func req_paste(items: Array, walls: PackedInt32Array) -> void:
 	var inv = _inv_for(pid)
 	if inv == null:
 		return
-	_toast_to(pid, builder.paste(peer_names[pid], inv, items, walls))
-	_mark_inv(pid)
+	var bt := _beutel(pid)
+	_toast_to(pid, builder.paste(peer_names[pid], bt.pool, items, walls))
+	_abrechnen(bt)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -2352,17 +2521,14 @@ func req_build(type: String, x: int, y: int, dir: int, angle: int, cfg: Dictiona
 		return
 	if not Defs.machines[type].get("buildable", true):
 		return
-	if not _can_afford(inv, type) or not machines.can_place(type, x, y):
+	var bt := _beutel(pid)
+	if not _can_afford(bt.pool, type) or not machines.can_place(type, x, y):
 		return
-	var c := Defs.cost_ids(type)
-	for id in c:
-		inv[id] = int(inv[id]) - c[id]
-		if inv[id] <= 0:
-			inv.erase(id)
+	_pay(bt.pool, Defs.cost_ids(type))
+	_abrechnen(bt)
 	if str(Defs.machines[type].behavior) == "setzling":
 		var sd: Dictionary = Defs.machines[type]
 		antrieb.pflanze(x + int(sd.w) / 2, y + int(sd.h))
-		_mark_inv(pid)
 		return
 	var m: Dictionary = machines.create(type, x, y, dir, angle)
 	if not cfg.is_empty():
@@ -2394,7 +2560,8 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int, 
 	if not plan.ok:
 		return
 	var cost := Defs.cost_ids(type, plan.len)
-	if not _has(inv, cost):
+	var bt := _beutel(pid)
+	if not _has(bt.pool, cost):
 		return
 	if str(d.behavior) in ["band", "aufzug", "rohr"]:
 		if not machines.can_place(type, plan.x, plan.y, plan.w, plan.h):
@@ -2411,8 +2578,8 @@ func req_build_line(type: String, x0: int, y0: int, x1: int, y1: int, dir: int, 
 			world.set_cell(c.x, c.y, mat)
 			idx.append(c.y * world.W + c.x)
 		builder.record(peer_names[pid], {"adde" if d.get("gewachsen", false) else "addw": idx})
-	_pay(inv, cost)
-	_mark_inv(pid)
+	_pay(bt.pool, cost)
+	_abrechnen(bt)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -2467,12 +2634,13 @@ func req_craft(key: String) -> void:
 	if weapons_owned[pname].has(key) or tier < int(w.get("tier", 0)) or w.get("truhe", false):
 		return
 	var cost := Defs.weapon_cost_ids(key)
-	if not _has(inv, cost):
-		_toast_to(pid, "Zu wenig Material für %s." % w.name)
+	var bt := _beutel(pid)
+	if not _has(bt.pool, cost):
+		_toast_to(pid, "%s: %s." % [w.name, fehlt_text(bt.pool, cost)])
 		return
-	_pay(inv, cost)
+	_pay(bt.pool, cost)
+	_abrechnen(bt)
 	weapons_owned[pname].append(key)
-	_mark_inv(pid)
 	_send_weapons(pid)
 	_toast_to(pid, "%s hergestellt! F zum Ziehen." % w.name)
 
@@ -2773,6 +2941,10 @@ func _die(pid: int) -> void:
 				world.spawn_flying(at.x + randf_range(-3, 3), at.y - 6, randf_range(-1.2, 1.2), randf_range(-2.2, -0.6), id)
 			spawned = mini(400, spawned + n)
 		_mark_inv(pid)
+	if spawned > 0 and pid == 1:
+		rx_todesort(at)
+	elif spawned > 0 and ready_peers.has(pid):
+		rpc_id(pid, "rx_todesort", at)
 	var pos := Vector2(spawn) * CELL
 	if beds.has(pname):
 		var b: Vector2i = beds[pname]
@@ -3059,9 +3231,45 @@ func req_research(key: String) -> void:
 		_toast_to(pid, "Noch gesperrt: %s." % why)
 		return
 	tech_active = key
+	tech_queue.erase(key)
 	_progress_dirty = true
 	_broadcast_toast("%s wählt die Forschung „%s“." % [peer_names.get(pid, "?"), Defs.tech[key].name])
 	_check_research()
+
+
+## Rechtsklick im Forschungsbaum: als Nächstes vormerken oder wieder aus der Warteschlange nehmen
+@rpc("any_peer", "call_remote", "reliable")
+func req_forschung_merken(key: String) -> void:
+	if not is_host or not Defs.tech.has(key) or tech_done.has(key):
+		return
+	var pid := _sid()
+	if tech_queue.has(key):
+		tech_queue.erase(key)
+	elif tech_active == "" and tech_locked(key) == "":
+		req_research(key)            # läuft gerade nichts: gleich anfangen
+		return
+	elif key == tech_active:
+		return
+	elif tech_queue.size() >= TECH_QUEUE_MAX:
+		_toast_to(pid, "Die Warteschlange ist voll (%d Forschungen)." % TECH_QUEUE_MAX)
+		return
+	else:
+		tech_queue.append(key)
+	_progress_dirty = true
+
+
+## Nach einer fertigen Forschung: die erste vorgemerkte, die nicht mehr gesperrt ist
+func _naechste_forschung() -> void:
+	for k in tech_queue.duplicate():
+		if tech_done.has(k) or not Defs.tech.has(k):
+			tech_queue.erase(k)
+			continue
+		if tech_locked(k) == "":
+			tech_queue.erase(k)
+			tech_active = k
+			_broadcast_toast("Als Nächstes geforscht: %s." % Defs.tech[k].name)
+			_check_research()
+			return
 
 
 ## Eine Lieferung zählt auch für die laufende Forschung (Host)
@@ -3095,6 +3303,7 @@ func _check_research() -> void:
 		machines.start_wave()
 	_broadcast_toast("Erforscht: %s!\n%s" % [Defs.tech[key].name, Defs.tech[key].get("desc", "")])
 	held.xp_alle(held.xp_wert("forschung", 40))
+	_naechste_forschung()
 
 
 func _broadcast_toast(msg: String) -> void:
@@ -3141,7 +3350,7 @@ func _net_sync() -> void:
 		if _inv_dirty.has(peer):
 			rpc_id(peer, "rx_inv", _inv_for(peer))
 		if _progress_dirty:
-			rpc_id(peer, "rx_progress", delivered, tier, [tech_done, tech_active, tech_prog, evo.stand()])
+			rpc_id(peer, "rx_progress", delivered, tier, [tech_done, tech_active, tech_prog, evo.stand(), tech_queue])
 	_inv_dirty.clear()
 	_machine_dirty.clear()
 	_progress_dirty = false
@@ -3189,6 +3398,7 @@ func rx_init(data: Dictionary) -> void:
 	tech_done = data.tech[0]
 	tech_active = data.tech[1]
 	tech_prog = data.tech[2]
+	tech_queue = Array(data.tech[3]) if data.tech.size() > 3 else []
 	evo.setze(data.evo)
 	fabrik.lade(data.fabrik)
 	strom.lade()
@@ -3237,6 +3447,16 @@ func rx_abflug(id: int, ziel: String, ticks: int) -> void:
 	sterne._rakete = id
 	sterne._ziel = ziel
 	sterne.abflug = ticks
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_todesort(at: Vector2) -> void:
+	hud.wegzeichen.gestorben(at)
+
+
+@rpc("authority", "call_remote", "reliable")
+func rx_geister(d: Array) -> void:
+	geister.empfange(d)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -3400,6 +3620,7 @@ func rx_progress(d: Dictionary, t: int, tech: Array) -> void:
 	tech_active = tech[1]
 	tech_prog = tech[2]
 	evo.setze(tech[3])
+	tech_queue = Array(tech[4]) if tech.size() > 4 else []
 	var before := band_level()
 	_recompute_unlocks()
 	if band_level() > before:
@@ -3520,6 +3741,7 @@ func welt_stand() -> Dictionary:
 		"map": map_version, "spawn": spawn, "mats": keys, "size": world.cells.size(), "w": world.W, "h": world.H,
 		"cells": world.cells.compress(FileAccess.COMPRESSION_ZSTD), "machines": ms,
 		"beds": beds.duplicate(), "stumps": stumps.duplicate(true), "fabrik": fabrik.stand(), "antrieb": antrieb.stand(), "siegel": siegel.stand(),
+		"geister": geister.stand(),
 	}
 
 
@@ -3535,7 +3757,7 @@ func save_game(quiet: bool = false) -> void:
 		research[k] = _ids_to_keys(tech_prog[k])
 	var data := welt_stand()
 	data.merge({
-		"tech_done": tech_done.keys(), "tech_active": tech_active, "tech_prog": research,
+		"tech_done": tech_done.keys(), "tech_active": tech_active, "tech_prog": research, "tech_queue": tech_queue,
 		"format": 2, "picks": picks, "version": Defs.VERSION, "seed": seed_value,
 		"next_id": machines.next_id, "inventories": invs,
 		"delivered": _ids_to_keys(delivered), "tier": tier,
@@ -3611,6 +3833,7 @@ func lade_teile(d: Dictionary) -> void:
 	rohre.netze = []
 	rohre._zahl = -1
 	siegel.lade(d.get("siegel", {}))
+	geister.lade(d.get("geister", {}))
 
 
 func load_game(n: String) -> bool:
@@ -3641,6 +3864,7 @@ func load_game(n: String) -> bool:
 	tech_active = str(data.get("tech_active", ""))
 	if not Defs.tech.has(tech_active):
 		tech_active = ""
+	tech_queue = Array(data.get("tech_queue", [])).filter(func(k): return Defs.tech.has(k))
 	tech_prog = {}
 	for k in data.get("tech_prog", {}):
 		if Defs.tech.has(k):

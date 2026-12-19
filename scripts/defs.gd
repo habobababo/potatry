@@ -66,6 +66,8 @@ var pad: CanvasLayer           # Gamepad (scripts/pad.gd)
 
 func _ready() -> void:
 	_setup_input()
+	lade_tasten()
+	lade_anzeige()
 	pad = preload("res://scripts/pad.gd").new()
 	add_child(pad)
 	reload()
@@ -451,6 +453,7 @@ func _setup_input() -> void:
 	_key("faehigkeiten", [KEY_C])
 	_key("lexikon", [KEY_K])
 	_key("reiter", [KEY_QUOTELEFT])       # links neben der 1
+	_key("einraeumen", [KEY_U])
 	# Gamepad: alles Übrige steht in game.gd (_pad_button)
 	_pad_axis("links", JOY_AXIS_LEFT_X, -1.0)
 	_pad_axis("rechts", JOY_AXIS_LEFT_X, 1.0)
@@ -465,6 +468,102 @@ func _setup_input() -> void:
 		e.device = -1
 		if not InputMap.action_has_event(q[0], e):
 			InputMap.action_add_event(q[0], e)
+
+
+# ---------------------------------------------------------------- Tasten frei belegen (Optionen)
+
+const SETTINGS := "user://settings.cfg"
+## Belegbare Aktionen in der Reihenfolge der Optionen-Seite. Zahlen, Strg-Kürzel, Esc und Entf bleiben fest.
+const TASTEN := [
+	["links", "Nach links"], ["rechts", "Nach rechts"], ["hoch", "Hoch / einholen"], ["runter", "Runter / nachlassen"],
+	["springen", "Springen"], ["rollen", "Einrollen"], ["benutzen", "Benutzen / aufsammeln"], ["schuetten", "Ausschütten"],
+	["material", "Material wechseln"], ["drehen", "Drehen"], ["abreissen", "Bearbeiten"], ["waffe", "Waffe"],
+	["essen", "Essen"], ["einraeumen", "In Truhen einräumen"], ["cfg_nehmen", "Einstellungen merken"],
+	["cfg_geben", "Einstellungen übertragen"], ["raster", "Bauraster"], ["fabrik", "Durchsatz (halten)"],
+	["inventar", "Inventar"], ["reiter", "Nächster Reiter"], ["karte", "Karte"], ["bauplaene", "Baupläne"],
+	["forschung", "Forschung"], ["quests", "Quests"], ["faehigkeiten", "Fähigkeiten"], ["lexikon", "Lexikon"],
+	["spielerliste", "Spielerliste"], ["speichern", "Speichern"], ["hilfe", "Hilfe"],
+]
+var _standard := {}          # Aktion -> [physische Tasten] wie ab Werk
+
+
+## Eigene Belegung aus den Einstellungen anwenden. Gespeichert wird je Aktion genau eine Taste.
+func lade_tasten() -> void:
+	if _standard.is_empty():
+		for t in TASTEN:
+			_standard[t[0]] = _tasten_von(t[0])
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	for t in TASTEN:
+		var k := int(c.get_value("tasten", t[0], 0))
+		_belege(t[0], [k] if k > 0 else _standard[t[0]])
+
+
+func _tasten_von(action: String) -> Array:
+	var out: Array = []
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			out.append(int(ev.physical_keycode))
+	return out
+
+
+func _belege(action: String, keys: Array) -> void:
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			InputMap.action_erase_event(action, ev)
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(action, ev)
+
+
+## Neue Taste für eine Aktion. Liegt sie schon auf einer anderen, tauschen die beiden. Ergebnis: die andere Aktion oder "".
+func setze_taste(action: String, key: int) -> String:
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	var alt: Array = _tasten_von(action)
+	var getauscht := ""
+	for t in TASTEN:
+		if t[0] != action and _tasten_von(t[0]).has(key):
+			getauscht = t[0]
+			var ersatz: int = alt[0] if not alt.is_empty() else 0
+			c.set_value("tasten", t[0], ersatz)
+			_belege(t[0], [ersatz] if ersatz > 0 else [])
+	c.set_value("tasten", action, key)
+	_belege(action, [key])
+	c.save(SETTINGS)
+	return getauscht
+
+
+func tasten_zuruecksetzen() -> void:
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	if c.has_section("tasten"):
+		c.erase_section("tasten")
+	c.save(SETTINGS)
+	lade_tasten()
+
+
+## Lesbarer Name der Taste(n) einer Aktion, nach der eigenen Tastatur beschriftet
+func taste_text(action: String) -> String:
+	var l: Array = []
+	for k in _tasten_von(action):
+		var shown := DisplayServer.keyboard_get_label_from_physical(k)
+		l.append(OS.get_keycode_string(shown if shown != KEY_NONE else k))
+	return " / ".join(l) if not l.is_empty() else "–"
+
+
+# ---------------------------------------------------------------- Anzeige-Einstellungen
+
+var ui_f := 1.0              # UI-Größe aus den Optionen (1.0 = wie bisher)
+var autosave := 120.0        # Sekunden zwischen zwei automatischen Speicherungen (0 = aus)
+
+
+func lade_anzeige() -> void:
+	var c := ConfigFile.new()
+	c.load(SETTINGS)
+	ui_f = clampf(float(c.get_value("anzeige", "ui_groesse", 1.0)), 0.6, 2.0)
+	autosave = maxf(0.0, float(c.get_value("spiel", "autosave", 120.0)))
 
 
 func _pad_axis(action: String, axis: JoyAxis, v: float) -> void:

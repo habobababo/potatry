@@ -322,7 +322,8 @@ func record(pname: String, c: Dictionary) -> void:
 
 
 func _empty(c: Dictionary) -> bool:
-	return c.add.is_empty() and c.del.is_empty() and c.addw.is_empty() and c.delw.is_empty() and c.adde.is_empty() and c.dele.is_empty()
+	return c.add.is_empty() and c.del.is_empty() and c.addw.is_empty() and c.delw.is_empty() and c.adde.is_empty() and c.dele.is_empty() \
+		and c.get("geist", []).is_empty() and c.get("geistw", PackedInt32Array()).is_empty()
 
 
 func _push(stack: Dictionary, pname: String, c: Dictionary) -> void:
@@ -350,26 +351,45 @@ func demolish(pname: String, inv: Dictionary, rect: Rect2i, f: String) -> int:
 
 ## items: [[type, x, y, w, h, dir, cfg]], walls: x,y-Paare. Ergebnis: Meldung
 func paste(pname: String, inv: Dictionary, items: Array, walls: PackedInt32Array) -> String:
-	var c := {"add": []}
+	var c := {"add": [], "geist": []}
 	var why := {}
 	var n := mini(items.size(), MAX_ITEMS)
 	for k in n:
 		var t: Array = items[k]
-		var res := place_machine(inv, {"type": str(t[0]), "x": t[1], "y": t[2], "w": t[3], "h": t[4], "dir": t[5], "cfg": t[6]})
+		var teil := {"type": str(t[0]), "x": t[1], "y": t[2], "w": t[3], "h": t[4], "dir": t[5], "cfg": t[6]}
+		var res := place_machine(inv, teil)
 		if res[0] > 0:
 			c.add.append(copy_of(res[0]))
 		else:
 			why[res[1]] = int(why.get(res[1], 0)) + 1
+			if res[1] == "material":
+				# Geisterbau: wird gebaut, sobald das Material da ist
+				var gid: int = game.geister.neu(pname, teil)
+				if gid > 0:
+					c.geist.append(gid)
 	var cells := PackedInt32Array()
 	for k in range(0, mini(walls.size() - 1, 40000), 2):
 		if world.inside(walls[k], walls[k + 1]):
 			cells.append(walls[k + 1] * world.W + walls[k])
 	c.addw = _place_walls(inv, cells)
+	if c.addw.size() < cells.size():
+		# Mauern ohne Material: freie Zellen werden zu Geistern
+		var gesetzt := {}
+		for i in c.addw:
+			gesetzt[i] = true
+		var rest := PackedInt32Array()
+		for i in cells:
+			if not gesetzt.has(i) and (world.cells[i] == 0 or world.is_liquid(i % world.W, i / world.W)):
+				rest.append(i)
+		game.geister.neue_waende(pname, rest)
+		c.geistw = rest
 	record(pname, c)
 	var miss: int = n - c.add.size() + cells.size() - c.addw.size()
 	if miss == 0:
 		return "Eingefügt."
 	var text := "%d von %d Teilen eingefügt" % [c.add.size() + c.addw.size(), n + cells.size()]
+	if not c.geist.is_empty() or not c.get("geistw", PackedInt32Array()).is_empty():
+		return text + " – der Rest wartet als Geisterbau und entsteht von selbst, sobald du mit genug Material in der Nähe bist."
 	return text + (" – zu wenig Material." if why.has("material") or c.addw.size() < cells.size() and not why.has("platz") else " – der Rest hatte keinen Platz.")
 
 
@@ -379,6 +399,13 @@ func step_back(pname: String, inv: Dictionary, redo: bool) -> String:
 	if stack.is_empty():
 		return "Nichts zu wiederholen." if redo else "Nichts rückgängig zu machen."
 	var c: Dictionary = stack.pop_back()
+	# Geister aus diesem Einfügen gehen mit weg (kommen beim Wiederholen nicht zurück)
+	for gid in c.get("geist", []):
+		game.geister.weg(int(gid))
+	for i in c.get("geistw", PackedInt32Array()):
+		game.geister.waende.erase(i)
+		game.geister.art.erase(i)
+		game.geister._dirty = true
 	var done := {"add": [], "del": [], "delw": _remove_walls(inv, c.addw), "dele": _remove_walls(inv, c.adde, "erdblock")}
 	for m in c.add:
 		# nur entfernen, wenn unter der Nummer noch dieselbe Maschine steht

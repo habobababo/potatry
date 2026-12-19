@@ -132,7 +132,25 @@ func _karte(k: String, q: Dictionary, fertig: bool) -> Control:
 	r.mouse_filter = Control.MOUSE_FILTER_PASS
 	r.add_theme_font_size_override("normal_font_size", 14)
 	r.text = "[color=#7fd16b]✓ %s[/color]" % q.name if fertig else text(k)
-	p.add_child(r)
+	if fertig or q.get("haupt", false):
+		p.add_child(r)
+		return p
+	# offene Nebenquest: anheften, dann steht sie oben rechts unter der Hauptquest
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_PASS
+	v.add_child(r)
+	var an: bool = hud.wegzeichen.quest == k
+	var b := Button.new()
+	b.text = "Lösen" if an else "Anheften"
+	b.tooltip_text = "Oben rechts nicht mehr zeigen" if an else "Oben rechts unter der Hauptquest zeigen"
+	b.size_flags_horizontal = Control.SIZE_SHRINK_END
+	b.focus_mode = Control.FOCUS_ALL if Defs.pad.active else Control.FOCUS_NONE
+	b.pressed.connect(func():
+		hud.wegzeichen.hefte(k)
+		_sig = ""
+		refresh())
+	v.add_child(b)
+	p.add_child(v)
 	return p
 
 

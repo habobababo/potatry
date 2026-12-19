@@ -13,6 +13,7 @@ const LagerScript := preload("res://scripts/lagerfenster.gd")
 const BauplanScript := preload("res://scripts/bauplan.gd")
 const LexikonScript := preload("res://scripts/lexikon.gd")
 const TippsScript := preload("res://scripts/tipps.gd")
+const WegzeichenScript := preload("res://scripts/wegzeichen.gd")
 
 var game: Node2D
 var config_id := 0
@@ -28,6 +29,7 @@ var questbuch: PanelContainer   # Quests (J)
 var heldfenster: PanelContainer # Fähigkeiten, Stufe, Mana (C)
 var lager: PanelContainer       # Inhalt einer Lagertruhe (E)
 var lexikon: PanelContainer     # Lexikon (K)
+var wegzeichen: Control         # Wegpunkte, Todesort, Pfeil am Rand
 var _reiter: PanelContainer     # Buch: Reiter über den großen Fenstern
 var _reiter_knoepfe: Array = []
 var inventory: PanelContainer   # Inventarfenster + Belegung der Leiste
@@ -72,7 +74,7 @@ var _arm_panels: Array = []   # erst ab Wurzelarmen sichtbar
 var _evo_bar: ProgressBar
 
 
-const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · an der Werkbank: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · C Fähigkeiten · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe"
+const HELP_KEYS := "A/D laufen · Umschalt: einrollen · Leertaste springen · Linksklick: abbauen (bleibt liegen) · E halten: aufsammeln\nRechtsklick: Wurzel schießen (bis zu 3) · auf Werkbank oder Truhe: öffnen · W einholen · S nachlassen · A/D schwingen · Leertaste loslassen\nG halten: Material ausschütten · Q / Shift+Rad: Material · E: Truhe öffnen, Maschine einstellen, schlafen · U: in Truhen einräumen\nTab Inventar (Leiste belegen) · 1–9 Leiste · Strg+1–9 oder ^ Reiter · L Bauraster · ziehen = Linie · R drehen · 0/Esc Spitzhacke\nMittelklick: Maschine samt Einstellungen nachbauen · V Einstellungen merken · B halten: übertragen\nX Bearbeiten: ausschneiden, kopieren, einfügen, abreißen (Strg+X/C/V, Entf) · Strg+Z rückgängig · Strg+Y wiederholen\nAlt halten: Durchsatz der Fabrik · C Fähigkeiten · J Quests · K Lexikon · M Karte · N Baupläne · T Forschung · F Waffe · H essen · Rad zoomen · F5 speichern · P Spieler · F1 Hilfe\n(Standardbelegung – eigene Tasten unter Optionen im Hauptmenü)"
 const HELP_PAD := "Linker Stick laufen, an Wurzeln hoch/runter · A springen, loslassen · rechter Stick zielen\nRT abbauen, bauen, angreifen, ausschütten · LT Wurzel schießen (bis zu 3)\nLB/RB Leiste und Reiter durchblättern · Y Baumenü: LB/RB Platz wählen, A belegen, X leeren\nX halten: Loses aufsammeln · X benutzen: Truhe, Werkbank, Bett, Maschine einstellen (beim Bearbeiten: nächster Modus) · B Spitzhacke, gehalten: rollen\nSteuerkreuz: links drehen (ohne Werkzeug: Durchsatz), rechts essen, hoch/runter zoomen · L3 rückgängig · R3 Maschine nachbauen\nAnsicht-Taste: Buch öffnen und blättern · Menü-Taste Pause"
 
 
@@ -84,6 +86,9 @@ func _ready() -> void:
 	root.theme = Style.theme()
 	root.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS   # gerenderte Icons sauber verkleinern
 	add_child(root)
+	wegzeichen = WegzeichenScript.new()
+	wegzeichen.game = game
+	root.add_child(wegzeichen)
 
 	# Füllstand und aktuelles Werkzeug oben links
 	var inv_panel := _panel(Vector2(10, 10))
@@ -883,11 +888,21 @@ func _update_bau() -> void:
 		else:
 			r.add_text("Kosten: " + Defs.cost_text(game.tool))
 		r.pop()
-		# was davon da ist – die volle Liste steht im Inventar
+		# was davon da ist (Tasche + Truhen in der Nähe) – die volle Liste steht im Inventar
+		var vr: Dictionary = game.mein_vorrat()
+		var brauch: Dictionary = g.get("cost", {}) if g.has("plan") else Defs.cost_ids(game.tool)
 		for id in Defs.cost_ids(game.tool):
 			r.newline()
 			r.add_image(Icons.mat(id), 16, 16)
-			r.add_text(" %s: %d da" % [Defs.mat_name(id), int(game.my_inv.get(id, 0))])
+			var da := int(vr.get(id, 0))
+			var tr := da - int(game.my_inv.get(id, 0))
+			var knapp := da < int(brauch.get(id, 0))
+			if knapp:
+				r.push_color(Color("#ff8a7a"))
+			r.add_text(" %s: %d da%s" % [Defs.mat_name(id), da, " (%d in Truhen)" % tr if tr > 0 else ""])
+			if knapp:
+				r.add_text(" · fehlen %d" % (int(brauch.get(id, 0)) - da))
+				r.pop()
 		var l: String = game.fabrik.leistung(game.tool)
 		if l != "":
 			r.newline()
@@ -937,9 +952,13 @@ func _quest_text(haupt: bool) -> String:
 	if not game.quests.neu():
 		return ""
 	var l: Array = game.quests.offene(haupt)
-	if l.is_empty():
-		return ""
-	return "[color=%s]%s[/color]  [color=#b9b4b8]%s[/color]\n%s\n\n" % ["#" + Style.GOLD.to_html(false), "Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
+	var t := ""
+	if not l.is_empty():
+		t = "[color=%s]%s[/color]  [color=#b9b4b8]%s[/color]\n%s\n\n" % ["#" + Style.GOLD.to_html(false), "Hauptquest", "" if Defs.pad.active else "J: alle Quests", questbuch.text(l[0], true)]
+	var k: String = wegzeichen.quest
+	if haupt and k != "" and Defs.quests.has(k) and game.quests.offen(k):
+		t += "[color=#9fd8ff]Angeheftet[/color]\n%s\n\n" % questbuch.text(k, true)
+	return t
 
 
 func _update_goal() -> void:
@@ -1009,6 +1028,8 @@ func _update_goal() -> void:
 		for id in cost:
 			var have := mini(int(game.tech_prog.get(game.tech_active, {}).get(id, 0)), int(cost[id]))
 			t += "\n[color=#%s]■[/color] [color=%s]%s %d / %d[/color]" % [_hex(id), "#7fd16b" if have >= int(cost[id]) else "#ffffff", Defs.mat_name(id), have, cost[id]]
+		if not game.tech_queue.is_empty():
+			t += "\n[color=#9fd8ff]Danach: %s[/color]" % " → ".join(game.tech_queue.map(func(k): return str(Defs.tech.get(k, {}).get("name", k))))
 	elif game.tech_done.size() < Defs.tech.size():
 		t += "\n\n[color=#1fbecc]%s: Forschung wählen[/color]" % ("Im Buch" if Defs.pad.active else "T")
 	_goal_label.text = t
@@ -1101,8 +1122,8 @@ func _update_build_panel() -> void:
 		"*einfuegen":
 			var cost: Dictionary = b.clip_cost()
 			var text := "Kosten: %s · R spiegelt" % Defs.ids_text(cost)
-			if not game._has(game.my_inv, cost):
-				text += "\nMaterial reicht nicht für alles"
+			if not game._has(game.mein_vorrat(), cost):
+				text += "\nMaterial reicht nicht für alles (%s). Der Rest wartet als Geisterbau auf Material." % game.fehlt_text(game.mein_vorrat(), cost)
 			elif not b.info.get("near", true):
 				text += "\nZu weit weg"
 			elif not b.info.get("all_ok", true):
@@ -1176,7 +1197,7 @@ func toggle_craft() -> void:
 
 
 func _update_craft() -> void:
-	var sig := "%s|%s|%s|%s|%s|%s|%s" % [str(game.my_weapons), str(game.my_inv), game.tier, game.my_pick, Defs.frei_bauen, game.held.mein_frei(), game.held.mein.get("wstufe", {})]
+	var sig := "%s|%s|%s|%s|%s|%s|%s" % [str(game.my_weapons), str(game.mein_vorrat()), game.tier, game.my_pick, Defs.frei_bauen, game.held.mein_frei(), game.held.mein.get("wstufe", {})]
 	if sig == _craft_sig:
 		return
 	_craft_sig = sig
@@ -1225,7 +1246,9 @@ func _update_craft() -> void:
 		var tb := Button.new()
 		tb.focus_mode = Control.FOCUS_NONE
 		tb.text = "✓ hast du" if owned else "Bauen"
-		tb.disabled = owned or not game._has(game.my_inv, tcost)
+		tb.disabled = owned or not game._has(game.mein_vorrat(), tcost)
+		if not owned and tb.disabled:
+			tb.tooltip_text = game.fehlt_text(game.mein_vorrat(), tcost)
 		if not owned:
 			tb.pressed.connect(func(): game._send("req_craft_tool", [k]))
 		tr.add_child(tb)
@@ -1267,9 +1290,9 @@ func _update_craft() -> void:
 			b.disabled = true
 		else:
 			b.text = "Bauen"
-			b.disabled = not game._has(game.my_inv, cost)
+			b.disabled = not game._has(game.mein_vorrat(), cost)
 			b.pressed.connect(func(): game._send("req_craft", [k]))
-		b.tooltip_text = "Kosten: %s" % Defs.ids_text(cost)
+		b.tooltip_text = "Kosten: %s" % Defs.ids_text(cost) + ("\n" + game.fehlt_text(game.mein_vorrat(), cost) if b.text == "Bauen" and b.disabled else "")
 		row.add_child(b)
 		_craft_box.add_child(row)
 	_craft_box = rechts
@@ -1327,7 +1350,9 @@ func _brauen() -> void:
 			b.disabled = true
 		else:
 			b.text = "Brauen"
-			b.disabled = not game._has(game.my_inv, cost)
+			b.disabled = not game._has(game.mein_vorrat(), cost)
+			if b.disabled:
+				b.tooltip_text = game.fehlt_text(game.mein_vorrat(), cost)
 			b.pressed.connect(func(): game._send("req_braue", [k]))
 		row.add_child(b)
 		grid.add_child(row)

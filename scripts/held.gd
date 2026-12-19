@@ -402,12 +402,13 @@ func braue(pid: int, key: String) -> void:
 	if game.tier < int(b.get("ab", 0)) or b.get("mana", false) and not frei():
 		return
 	var cost := Defs._ids(b.get("kosten", {}), 1)
-	if not game._has(inv, cost):
-		game._toast_to(pid, "Zu wenig Zutaten für %s." % Defs.mat_name(id))
+	var bt: Dictionary = game._beutel(pid)
+	if not game._has(bt.pool, cost):
+		game._toast_to(pid, "%s: %s." % [Defs.mat_name(id), game.fehlt_text(bt.pool, cost)])
 		return
-	game._pay(inv, cost)
+	game._pay(bt.pool, cost)
+	game._abrechnen(bt)
 	inv[id] = int(inv.get(id, 0)) + 1
-	game._mark_inv(pid)
 	game._toast_to(pid, "%s gebraut." % Defs.mat_name(id))
 
 

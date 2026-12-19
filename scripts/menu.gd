@@ -139,7 +139,7 @@ func _test_look() -> int:
 ## Das Menü ist für 900 Zeilen gebaut und wächst mit dem Fenster (4K, Steam Deck). Das Spiel selbst rechnet mit Faktor 1.
 func _skaliere() -> void:
 	var s := Vector2(get_window().size)
-	get_window().content_scale_factor = clampf(minf(s.x / 1600.0, s.y / 900.0), 0.7, 3.0)
+	get_window().content_scale_factor = clampf(minf(s.x / 1600.0, s.y / 900.0), 0.7, 3.0) * Defs.ui_f
 
 
 func _exit_tree() -> void:
@@ -333,6 +333,7 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 # ---------------------------------------------------------------- Seiten
 
 func show_page(p: String) -> void:
+	_warte_taste = ""
 	if _page != "":
 		_status.text = ""
 	_page = p
@@ -568,13 +569,114 @@ func _page_options() -> void:
 			_store("ton", q[1], x / 100.0)
 			if q[1] == "klang":
 				Net.klang.spiele("klick"))
+	# UI-Größe: wirkt sofort im Menü und im Spiel
+	var ur := HBoxContainer.new()
+	ur.add_theme_constant_override("separation", 14)
+	_content.add_child(ur)
+	var ul := Label.new()
+	ul.text = "UI-Größe"
+	ul.custom_minimum_size.x = 90
+	ur.add_child(ul)
+	var us := HSlider.new()
+	us.min_value = 60
+	us.max_value = 200
+	us.step = 10
+	us.value = Defs.ui_f * 100.0
+	us.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	us.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	us.custom_minimum_size.y = 28
+	ur.add_child(us)
+	var uz := Label.new()
+	uz.text = "%d %%" % int(us.value)
+	uz.custom_minimum_size.x = 56
+	uz.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ur.add_child(uz)
+	us.value_changed.connect(func(x): uz.text = "%d %%" % int(x))
+	us.drag_ended.connect(func(_c):
+		_store("anzeige", "ui_groesse", us.value / 100.0)
+		Defs.lade_anzeige()
+		_skaliere())
+	# Automatisch speichern
+	var ar := HBoxContainer.new()
+	ar.add_theme_constant_override("separation", 14)
+	_content.add_child(ar)
+	var al := Label.new()
+	al.text = "Automatisch speichern"
+	ar.add_child(al)
+	var ao := OptionButton.new()
+	var stufen := [[0.0, "aus"], [60.0, "jede Minute"], [120.0, "alle 2 Minuten"], [300.0, "alle 5 Minuten"], [600.0, "alle 10 Minuten"]]
+	for i in stufen.size():
+		ao.add_item(stufen[i][1], i)
+		if is_equal_approx(float(stufen[i][0]), Defs.autosave):
+			ao.select(i)
+	ao.item_selected.connect(func(i):
+		_store("spiel", "autosave", stufen[i][0])
+		Defs.lade_anzeige())
+	ar.add_child(ao)
 	var au := CheckBox.new()
 	au.text = "Beim Start nach Updates suchen"
 	au.button_pressed = bool(_cfg.get_value("update", "auto_check", true))
 	au.toggled.connect(func(on): _store("update", "auto_check", on))
 	_content.add_child(au)
 	_big("Jetzt nach Updates suchen", func(): Updater.check(true))
+	_tasten_liste()
 	_back_button()
+
+
+# ---------------------------------------------------------------- Tasten belegen
+
+var _warte_taste := ""           # Aktion, die gerade auf eine neue Taste wartet
+var _tasten_knoepfe := {}        # Aktion -> Button
+
+
+func _tasten_liste() -> void:
+	_label(_content, "Tasten  ·  auf eine Taste klicken, dann die neue drücken (Esc bricht ab). Liegt sie schon woanders, tauschen die beiden.", 14, Color(0.75, 0.75, 0.75))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 4)
+	_content.add_child(g)
+	_tasten_knoepfe.clear()
+	for t in Defs.TASTEN:
+		var l := Label.new()
+		l.text = t[1]
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		g.add_child(l)
+		var b := Button.new()
+		b.custom_minimum_size.x = 120
+		b.text = Defs.taste_text(t[0])
+		var action: String = t[0]
+		b.pressed.connect(func():
+			_warte_taste = action
+			_tasten_text()
+			b.text = "Taste drücken …")
+		g.add_child(b)
+		_tasten_knoepfe[action] = b
+	_small(_content, "Alle Tasten zurücksetzen", func():
+		Defs.tasten_zuruecksetzen()
+		_warte_taste = ""
+		_tasten_text())
+
+
+func _tasten_text() -> void:
+	for a in _tasten_knoepfe:
+		if is_instance_valid(_tasten_knoepfe[a]):
+			_tasten_knoepfe[a].text = Defs.taste_text(a)
+
+
+func _input(ev: InputEvent) -> void:
+	if _warte_taste == "" or not (ev is InputEventKey and ev.pressed and not ev.echo):
+		return
+	get_viewport().set_input_as_handled()
+	var k := ev as InputEventKey
+	if k.physical_keycode != KEY_ESCAPE:
+		var getauscht: String = Defs.setze_taste(_warte_taste, int(k.physical_keycode))
+		if getauscht != "":
+			for t in Defs.TASTEN:
+				if t[0] == getauscht:
+					_on_status("Getauscht: „%s“ liegt jetzt auf %s." % [t[1], Defs.taste_text(getauscht)])
+	_warte_taste = ""
+	_tasten_text()
 
 
 # ---------------------------------------------------------------- Update-Hinweis (unten rechts)

@@ -449,6 +449,16 @@ func _text(e: String) -> String:
 	return s
 
 
+## Materialien auf der Leiste (bleiben beim Einräumen in der Tasche)
+func leisten_material() -> Array:
+	var out: Array = []
+	for s in seiten:
+		for e in s:
+			if str(e).begins_with("mat:"):
+				out.append(Defs.mid(str(e).substr(4)))
+	return out
+
+
 func _usable(e: String) -> bool:
 	if e.begins_with("w:"):
 		return game.my_weapons.has(e.substr(2))

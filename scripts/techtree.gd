@@ -117,6 +117,11 @@ func _node(k: String, at: Vector2) -> void:
 	b.custom_minimum_size = NODE
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(func(): game._send("req_research", [k]))
+	# Rechtsklick: vormerken – kommt dran, sobald die laufende Forschung fertig ist
+	b.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT and not game.tech_done.has(k):
+			game._send("req_forschung_merken", [k])
+			b.accept_event())
 	b.mouse_entered.connect(func(): _hover = k; _update_info())
 	b.mouse_exited.connect(func():
 		if _hover == k:
@@ -227,7 +232,13 @@ func refresh() -> void:
 		elif active:
 			st = Style.box(Style.MANA.darkened(0.5), Style.MANA_LIGHT, 2, 5, 7)
 		n.b.add_theme_stylebox_override("disabled", st)
-		n.status.text = "✓ erforscht" if done else ("läuft · %d %%" % int(f * 100.0) if active else ("gesperrt" if locked else ("wählen" if f <= 0.0 else "pausiert · %d %%" % int(f * 100.0))))
+		var platz: int = game.tech_queue.find(k)
+		n.status.text = "✓ erforscht" if done else ("läuft · %d %%" % int(f * 100.0) if active else ("als %d. vorgemerkt" % (platz + 1) if platz >= 0 else ("gesperrt" if locked else ("wählen" if f <= 0.0 else "pausiert · %d %%" % int(f * 100.0)))))
+		if platz >= 0 and not active:
+			n.b.add_theme_stylebox_override("normal", Style.box(Style.STONE, Style.MANA_LIGHT, 2, 5, 7))
+			n.b.modulate = Color.WHITE
+		else:
+			n.b.remove_theme_stylebox_override("normal")
 		n.bar.size = Vector2((NODE.x - 8) * (0.0 if done else f), 4)
 	_canvas.queue_redraw()
 	_update_info()
@@ -236,7 +247,7 @@ func refresh() -> void:
 func _update_info() -> void:
 	var k := _hover if _hover != "" else str(game.tech_active)
 	if k == "":
-		_info.text = "Wähle eine Forschung und liefere das Material an die Mutterpotato. Jede Lieferung zählt zugleich für ihre nächste Stufe.\n[color=#b9b0c8]Ein Wechsel ist jederzeit möglich, der Fortschritt bleibt erhalten. Es gilt immer fürs ganze Team.[/color]"
+		_info.text = "Wähle eine Forschung und liefere das Material an die Mutterpotato. Jede Lieferung zählt zugleich für ihre nächste Stufe.\n[color=#b9b0c8]Ein Wechsel ist jederzeit möglich, der Fortschritt bleibt erhalten. Rechtsklick merkt bis zu %d Forschungen vor, die danach von selbst drankommen. Es gilt immer fürs ganze Team.[/color]" % game.TECH_QUEUE_MAX
 		return
 	var d: Dictionary = Defs.tech[k]
 	var t := "[b]%s[/b]   %s\n" % [d.get("name", k), d.get("desc", "")]
@@ -253,5 +264,7 @@ func _update_info() -> void:
 	if why != "":
 		t += "\n[color=#ff8a7a]Gesperrt: %s[/color]" % why
 	elif game.tech_active != k:
-		t += "\n[color=#b9b0c8]Klicken zum Forschen[/color]"
+		t += "\n[color=#b9b0c8]Klicken zum Forschen · Rechtsklick: vormerken[/color]"
+	if game.tech_queue.has(k):
+		t += "\n[color=#9fd8ff]Vorgemerkt als %d. – Rechtsklick nimmt sie wieder heraus[/color]" % (game.tech_queue.find(k) + 1)
 	_info.text = t

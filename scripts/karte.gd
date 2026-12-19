@@ -1,5 +1,6 @@
 extends PanelContainer
 ## Karte (M): die ganze Welt mit Biomen, Adern, Truhen, Maschinen und Mitspielern. Mausrad vergrößert, Ziehen verschiebt.
+## Rechtsklick setzt einen Wegpunkt (auf einem Punkt: entfernt ihn), Linksklick auf einen Punkt verfolgt ihn.
 
 const Style := preload("res://scripts/style.gd")
 const WorldGen := preload("res://scripts/worldgen.gd")
@@ -23,6 +24,7 @@ var _bh := 0
 var _zoom := 1.0
 var _mitte := Vector2(0.5, 0.5)
 var _suche := ""             # diese Adern hervorheben (aus dem Lexikon)
+var _druck := Vector2(-1, -1)  # wo die linke Taste gedrückt wurde (Klick oder Ziehen?)
 
 
 func _ready() -> void:
@@ -202,6 +204,44 @@ func _bedienen(ev: InputEvent) -> void:
 	elif ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		var r := _ausschnitt()
 		_mitte = (r.get_center() - ev.relative / _feld.size * r.size) / Vector2(w.W, w.H)
+	elif ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:
+			_druck = ev.position
+		elif _druck.distance_to(ev.position) < 5.0:
+			_klick(ev.position)
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
+		var wz: Control = hud.wegzeichen
+		var at := _zelle(ev.position)
+		var i: int = wz.naechster(at, _greif())
+		if i >= 0:
+			hud.toast("Wegpunkt „%s“ entfernt." % wz.punkte[i].name, 2.0)
+			wz.entferne(i)
+		else:
+			wz.setze(at)
+		_feld.accept_event()
+
+
+## Feldposition → Zelle
+func _zelle(pos: Vector2) -> Vector2:
+	var r := _ausschnitt()
+	return r.position + pos / _feld.size * r.size
+
+
+## Greifweite in Zellen (etwa 10 Bildpunkte auf der Karte)
+func _greif() -> float:
+	return 10.0 * _ausschnitt().size.x / maxf(1.0, _feld.size.x)
+
+
+func _klick(pos: Vector2) -> void:
+	var wz: Control = hud.wegzeichen
+	var at := _zelle(pos)
+	if wz.tod.x >= 0.0 and at.distance_to(wz.tod) <= _greif():
+		wz.folge_tod()
+		return
+	var i: int = wz.naechster(at, _greif())
+	if i >= 0:
+		wz.folge(i)
+		hud.toast("Verfolgt: %s" % wz.punkte[i].name if wz.ziel == i else "Nicht mehr verfolgt.", 2.0)
 
 
 func _zeichne() -> void:
@@ -246,6 +286,7 @@ func _zeichne() -> void:
 			_feld.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -7), p + Vector2(7, 5), p + Vector2(-7, 5)]), Color("#e23b2e"))
 			_feld.draw_string(font, p + Vector2(-2, 4), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
 	_verborgen(an, font)
+	_wegpunkte(an, font)
 	for q in game.players.values():
 		var p: Vector2 = an.call(q.position.x / CELL, q.position.y / CELL - 4)
 		_feld.draw_circle(p, 6.0, Color.WHITE)
@@ -258,7 +299,28 @@ func _zeichne() -> void:
 			var x0 := float(WorldGen.BIOMES[i][1])
 			var x1 := float(WorldGen.BIOMES[i + 1][1]) if i + 1 < WorldGen.BIOMES.size() else float(w.W)
 			_text(font, Vector2(an.call((x0 + x1) * 0.5, 0).x - 80, 20), NAMEN.get(WorldGen.BIOMES[i][0], ""), 160, 16)
-	_info.text = "%d volle Truhen%s · Mausrad: vergrößern · ziehen: verschieben" % [truhen, " · %d Adern" % adern if adern > 0 else ""]
+	_info.text = "%d volle Truhen%s · Mausrad: vergrößern · ziehen: verschieben · Rechtsklick: Wegpunkt setzen/entfernen · Klick auf Punkt: verfolgen" % [truhen, " · %d Adern" % adern if adern > 0 else ""]
+
+
+func _wegpunkte(an: Callable, font: Font) -> void:
+	var wz: Control = hud.wegzeichen
+	for i in wz.punkte.size():
+		var q: Dictionary = wz.punkte[i]
+		var p: Vector2 = an.call(q.x, q.y)
+		var col := Color(str(q.farbe))
+		if wz.ziel == i:
+			_feld.draw_circle(p, 11.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006), Color(col, 0.45))
+		_feld.draw_circle(p + Vector2(0, -8), 6.0, Color(Style.BASALT, 0.95))
+		_feld.draw_circle(p + Vector2(0, -8), 4.5, col)
+		_feld.draw_line(p + Vector2(0, -3), p, col, 2.0)
+		_text(font, p + Vector2(-80, -17), str(q.name), 160, 12)
+	if wz.tod.x >= 0.0:
+		var p: Vector2 = an.call(wz.tod.x, wz.tod.y)
+		if wz.tod_folgen:
+			_feld.draw_circle(p, 11.0 + 1.5 * sin(Time.get_ticks_msec() * 0.006), Color("#ff6a5a", 0.45))
+		_feld.draw_line(p + Vector2(-5, -5), p + Vector2(5, 5), Color("#ff6a5a"), 3.0)
+		_feld.draw_line(p + Vector2(-5, 5), p + Vector2(5, -5), Color("#ff6a5a"), 3.0)
+		_text(font, p + Vector2(-80, -12), "Todesort", 160, 12)
 
 
 ## Schichten, für die die eigene Spitzhacke nicht reicht, bleiben auf der Karte dunkel

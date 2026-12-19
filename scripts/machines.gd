@@ -337,6 +337,7 @@ func _absorb(m: Dictionary, mat: int, x: int, y: int) -> bool:
 			if m.n >= buffer(m, 10000):
 				game.fabrik.vernichtet()
 				return true
+			game.fabrik.fuellung(int(m.n) + 1, buffer(m, 10000))
 		_:
 			return false
 	m.buf[mat] = int(m.buf.get(mat, 0)) + 1
