@@ -4,7 +4,7 @@
 
 ## 1.5.1 – 19.12.2026
 
-* **Neues Menübild:** Das Hauptmenü im dritten Zeitalter hat ein neues Hintergrundbild.
+* **Neues Menübild:** Das Hauptmenü im vierten Zeitalter hat ein neues Hintergrundbild.
 
 ## 1.5.0 – 19.12.2026
 
